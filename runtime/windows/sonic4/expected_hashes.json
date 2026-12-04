@@ -1,0 +1,38 @@
+{
+  "title_id": "NPEB00153",
+  "app_version": "01.00",
+  "elf_sha256": "d212badebbeb2eb0ea0f08604fb44a7c7fb1953d69f7a4b58879cec54e7221ce",
+  "spu_image": {
+    "offset": 2701952,
+    "size": 163532,
+    "sha256": "f6effd275be9c50973183485f33ccb7124612c6474ab80d6a42315b7af23ad6e"
+  },
+  "ppu": {
+    "input.functions.json": "83688b20074de9ff6a7f06b9a2013a677a467dc77bcf5b558d48d77dc0b95f20",
+    "input.image.json": "0ed6e397a99ea93fbf4ab5d3a82c9b28387ebbb9ec791f11e5553d2d32c27cfc",
+    "input.imports.json": "89c54327c19a6a117c68da8a155683165b3935f8d96730bc1d8403aaa1d9de71",
+    "input.loader.json": "2f32d3853aa8e4d9634cff91ae10029d71af599129220fa55b6e3017a4209034",
+    "ppu_recomp.c": "baf8eadc6095f7e4682a82bdcc7a4f83f605dbc914c5209d19c3bd7e1afff4c0",
+    "ppu_recomp.h": "7ef85028cf4ef941e68a9152a7ed7a69d74c1988f96d8e602a13eb340daac86d"
+  },
+  "boot": {
+    "ppu_recomp.h": "7ef85028cf4ef941e68a9152a7ed7a69d74c1988f96d8e602a13eb340daac86d",
+    "ppu_recomp_boot_a0000.cpp": "1f786e3b2169bda552fc5b886ddf1478a2b6a4edb1ca19f13f01754035a5e6f7",
+    "ppu_recomp_boot_a0001.cpp": "51e285e68a9f7ff7ca926e8a42716038b570a5c502a065439518d5969304ed23",
+    "ppu_recomp_boot_a0002.cpp": "e375a0d58b8316382202539e722b7451c73b9e28ddb01a7859f2b859828942cb",
+    "ppu_recomp_boot_a0003.cpp": "23140ecc85432e468eac31a28f6ac833048dfdedae2acec265d2a74dab5c677c",
+    "ppu_recomp_boot_a0004.cpp": "14a4e2d600af1a4c2c71e9ac6a4efa2b569209795bd69a72fb2b9795ced5f4f2",
+    "ppu_recomp_boot_a0005.cpp": "3abda436a7915c5a56121e5dd51ef3c316ea74ad54c8c48ed3d87b14073c2031",
+    "ppu_recomp_boot_a0006.cpp": "f0576f4edd0217ce3ff1331d3c78e0389b69fd47b6aad26224aeb48b0b08b23c",
+    "ppu_recomp_boot_a0007.cpp": "a7cdd5c2b366720544259f2a069638617312253886b9f2a3171f6c2c45bcb450",
+    "ppu_recomp_boot_a0008.cpp": "dcc124a8b8964bdd4d942a685d5c31bea188a66f3442cce7425e0dae35a61339",
+    "ppu_recomp_boot_a0009.cpp": "cdaf4115538905eca2e1610075690b5fa7bed30abebf4c5f0fd5c70ef0e762a7",
+    "ppu_recomp_boot_table.cpp": "e439614670ea43ca6b2f244e2942437e10d2c204843e462a6ee828d2210ad1f6",
+    "selection.json": "cae589ebf2a4f4a05ddee9d7266c573a9d12a699126c11d026f128e88e80a1d0"
+  },
+  "spu": {
+    "spu_workloads.c": "c82b657d9c0c72a5e112347f6b983a981df57b65f38bfb6734b20bf97a12d4f9",
+    "spu_f6effd275be9c50973183485f33ccb7124612c6474ab80d6a42315b7af23ad6e/spu_recomp.c": "d971363ad227ae69ba9fe0b158a428394dc4ddeef0aca0dad0c09ed7ee96a17c",
+    "spu_f6effd275be9c50973183485f33ccb7124612c6474ab80d6a42315b7af23ad6e/spu_recomp.h": "985c19b9c1781ab4920d17722f3143046b9b86a9e61575743546066280b8936f"
+  }
+}

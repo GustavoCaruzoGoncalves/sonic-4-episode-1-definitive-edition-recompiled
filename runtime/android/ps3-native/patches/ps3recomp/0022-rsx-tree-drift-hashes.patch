@@ -1,0 +1,5 @@
+Record working-tree hashes for RSX files that drifted after patch 0019.
+These bytes are the sources the Splash Hill performance builds were compiled from.
+libs/video/rsx_draw_engine.c 1a957c447d6e32d5915bab4cdb4d11e85a519e0bd9934a8ebfbe8379bd417d4b
+libs/video/rsx_draw_engine.h 3a05d8e5a9b1bbc9261e7a6e02abf09ba774349011cf8a597774ad5d855eb06f
+libs/video/rsx_vulkan_backend.c 730bdbe6eeeb9690ed4c989ac747d7155efb58d7d8c63fd16e3bf5fbc324af42

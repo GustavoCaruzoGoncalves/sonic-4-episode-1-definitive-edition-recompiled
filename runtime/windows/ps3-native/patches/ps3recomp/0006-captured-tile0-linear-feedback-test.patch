@@ -1,0 +1,34 @@
+diff --git a/libs/video/tests/test_color_feedback_engine.c b/libs/video/tests/test_color_feedback_engine.c
+index 3fa9c9f..0732465 100644
+--- a/libs/video/tests/test_color_feedback_engine.c
++++ b/libs/video/tests/test_color_feedback_engine.c
+@@ -13,6 +13,21 @@ static u32 view(void* user,u32 src,u32 remap,u32 fmt){return fail_view?0:stub_su
+ static void up(void){engine_up();feedback_backend=g_stub_backend;rsx_draw_engine_set_backend(&feedback_backend);copies=0;fail_copy=fail_view=0;feedback_backend.color_snapshot=snapshot;feedback_backend.surface_view=view;m(M_SURFACE_FORMAT,0x148);m(M_COLOR_A_PITCH,1024);bind_texture_unit(RSX_LOCATION_LOCAL,0x40000);m(M_TEX_UNIT+0x18,(256<<16)|256);m(0x1840,1024);}
+ static void down(void){engine_down();feedback_backend.color_snapshot=NULL;feedback_backend.surface_view=stub_surface_view;}
+ static void rejection(u32 method,u32 value){up();m(method,value);draw_triangle();T(!stub.n_draw&&copies==0,"unsupported layout rejects before draw or copy");down();}
++static void test_captured_tile0_linear_alias(void)
++{
++ const u32 width=1920,height=1080,pitch=0x2000,extent=pitch*height,tile_size=0x00880000u;
++ up();m(M_SURFACE_CLIP_H,width<<16);m(M_SURFACE_CLIP_V,height<<16);m(M_COLOR_A_OFFSET,0);m(M_COLOR_A_PITCH,pitch);
++ bind_texture_unit(RSX_LOCATION_LOCAL,0);m(M_TEX_UNIT+0x18,(width<<16)|height);m(0x1840,pitch);
++ const u32 slot=eng_current_surface();rsx_dsp_texture t;rsx_dsp_surface sf;eng_get_texture(0,&t);rsx_dsp_get_surface(&g.rsx,&sf);
++ const eng_surface* s=slot==ENG_INVALID?NULL:&g.surfaces[slot];
++ T(s&&s->location==RSX_LOCATION_LOCAL&&s->offset==0&&s->w==width&&s->h==height&&s->pitch==pitch,"capture target resolves to local offset 0, 1920x1080, pitch 0x2000");
++ T(t.enabled&&t.location==RSX_LOCATION_LOCAL&&t.offset==0&&t.width==width&&t.height==height&&t.pitch==pitch,"capture texture unit 0 resolves to the same guest descriptor");
++ T((u64)pitch*height==0x00870000u&&extent<=tile_size,"captured 0x870000 texture extent fits the 0x880000 tile interval");
++ T(s&&eng_color_feedback_compatible(s,&t,&sf),"linear A8R8G8B8 target and texture physical layouts are compatible");
++ draw_triangle();
++ T(copies==1&&stub.n_draw==1&&source_seen==stub.bound_surface&&snapshot_seen==stub.bound_tex[0]&&snapshot_seen!=source_seen&&stub.n_texture_create==0,"draw samples the current target snapshot without a guest texture upload");
++ down();
++}
+ int main(void){vm_base=calloc(1,GUEST_BYTES);ppu_vm_size=GUEST_BYTES;
+  up();draw_triangle();T(copies==1&&stub.n_draw==1,"own target snapshots before emitted draw");T(source_seen==stub.bound_surface&&snapshot_seen==stub.bound_tex[0]&&source_seen!=snapshot_seen,"own target binds distinct copied texture");T(stub.n_texture_create==0,"own target avoids stale guest upload");u32 prior=snapshot_seen;draw_triangle();T(copies==2&&snapshot_seen!=prior&&!stub.alive[prior],"next draw has fresh copy and retires old one");u32 last=snapshot_seen;down();T(!stub.alive[last],"shutdown releases last copy");
+  up();m(M_COLOR_A_OFFSET,0x50000);draw_triangle();T(copies==0&&stub.n_texture_create==1,"other address unchanged guest upload");down();
+@@ -35,6 +50,7 @@ int main(void){vm_base=calloc(1,GUEST_BYTES);ppu_vm_size=GUEST_BYTES;
+  up();nt=eng_current_target_set(targets);u32 zs=eng_zdepth_get(RSX_LOCATION_LOCAL,0x40000,256,256);g.zdepths[zs].depth_serial=2;g.zdepths[zs].had_write=1;g.zdepths[zs].snapshot_valid=0;m(M_TEX_UNIT+4,1|(2<<4)|(0xB0<<8)|(1<<16));memset(tx,0,sizeof tx);T(sink_bind_textures(targets,nt,ENG_INVALID,1,tx,ss)==1&&copies==0&&stub.n_depth_snapshot==1,"newer depth wins over own color metadata");down();
+  /* The zeta is canvas-sized; the snapshot covers only the texture's region. */
+  up();nt=eng_current_target_set(targets);zs=eng_zdepth_get(RSX_LOCATION_LOCAL,0x40000,256,256);g.zdepths[zs].depth_serial=2;g.zdepths[zs].had_write=1;g.zdepths[zs].snapshot_valid=0;m(M_TEX_UNIT+4,1|(2<<4)|(0xB0<<8)|(1<<16));m(M_TEX_UNIT+0x18,(128<<16)|160);memset(tx,0,sizeof tx);T(g.zdepths[zs].w>128&&sink_bind_textures(targets,nt,ENG_INVALID,1,tx,ss)==1&&stub.snapshot_w==128&&stub.snapshot_h==160,"depth snapshot cropped to the sampled texture");down();
++ test_captured_tile0_linear_alias();
+  /* Full physical layouts and matching formats, without reinterpretation. */
+  const rsx_be_format f[]={RSX_BE_FMT_R8G8B8A8,RSX_BE_FMT_R16G16B16A16F,RSX_BE_FMT_R32G32B32A32F,RSX_BE_FMT_R32F};const u32 b[]={0xA5,0xBA,0xBB,0xBC},bp[]={4,8,16,4};for(unsigned i=0;i<4;i++){const u32 cf[4]={8,11,12,13};rsx_dsp_surface sf={.color_format=cf[i],.raster_type=1};eng_surface s={.w=128,.h=64,.fmt=f[i],.pitch=128*bp[i]};rsx_dsp_texture t={.format=b[i],.dimension=2,.width=128,.height=64,.mipmaps=1,.pitch=128*bp[i],.depth=1};T(eng_color_feedback_compatible(&s,&t,&sf),"compatible integer/float full physical layout");t.width=64;T(!eng_color_feedback_compatible(&s,&t,&sf),"logical width must not replace AA physical width");t.width=128;s.pitch=t.pitch=0;T(eng_color_feedback_compatible(&s,&t,&sf),"zero pitch means matching packed rows");s.pitch=t.pitch=128*bp[i]+64;T(eng_color_feedback_compatible(&s,&t,&sf),"matching padded pitch supported");}
+  free(vm_base);printf("engine feedback checks=%u failures=%u\n",checks,failures);return failures?1:0;}

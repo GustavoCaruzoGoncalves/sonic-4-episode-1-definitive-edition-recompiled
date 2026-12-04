@@ -1,0 +1,56 @@
+--- a/libs/video/cellGcmSys.c
++++ b/libs/video/cellGcmSys.c
+@@ -4654,6 +4654,26 @@
+  * -----------------------------------------------------------------------*/
+ 
+ /* NID: 0x0B4B62D5 */
++static void gcm_tile_trace(const char* operation, u32 index,
++                           const CellGcmTileInfo* previous, const CellGcmTileInfo* next)
++{
++    if (!ps3_log_verbose()) return;
++    const u32 location = next->tile & 1u;
++    const u64 range_end = (u64)next->offset + next->size;
++    fprintf(stderr,
++        "[rsx-tile] op=%s index=%u old{bound=%u loc=%u offset=0x%08X size=0x%08X pitch=0x%08X comp=%u base=%u bank=%u tile=0x%08X limit=0x%08X pitch_word=0x%08X format_word=0x%08X} "
++        "new{bound=%u loc=%u offset=0x%08X size=0x%08X pitch=0x%08X comp=%u base=%u bank=%u tile=0x%08X limit=0x%08X pitch_word=0x%08X format_word=0x%08X} "
++        "range=%s[0x%08llX,0x%08llX) flags=not-present-in-CellGcmTileInfo\n",
++        operation, index,
++        previous->bound, previous->tile & 1u, previous->offset, previous->size, previous->pitch, previous->format, previous->base, previous->bank,
++        previous->tile, previous->limit, previous->pitch, previous->format,
++        next->bound, location, next->offset, next->size, next->pitch, next->format, next->base, next->bank,
++        next->tile, next->limit, next->pitch, next->format,
++        location ? "main-IO:" : "local:",
++        (unsigned long long)(location ? next->offset : 0xC0000000ull + next->offset),
++        (unsigned long long)(location ? range_end : 0xC0000000ull + range_end));
++}
++
+ static s32 gcm_set_tile(u8 index, u8 location, u32 offset, u32 size,
+                    u32 pitch, u8 comp, u16 base, u8 bank, int bind)
+ {
+@@ -4661,10 +4681,6 @@
+         return CELL_GCM_ERROR_INVALID_VALUE;
+     if ((offset & 0xFFFF) || (size & 0xFFFF) || (pitch & 0xFF)) return CELL_GCM_ERROR_INVALID_ALIGNMENT;
+     if (location >= 2 || (comp && (comp < 7 || comp > 12))) return CELL_GCM_ERROR_INVALID_ENUM;
+-
+-    if (ps3_log_verbose())
+-        printf("[cellGcmSys] SetTile(index=%u, loc=%u, offset=0x%X, size=0x%X, pitch=%u)\n",
+-               index, location, offset, size, pitch);
+ 
+     const CellGcmTileInfo previous = s_tiles[index];
+     s_tiles[index].offset = offset;
+@@ -4680,6 +4696,7 @@
+     /* Build tile register value (simplified) */
+     s_tiles[index].tile  = (location << 0) | (pitch << 8);
+     s_tiles[index].limit = offset + size - 1;
++    gcm_tile_trace(bind ? "SetTile" : "SetTileInfo", index, &previous, &s_tiles[index]);
+     gcm_tile_publish(index, &previous);
+ 
+     return CELL_OK;
+@@ -4716,6 +4733,7 @@
+     if (ps3_log_verbose()) printf("[cellGcmSys] BindTile(index=%u)\n", index);
+     const CellGcmTileInfo previous = s_tiles[index];
+     s_tiles[index].bound = 1;
++    gcm_tile_trace("BindTile", index, &previous, &s_tiles[index]);
+     gcm_tile_publish(index, &previous);
+     return CELL_OK;
+ }

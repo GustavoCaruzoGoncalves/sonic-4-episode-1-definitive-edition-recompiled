@@ -1,0 +1,11 @@
+--- a/libs/video/rsx_present_thread.h
++++ b/libs/video/rsx_present_thread.h
+@@ -101,5 +101,8 @@
+ #if defined(_WIN32)
+ 
++/* The Windows stub cannot start a present thread, so no timing hook runs. */
++static inline uint64_t rsx_present_thread_now(void) { return 0; }
++
+ typedef struct rsx_present_thread rsx_present_thread;
+ static inline rsx_present_thread *rsx_present_thread_create(const rsx_present_hooks *hooks, uint32_t depth)
+ { (void)hooks; (void)depth; rsx_present_thread_unsupported("windows", "no POSIX threads"); return NULL; }

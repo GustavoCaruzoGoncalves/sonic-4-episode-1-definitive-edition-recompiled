@@ -1,0 +1,11 @@
+--- a/libs/audio/cellAudio.c
++++ b/libs/audio/cellAudio.c
+@@ -679,6 +679,8 @@
+ 
+ static void audio_notify_event_queues(void)
+ {
++    const char* suppress = getenv("PS3RECOMP_AUDIO_EXPERIMENTAL_SUPPRESS_NOTIFY");
++    if (suppress && !strcmp(suppress, "1")) return;
+     /* Push the audio-period event (data1 = CELL_AUDIO_EVENT_MIX = 0) to each
+      * registered notify queue, so the game's audio loop (blocked on
+      * sys_event_queue_receive) wakes once per block and writes the next one.

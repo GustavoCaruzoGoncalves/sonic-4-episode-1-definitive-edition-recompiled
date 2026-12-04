@@ -1,0 +1,14 @@
+--- a/libs/misc/cellAvconfExt.c
++++ b/libs/misc/cellAvconfExt.c
+@@ -252,7 +252,10 @@
+     if (audioOut == 1) return (s32)0x8002B245u;
+     if (audioOut > 1) return (s32)0x8002B242u;
+     const u8* bytes = vm_base + address;
+-    if (bytes[0] != 2 || bytes[1] || vm_read32(address + 12) || option || waitForEvent > 1) {
++    const char* experimental_downmixer = getenv("PS3RECOMP_AUDIO_EXPERIMENTAL_DOWNMIXER1");
++    const int allow_stereo_downmixer1 = experimental_downmixer && !strcmp(experimental_downmixer, "1") &&
++        bytes[0] == 2 && bytes[1] == 0 && vm_read32(address + 12) == 1 && !option && waitForEvent == 0;
++    if (bytes[0] != 2 || bytes[1] || (vm_read32(address + 12) && !allow_stereo_downmixer1) || option || waitForEvent > 1) {
+         fprintf(stderr, "[native-blocked] audio configuration requires implementation channels=%u encoder=%u downmixer=%u option=%p wait=%u\n",
+             bytes[0], bytes[1], vm_read32(address + 12), option, waitForEvent);
+         fflush(stderr); ps3_native_stop();

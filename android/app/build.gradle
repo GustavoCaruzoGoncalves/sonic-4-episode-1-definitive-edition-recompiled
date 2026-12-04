@@ -1,0 +1,85 @@
+plugins {
+    id "com.android.application"
+}
+
+// Native libraries come from android/build_android.ps1 (libmain.so, libSDL2.so,
+// libsonic4prep.so). Override with -Psonic4.jniLibs=<dir>.
+def jniDir = project.findProperty("sonic4.jniLibs") ?: "${rootDir}/../build/android/jniLibs"
+// Licence texts shown in the app; collected by the copyLicenses task below.
+def licenseAssets = "${buildDir}/generated/licenseAssets"
+
+// Release signing is optional and never stored in the repository:
+// SONIC4_KEYSTORE, SONIC4_KEYSTORE_PASSWORD, SONIC4_KEY_ALIAS, SONIC4_KEY_PASSWORD.
+def keystorePath = System.getenv("SONIC4_KEYSTORE")
+
+android {
+    namespace "com.sonic4recomp"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.sonic4recomp"
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName "0.1.0-alpha.1"
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+    }
+
+    signingConfigs {
+        if (keystorePath) {
+            release {
+                storeFile file(keystorePath)
+                storePassword System.getenv("SONIC4_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("SONIC4_KEY_ALIAS")
+                keyPassword System.getenv("SONIC4_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            debuggable false
+            if (keystorePath) signingConfig signingConfigs.release
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = [jniDir]
+            assets.srcDirs += [licenseAssets]
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+    }
+}
+
+def repoRoot = "${rootDir}/.."
+tasks.register("copyLicenses", Copy) {
+    into "${licenseAssets}/licenses"
+    from("${repoRoot}/LICENSE") { rename { "Sonic4Recomp-LICENSE.txt" } }
+    from("${repoRoot}/THIRD_PARTY_NOTICES.md")
+    from("${repoRoot}/licenses")
+    from("${repoRoot}/runtime/android/ps3-native/LICENSE") { rename { "ps3-native-LICENSE.txt" } }
+    from("${repoRoot}/runtime/android/ps3-native/external/ps3recomp/LICENSE") { rename { "ps3recomp-LICENSE.txt" } }
+}
+preBuild.dependsOn("copyLicenses")

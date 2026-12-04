@@ -1,0 +1,39 @@
+diff --git a/libs/audio/cellAudio.c b/libs/audio/cellAudio.c
+index cf080b8..1d38721 100644
+--- a/libs/audio/cellAudio.c
++++ b/libs/audio/cellAudio.c
+@@ -654,6 +654,34 @@ static void audio_mix_one_block(void)
+                         p, (unsigned long long)port->read_index, block_idx, map);
+             } } }
+ 
++        /* PS3_AUDIO_RING_TRACE=start_ms:count: per period, which ring blocks
++         * hold data before this read, for `count` periods after `start_ms`. */
++        { static int s_rt = -1; static unsigned long long rt_start, rt_left;
++          if (s_rt < 0) {
++              const char* e = getenv("PS3_AUDIO_RING_TRACE");
++              unsigned long long a = 0, b = 0;
++              s_rt = (e && sscanf(e, "%llu:%llu", &a, &b) == 2) ? 1 : 0;
++              rt_start = a; rt_left = b;
++          }
++          extern unsigned long long ps3_ms_now(void);
++          static unsigned long long t0;
++          const unsigned long long now = ps3_ms_now();
++          if (!t0) t0 = now;
++          if (s_rt && rt_left && now - t0 >= rt_start) {
++              char map[36]; u32 b;
++              for (b = 0; b < nblock && b < 32; b++) {
++                  const float* bp = port->buffer + b * CELL_AUDIO_BLOCK_SAMPLES * nch;
++                  int nz = 0;
++                  for (u32 s2 = 0; s2 < CELL_AUDIO_BLOCK_SAMPLES * nch; s2++)
++                      if (bp[s2] != 0.0f) { nz = 1; break; }
++                  map[b] = b == block_idx ? (nz ? 'R' : 'r') : (nz ? '#' : '.');
++              }
++              map[b] = 0;
++              fprintf(stderr, "[audio-ring-trace] t=%llu port=%d ridx=%llu blk=%u ring=[%s]\n",
++                      now - t0, p, (unsigned long long)port->read_index, block_idx, map);
++              rt_left--;
++          } }
++
+ #ifdef _WIN32   /* reported by the Windows mix thread's AUDIO_RATE */
+         /* AUDIO_RATE: a block with nothing in it right after one with sound is a hole, the guest's audio engine late
+          * with it (what the mix then plays is a click or a gap, whatever the device does). */

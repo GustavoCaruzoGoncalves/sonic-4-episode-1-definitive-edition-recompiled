@@ -1,0 +1,30 @@
+name: Windows
+
+# Builds and tests the launcher. The game runtime is NOT built here: it is
+# recompiled from the player's own decrypted EBOOT, which CI does not have
+# (see BUILDING.md).
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: cargo test (launcher)
+        working-directory: launcher
+        run: cargo test --locked --release
+      - name: cargo build (launcher)
+        working-directory: launcher
+        run: cargo build --locked --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sonic4RecompLauncher-exe-no-runtime
+          path: launcher/target/release/Sonic4RecompLauncher.exe
+          retention-days: 7

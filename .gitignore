@@ -1,0 +1,50 @@
+# Build output
+/build/
+target/
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+*.apk
+*.aab
+*.so
+*.a
+*.o
+*.obj
+*.pdb
+*.exe
+*.dll
+*.lib
+*.zip
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Game files, keys and licences (never commit)
+*.pkg
+*.rap
+*.rif
+*.rifkey
+*.cpk
+*.elf
+*.self
+*.sprx
+*.edat
+*.sdat
+*.sfo
+*.at3
+*.keys
+keys
+*.keystore
+*.jks
+EBOOT.BIN
+PARAM.SFO
+pad_*.rec
+
+# Python
+__pycache__/
+*.pyc

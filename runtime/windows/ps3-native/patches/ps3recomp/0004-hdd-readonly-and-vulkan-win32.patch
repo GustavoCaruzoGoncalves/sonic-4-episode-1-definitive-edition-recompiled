@@ -1,0 +1,48 @@
+--- a/libs/system/cellGame.c
++++ b/libs/system/cellGame.c
+@@ -567,7 +567,7 @@
+ s32 cellGameDataCheck(u32 type, const char* dirName, CellGameContentSize* size)
+ {
+ #ifdef PS3_NATIVE_STRICT
+-    if (type != CELL_GAME_GAMETYPE_GAMEDATA) {
++    if (type != CELL_GAME_GAMETYPE_HDD && type != CELL_GAME_GAMETYPE_GAMEDATA) {
+         fprintf(stderr, "[native-blocked] unreviewed content-check type\n");
+         fflush(stderr); ps3_native_stop();
+     }
+@@ -588,12 +588,13 @@
+ #endif
+     int exists = rc == 0;
+     char category[8];
++    const char* expected_category = type == CELL_GAME_GAMETYPE_HDD ? "HG" : "GD";
+     if (!exists && errno != ENOENT && errno != ENOTDIR) {
+         fprintf(stderr, "[native-blocked] host game-data metadata lookup failed\n");
+         fflush(stderr); ps3_native_stop();
+     }
+     if (exists && (st.st_size > (1 << 20) ||
+-                   sfo_read_string(sfo, "CATEGORY", category, sizeof category) || strcmp(category, "GD"))) {
++                   sfo_read_string(sfo, "CATEGORY", category, sizeof category) || strcmp(category, expected_category))) {
+         __atomic_store_n(&s_check_state, 0, __ATOMIC_RELEASE);
+         return CELL_GAME_ERROR_BROKEN;
+     }
+@@ -602,7 +603,9 @@
+          * game interface 1 slot 72 -> 0x2D250 -> 0x33674; 0x33740..0x33764
+          * assigns sysSizeKB=3 for GAMEDATA, independently of host allocation.
+          * 0x33F74..0x33F90 preserves NOTCALC when directory size is unknown. */
+-        const u32 values[3] = {(u32)content_free_kb_reported(), exists ? UINT32_MAX : 0, 3};
++        const u32 values[3] = {(u32)content_free_kb_reported(),
++            type == CELL_GAME_GAMETYPE_HDD ? CELL_GAME_SIZEKB_NOTCALC : (exists ? UINT32_MAX : 0),
++            type == CELL_GAME_GAMETYPE_HDD ? 0 : 3};
+         uint8_t data[12];
+         for (unsigned i = 0; i < 3; ++i) {
+             data[i * 4] = (uint8_t)(values[i] >> 24); data[i * 4 + 1] = (uint8_t)(values[i] >> 16);
+--- a/templates/project/main.cpp
++++ b/templates/project/main.cpp
+@@ -134,7 +134,7 @@
+  * path anywhere else -- the same selection runtime/host/host_posix.c and the
+  * toolkit's boot harness make. All three expose the same three entry points,
+  * so the frame clock below is backend-agnostic. */
+-#if defined(_WIN32)
++#if defined(_WIN32) && !defined(PS3RECOMP_RSX_VULKAN)
+ extern "C" int  rsx_d3d12_backend_init(uint32_t w, uint32_t h, const char* title);
+ extern "C" void rsx_d3d12_backend_present(void);
+ extern "C" int  rsx_d3d12_backend_pump_messages(void);

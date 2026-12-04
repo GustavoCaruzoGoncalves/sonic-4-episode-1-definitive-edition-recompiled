@@ -1,0 +1,51 @@
+name: Android
+
+# Builds libsonic4prep.so and the Java app. libmain.so (the game
+# runtime) needs the player's decrypted EBOOT and is NOT built here, so the APK
+# produced by this workflow cannot run the game; it only proves the app compiles.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: 28.2.13676358
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Install NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;${NDK_VERSION}" > /dev/null
+          echo "NDK=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - name: Build libsonic4prep.so
+        run: |
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android29-clang"
+          (cd android/prepffi && cargo build --locked --release --target aarch64-linux-android)
+          mkdir -p build/android/jniLibs/arm64-v8a
+          "$BIN/clang" --target=aarch64-linux-android29 -shared -fPIC -O2 -Wall \
+            -o build/android/jniLibs/arm64-v8a/libsonic4prep.so \
+            android/prepffi/jni/sonic4prep_jni.c \
+            android/prepffi/target/aarch64-linux-android/release/libsonic4prep_ffi.a \
+            -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -ldl -llog -lm
+      - name: Gradle assembleRelease (no game runtime)
+        working-directory: android
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+      - name: Scan APK
+        run: python3 tools/security/scan_release.py --archive android/app/build/outputs/apk/release/*.apk

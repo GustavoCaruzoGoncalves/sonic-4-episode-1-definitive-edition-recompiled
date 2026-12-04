@@ -1,0 +1,9 @@
+pub mod about;
+pub mod audio_input;
+pub mod diagnostics_view;
+pub mod games;
+pub mod graphics;
+pub mod home;
+pub mod import_wizard;
+pub mod theme;
+pub mod welcome;

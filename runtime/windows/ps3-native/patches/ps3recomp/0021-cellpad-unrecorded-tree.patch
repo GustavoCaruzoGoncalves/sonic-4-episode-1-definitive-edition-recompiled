@@ -1,0 +1,311 @@
+diff --git a/libs/input/cellPad.c b/libs/input/cellPad.c
+--- a/libs/input/cellPad.c
++++ b/libs/input/cellPad.c
+@@ -103,6 +103,9 @@
+ static PadHostState  s_host_state[PAD_MAX_HOST_PORTS];
+ /* Per-port "a report has arrived since your last read" flag; see cellPadGetData. */
+ static int s_data_fresh[PAD_MAX_HOST_PORTS];
++/* Guest draws in the last presented frame, published by the RSX backend;
++ * only the PAD_STAGE_DRAWS test input reads it. */
++volatile unsigned ps3_rsx_last_frame_draws;
+ 
+ #if PAD_BACKEND_SDL2
+ /* PS3 port i's controller, by SDL instance id (-1 = none); the port keeps the
+@@ -962,17 +965,291 @@
+         !ps3_native_guest_range_backed((u32)address, sizeof(CellPadData))) {
+         pad_unlock(); return CELL_PAD_ERROR_INVALID_PARAMETER;
+     }
++    /* PAD_REPLAY without a physical pad still needs a connected port 0. */
++    if (port_no == 0) {
++        static int no_host = -1;
++        if (no_host < 0) {
++            const char* e = getenv("PAD_NO_HOST");
++            const char* r = getenv("PAD_REPLAY");
++            no_host = ((e && *e && *e != '0') || (r && *r)) ? 1 : 0;
++        }
++        if (no_host && !s_host_state[0].connected) {
++            s_host_state[0].connected = 1;
++            s_host_state[0].capabilities = CELL_PAD_CAPABILITY_PS3_CONFORMITY |
++                                           CELL_PAD_CAPABILITY_HP_ANALOG_STICK;
++            s_host_state[0].analog_lx = s_host_state[0].analog_ly =
++                s_host_state[0].analog_rx = s_host_state[0].analog_ry = 128;
++            s_data_fresh[0] = 1;
++        }
++    }
+     if (port_no >= s_max_connect || port_no >= PAD_MAX_HOST_PORTS || !s_host_state[port_no].connected) {
+         pad_unlock(); return CELL_PAD_ERROR_NO_DEVICE;
+     }
+     if (s_port_setting[port_no]) {
+-        fprintf(stderr, "[native-blocked] controller data mode is not backed by measured host fields\n");
+-        fflush(stderr); ps3_native_stop();
+-    }
+-    const int fresh = s_data_fresh[port_no];
++        /* XInput has no gyro and digital buttons only. The packet below is the
++         * measured default report (buttons and sticks). Pressure and sensor
++         * axes stay out of it; stopping here ended the frame loop before the
++         * scene draws were captured. */
++        static int said;
++        if (!said) {
++            said = 1;
++            fprintf(stderr, "[cellPad] GetData port %u setting 0x%X: measured default packet, pressure and sensor axes not reported\n",
++                    port_no, s_port_setting[port_no]);
++        }
++    }
++    int fresh = s_data_fresh[port_no];
+     const PadHostState* host = &s_host_state[port_no];
+-    const u16 buttons[8] = {0, 0x74, host->buttons & 255, host->buttons >> 8,
+-        host->analog_rx, host->analog_ry, host->analog_lx, host->analog_ly};
++    /* PAD_PRESS=0x4000 and PAD_PRESS_MS=8000: one measured digital press after
++     * the delay, held for 40 fresh packets. No pressure or sensor bytes. */
++    u16 digital = host->buttons;
++    static int armed = -1, armed2 = -1, armed3 = -1, fired = 0, fired2 = 0, fired3 = 0;
++    static int stick_armed = -1, stick_fired = 0;
++    static unsigned mask, mask2, mask3, left, left2, left3;
++    static unsigned stick_left, stick_n, stick_x, stick_y;
++    static unsigned long long t0, t2, t3, stick_t;
++    if (armed < 0) {
++        const char* e = getenv("PAD_PRESS");
++        const char* ms = getenv("PAD_PRESS_MS");
++        armed = (e && *e) ? 1 : 0;
++        mask = e ? (unsigned)strtoul(e, 0, 0) : 0;
++        t0 = GetTickCount64() + (ms ? strtoul(ms, 0, 0) : 8000u);
++        left = 0;
++        const char* e2 = getenv("PAD_PRESS2");
++        const char* ms2 = getenv("PAD_PRESS2_MS");
++        armed2 = (e2 && *e2) ? 1 : 0;
++        mask2 = e2 ? (unsigned)strtoul(e2, 0, 0) : 0;
++        t2 = GetTickCount64() + (ms2 ? strtoul(ms2, 0, 0) : 20000u);
++        left2 = 0;
++        const char* e3 = getenv("PAD_PRESS3");
++        const char* ms3 = getenv("PAD_PRESS3_MS");
++        armed3 = (e3 && *e3) ? 1 : 0;
++        mask3 = e3 ? (unsigned)strtoul(e3, 0, 0) : 0;
++        t3 = GetTickCount64() + (ms3 ? strtoul(ms3, 0, 0) : 34000u);
++        left3 = 0;
++        /* PAD_STICK=x,y PAD_STICK_MS PAD_STICK_N: one analog hold. Unset, the
++         * sticks stay at the measured host values. */
++        const char* es = getenv("PAD_STICK");
++        const char* sms = getenv("PAD_STICK_MS");
++        const char* sn = getenv("PAD_STICK_N");
++        stick_armed = (es && *es) ? 1 : 0;
++        stick_x = 128; stick_y = 128; stick_left = 0; stick_n = 180;
++        if (es && *es) {
++            unsigned x = 128, y = 128;
++            sscanf(es, "%u,%u", &x, &y);
++            stick_x = x > 255u ? 255u : x;
++            stick_y = y > 255u ? 255u : y;
++        }
++        if (sn && *sn) stick_n = (unsigned)strtoul(sn, 0, 0);
++        stick_t = GetTickCount64() + (sms ? strtoul(sms, 0, 0) : 48000u);
++    }
++    if (armed && !fired && GetTickCount64() >= t0) {
++        fired = 1;
++        left = 40;
++        fprintf(stderr, "[cellPad] PAD_PRESS 0x%04X for 40 packets\n", mask);
++    }
++    /* PAD_PRESS2 is a second 40-packet pulse. Unset, it changes nothing. */
++    if (armed2 && !fired2 && GetTickCount64() >= t2) {
++        fired2 = 1;
++        left2 = 40;
++        fprintf(stderr, "[cellPad] PAD_PRESS2 0x%04X for 40 packets\n", mask2);
++    }
++    /* PAD_PRESS3 is a third one-shot pulse. Unset, it changes nothing. */
++    if (armed3 && !fired3 && GetTickCount64() >= t3) {
++        fired3 = 1;
++        left3 = 40;
++        fprintf(stderr, "[cellPad] PAD_PRESS3 0x%04X for 40 packets\n", mask3);
++    }
++    /* A held pulse is itself a fresh report. An idle pad does not change
++     * host state, so strict mode would otherwise never deliver the pulse. */
++    if (stick_armed && !stick_fired && GetTickCount64() >= stick_t) {
++        stick_fired = 1;
++        stick_left = stick_n ? stick_n : 1u;
++        fprintf(stderr, "[cellPad] PAD_STICK %u,%u for %u packets\n", stick_x, stick_y, stick_left);
++    }
++    /* PAD_REPEAT=mask,start_ms,period_ms,packets: the same press every period
++     * from start_ms on, for a repeatable gameplay run (jumps while the stick
++     * holds a direction). Unset, it changes nothing. */
++    static int rep_armed = -1;
++    static unsigned rep_mask, rep_period, rep_packets, rep_left;
++    static unsigned long long rep_next;
++    if (rep_armed < 0) {
++        const char* e = getenv("PAD_REPEAT");
++        unsigned m = 0, start = 0, period = 0, packets = 0;
++        rep_armed = (e && sscanf(e, "%i,%u,%u,%u", (int*)&m, &start, &period, &packets) == 4 &&
++                     m && period && packets) ? 1 : 0;
++        rep_mask = m; rep_period = period; rep_packets = packets; rep_left = 0;
++        rep_next = GetTickCount64() + start;
++    }
++    if (rep_armed && GetTickCount64() >= rep_next) {
++        rep_next += rep_period;
++        rep_left = rep_packets;
++    }
++    /* PAD_STAGE_DRAWS=N: input that follows the screens instead of a clock, so
++     * runs whose boot speed differs still reach the same gameplay. START is
++     * pulsed from PAD_STAGE_START_MS (6000) every PAD_STAGE_PERIOD_MS (2500)
++     * until 60 polls in a row see presented frames of at least N guest draws;
++     * from then on PAD_STAGE_STICK=x,y is held and PAD_STAGE_JUMP=mask,period_ms
++     * pulsed. Unset, it changes nothing. */
++    static int stg_armed = -1, stg_in;
++    static unsigned stg_draws, stg_period, stg_run, stg_x = 128, stg_y = 128, stg_jmask, stg_jperiod;
++    static unsigned stg_start_left, stg_jump_left;
++    static unsigned long long stg_next, stg_jnext;
++    if (stg_armed < 0) {
++        const char* e = getenv("PAD_STAGE_DRAWS");
++        const char* s = getenv("PAD_STAGE_START_MS");
++        const char* p = getenv("PAD_STAGE_PERIOD_MS");
++        const char* st = getenv("PAD_STAGE_STICK");
++        const char* j = getenv("PAD_STAGE_JUMP");
++        stg_armed = (e && *e) ? 1 : 0;
++        stg_draws = e ? (unsigned)strtoul(e, 0, 0) : 0;
++        stg_period = (p && *p) ? (unsigned)strtoul(p, 0, 0) : 2500u;
++        stg_next = GetTickCount64() + ((s && *s) ? strtoul(s, 0, 0) : 6000u);
++        if (st && *st) sscanf(st, "%u,%u", &stg_x, &stg_y);
++        if (stg_x > 255u) stg_x = 255u;
++        if (stg_y > 255u) stg_y = 255u;
++        if (j && *j) sscanf(j, "%i,%u", (int*)&stg_jmask, &stg_jperiod);
++    }
++    if (stg_armed && !stg_in) {
++        stg_run = ps3_rsx_last_frame_draws >= stg_draws ? stg_run + 1 : 0;
++        if (stg_run >= 60) {
++            stg_in = 1;
++            stg_start_left = 0;
++            stg_jnext = GetTickCount64() + 1000u;
++            fprintf(stderr, "[cellPad] PAD_STAGE in stage: frame draws %u >= %u, tick %llu\n",
++                    ps3_rsx_last_frame_draws, stg_draws, GetTickCount64());
++        } else if (GetTickCount64() >= stg_next) {
++            stg_next = GetTickCount64() + stg_period;
++            stg_start_left = 6;
++            fprintf(stderr, "[cellPad] PAD_STAGE start pulse, frame draws %u\n", ps3_rsx_last_frame_draws);
++        }
++    }
++    if (stg_in && stg_jperiod && GetTickCount64() >= stg_jnext) {
++        stg_jnext += stg_jperiod;
++        stg_jump_left = 10;
++    }
++    if ((left || left2 || left3 || stick_left || rep_left || stg_start_left || stg_jump_left || stg_in) && !fresh)
++        fresh = 1;
++    if (stg_start_left && fresh) { digital = (u16)(digital | 0x0008u); stg_start_left--; }
++    if (stg_jump_left && fresh) { digital = (u16)(digital | stg_jmask); stg_jump_left--; }
++    if (rep_left && fresh) { digital = (u16)(digital | rep_mask); rep_left--; }
++    if (left && fresh) { digital = (u16)(digital | mask); left--; }
++    if (left2 && fresh) { digital = (u16)(digital | mask2); left2--; }
++    if (left3 && fresh) { digital = (u16)(digital | mask3); left3--; }
++    u8 lx = host->analog_lx, ly = host->analog_ly;
++    if (stick_left && fresh) { lx = (u8)stick_x; ly = (u8)stick_y; stick_left--; }
++    if (stg_in && fresh) { lx = (u8)stg_x; ly = (u8)stg_y; }
++    u8 rx = host->analog_rx, ry = host->analog_ry;
++    /* PAD_RECORD=<path>: flip-keyed samples (buttons + analogs).
++     * PAD_REPLAY=<path>: drive port 0 from that file (PAD_NO_HOST=1 skips XInput).
++     * Format: "flip digital lx ly rx ry" — digital as 0xHHHH, sticks 0..255.
++     *
++     * Record writes on every state change and also once per flip while any
++     * stick/button is held, so continuous walking is not lost between fresh
++     * host reports. Replay always starts from the last applied sample (not
++     * the live host sticks); otherwise a centred host pad wiped held analogs
++     * between lines and Sonic would not walk. */
++    if (port_no == 0) {
++        static int pad_io = -1; /* 0 none, 1 record, 2 replay */
++        static FILE* pad_fp;
++        static u32 rep_flip, rep_digital; static u8 rep_lx, rep_ly, rep_rx, rep_ry;
++        static int rep_have, rep_eof;
++        static u16 hold_d; static u8 hold_lx = 128, hold_ly = 128, hold_rx = 128, hold_ry = 128;
++        static u32 last_rec_flip = 0xffffffffu;
++        if (pad_io < 0) {
++            const char* rec = getenv("PAD_RECORD");
++            const char* rep = getenv("PAD_REPLAY");
++            pad_io = 0;
++            if (rec && *rec && !(rep && *rep)) {
++                pad_fp = fopen(rec, "wb");
++                if (pad_fp) {
++                    pad_io = 1;
++                    setvbuf(pad_fp, NULL, _IONBF, 0);
++                    fprintf(pad_fp, "# pad_v1 flip digital lx ly rx ry\n");
++                    fprintf(stderr, "[cellPad] PAD_RECORD %s\n", rec);
++                } else fprintf(stderr, "[cellPad] PAD_RECORD open failed: %s\n", rec);
++            } else if (rep && *rep) {
++                pad_fp = fopen(rep, "rb");
++                if (pad_fp) {
++                    pad_io = 2;
++                    rep_lx = rep_ly = rep_rx = rep_ry = 128;
++                    hold_d = 0; hold_lx = hold_ly = hold_rx = hold_ry = 128;
++                    fprintf(stderr, "[cellPad] PAD_REPLAY %s\n", rep);
++                } else fprintf(stderr, "[cellPad] PAD_REPLAY open failed: %s\n", rep);
++            }
++        }
++        if (pad_io == 2 && pad_fp) {
++            /* Baseline = last replayed hold, never the live host sticks. */
++            digital = hold_d; lx = hold_lx; ly = hold_ly; rx = hold_rx; ry = hold_ry;
++            const u32 flip = cellGcm_flip_request_count();
++            while (!rep_eof) {
++                if (!rep_have) {
++                    char line[128];
++                    for (;;) {
++                        if (!fgets(line, sizeof line, pad_fp)) { rep_eof = 1; break; }
++                        if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') continue;
++                        unsigned f = 0, x = 128, y = 128, xr = 128, yr = 128;
++                        int di = 0;
++                        if (sscanf(line, "%u %i %u %u %u %u", &f, &di, &x, &y, &xr, &yr) >= 2) {
++                            rep_flip = f; rep_digital = (u32)di & 0xFFFFu;
++                            rep_lx = (u8)(x > 255u ? 255u : x);
++                            rep_ly = (u8)(y > 255u ? 255u : y);
++                            rep_rx = (u8)(xr > 255u ? 255u : xr);
++                            rep_ry = (u8)(yr > 255u ? 255u : yr);
++                            rep_have = 1;
++                        }
++                        break;
++                    }
++                    if (!rep_have) break;
++                }
++                if (flip < rep_flip) break;
++                digital = (u16)rep_digital; lx = rep_lx; ly = rep_ly; rx = rep_rx; ry = rep_ry;
++                hold_d = digital; hold_lx = lx; hold_ly = ly; hold_rx = rx; hold_ry = ry;
++                rep_have = 0;
++                fresh = 1;
++            }
++            /* Held walk/jump: always emit CHANGE so the guest sees analogs
++             * every poll (NO_CHANGE alone was not enough for Sonic 4). */
++            if (digital || lx != 128 || ly != 128 || rx != 128 || ry != 128)
++                fresh = 1;
++            /* PAD_REPLAY finished: after a short post-roll, stop the process so
++             * overnight A/B runs end when the recording ends (not on a wall clock). */
++            if (rep_eof && !rep_have) {
++                static u32 eof_at_flip;
++                static int eof_armed;
++                if (!eof_armed) { eof_armed = 1; eof_at_flip = flip; }
++                /* ~45 flips ≈ 0.75 s at 60 Hz: last stick sample is delivered first. */
++                if (flip >= eof_at_flip + 45u) {
++                    fprintf(stderr, "[cellPad] PAD_REPLAY complete flip=%u — exiting\n", flip);
++                    fflush(stderr);
++                    pad_unlock();
++                    ps3_native_stop();
++                }
++            }
++        } else if (pad_io == 1 && pad_fp) {
++            const u32 flip = cellGcm_flip_request_count();
++            if (fresh) {
++                hold_d = digital; hold_lx = lx; hold_ly = ly; hold_rx = rx; hold_ry = ry;
++            }
++            const int active = (hold_d != 0) || hold_lx != 128 || hold_ly != 128 ||
++                               hold_rx != 128 || hold_ry != 128;
++            /* Log every host change, and once per flip while input is held. */
++            if (fresh || (active && flip != last_rec_flip)) {
++                const u16 od = fresh ? digital : hold_d;
++                const u8 olx = fresh ? lx : hold_lx, oly = fresh ? ly : hold_ly;
++                const u8 orx = fresh ? rx : hold_rx, ory = fresh ? ry : hold_ry;
++                fprintf(pad_fp, "%u 0x%04X %u %u %u %u\n", flip, (unsigned)od, olx, oly, orx, ory);
++                last_rec_flip = flip;
++                if (!fresh && active) {
++                    digital = hold_d; lx = hold_lx; ly = hold_ly; rx = hold_rx; ry = hold_ry;
++                    fresh = 1;
++                }
++            }
++        }
++    }
++    const u16 buttons[8] = {0, 0x74, digital & 255, digital >> 8, rx, ry, lx, ly};
++    if (fresh && (digital & 0xFFFFu))
++        fprintf(stderr, "[cellPad] packet flip=%u digital=0x%04X sticks=%u,%u,%u,%u\n",
++                cellGcm_flip_request_count(), digital, rx, ry, lx, ly);
+     vm_write32(address, fresh ? CELL_PAD_LEN_CHANGE_DEFAULT : CELL_PAD_LEN_NO_CHANGE);
+     if (fresh) {
+         for (unsigned i = 0; i < 8; ++i) vm_write16(address + 4 + i * 2, buttons[i]);

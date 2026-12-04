@@ -1,0 +1,93 @@
+diff --git a/libs/video/cellGcmSys.c b/libs/video/cellGcmSys.c
+--- a/libs/video/cellGcmSys.c
++++ b/libs/video/cellGcmSys.c
+@@ -1199,6 +1199,26 @@
+     *edge_ticks = s_video_clock.epoch + next * period;
+     FLIP_UNLOCK();
+     return 1;
++}
++
++/* Host microseconds until the next video edge. 0 means an edge is already due.
++ * The frame thread sleeps on this instead of a 4 ms WaitForSingleObject, whose
++ * timeout follows the scheduler tick (~15.6 ms when timeBeginPeriod does not
++ * apply). That tick misses every other 16.67 ms edge and shows up as ~35 ms
++ * present intervals while the FIFO drain itself stays under 2 ms. */
++uint64_t cellGcm_video_wait_us(void)
++{
++    extern uint64_t ppu_timebase_now(void);
++    const u64 now = ppu_timebase_now();
++    FLIP_LOCK();
++    if (!s_video_clock.initialized) { FLIP_UNLOCK(); return 1000; }
++    const u64 period = PS3_TIMEBASE_FREQ * 1001u / 60000u;
++    const u64 next_edge = s_video_clock.epoch + (s_video_clock.ordinal + 1) * period;
++    FLIP_UNLOCK();
++    if (now >= next_edge) return 0;
++    u64 us = (next_edge - now) * 1000000ull / PS3_TIMEBASE_FREQ;
++    if (us > 20000ull) us = 20000ull;
++    return us ? us : 1ull;
+ }
+ void cellGcmTickVBlank(void)
+ {
+diff --git a/templates/project/main.cpp b/templates/project/main.cpp
+--- a/templates/project/main.cpp
++++ b/templates/project/main.cpp
+@@ -124,6 +124,8 @@
+ int      cellGcm_take_flip_pending(void);
+ void     cellGcm_rsx_process_fifo(void);      /* drain get -> put */
+ void     cellGcm_fifo_kick_wait(unsigned ms); /* idle wait, woken by a kick */
++void*    cellGcm_fifo_kick_event(void);
++uint64_t cellGcm_video_wait_us(void);
+ unsigned cellGcm_flip_request_count(void);
+ }
+ 
+@@ -229,13 +231,46 @@
+ 
+     ULONGLONG next_tick = GetTickCount64();
+     unsigned fired_total = 0;
++#ifdef _WIN32
++    /* The vblank decision is QPC, but this thread used to notice it only after
++     * WaitForSingleObject(kick, 4). That timeout tracks the scheduler tick, so
++     * a 16.67 ms edge is often seen a whole tick late and the present interval
++     * becomes ~35 ms. A high-resolution timer waits until the next edge (the
++     * kick still interrupts). PS3_FRAME_WAIT=coarse restores the 4 ms wait. */
++    HANDLE frame_timer = NULL;
++    int frame_wait_hi = -1;
++#endif
+ 
+     for (;;) {
+-        /* Wait on the FIFO kick event, not a flat Sleep(4): the runtime
+-         * signals it when the guest needs the walker now (a dry fence queue,
+-         * a ring recycle, and, opted in, an SPU write of put). Nothing kicks:
+-         * the same 4 ms. GCM_FIFO_KICK=0 restores the plain sleep. */
++#ifdef _WIN32
++        if (frame_wait_hi < 0) {
++            const char* e = getenv("PS3_FRAME_WAIT");
++            frame_wait_hi = (e && strcmp(e, "coarse") == 0) ? 0 : 1;
++            if (frame_wait_hi) {
++                frame_timer = CreateWaitableTimerExW(NULL, NULL,
++                    0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */,
++                    TIMER_ALL_ACCESS);
++                if (!frame_timer) frame_wait_hi = 0;
++            }
++            fprintf(stderr, "[video] frame wait %s\n",
++                    frame_wait_hi ? "high-resolution" : "coarse");
++        }
++        if (!frame_wait_hi) {
++            cellGcm_fifo_kick_wait(4);
++        } else {
++            uint64_t us = cellGcm_video_wait_us();
++            if (us) {
++                LARGE_INTEGER due;
++                due.QuadPart = -(LONGLONG)us * 10LL; /* 100 ns units, relative */
++                SetWaitableTimer(frame_timer, &due, 0, NULL, NULL, FALSE);
++                HANDLE kick = (HANDLE)cellGcm_fifo_kick_event();
++                HANDLE hs[2] = { frame_timer, kick };
++                WaitForMultipleObjects(kick ? 2u : 1u, hs, FALSE, 30);
++            }
++        }
++#else
+         cellGcm_fifo_kick_wait(4);
++#endif
+         ULONGLONG now = GetTickCount64();
+ 
+         int fired = 0;

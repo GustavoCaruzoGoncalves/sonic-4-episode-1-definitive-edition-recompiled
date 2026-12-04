@@ -1,0 +1,188 @@
+diff --git a/libs/input/cellPad.c b/libs/input/cellPad.c
+index 98d8bba..56dc4c8 100644
+--- a/libs/input/cellPad.c
++++ b/libs/input/cellPad.c
+@@ -103,6 +103,9 @@ static u32           s_port_setting[CELL_PAD_MAX_PORT_NUM];
+ static PadHostState  s_host_state[PAD_MAX_HOST_PORTS];
+ /* Per-port "a report has arrived since your last read" flag; see cellPadGetData. */
+ static int s_data_fresh[PAD_MAX_HOST_PORTS];
++/* Guest draws in the last presented frame, published by the RSX backend;
++ * only the PAD_STAGE_DRAWS test input reads it. */
++volatile unsigned ps3_rsx_last_frame_draws;
+ 
+ #if PAD_BACKEND_SDL2
+ /* PS3 port i's controller, by SDL instance id (-1 = none); the port keeps the
+@@ -1046,12 +1049,78 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
+         stick_left = stick_n ? stick_n : 1u;
+         fprintf(stderr, "[cellPad] PAD_STICK %u,%u for %u packets\n", stick_x, stick_y, stick_left);
+     }
+-    if ((left || left2 || left3 || stick_left) && !fresh) fresh = 1;
++    /* PAD_REPEAT=mask,start_ms,period_ms,packets: the same press every period
++     * from start_ms on, for a repeatable gameplay run (jumps while the stick
++     * holds a direction). Unset, it changes nothing. */
++    static int rep_armed = -1;
++    static unsigned rep_mask, rep_period, rep_packets, rep_left;
++    static unsigned long long rep_next;
++    if (rep_armed < 0) {
++        const char* e = getenv("PAD_REPEAT");
++        unsigned m = 0, start = 0, period = 0, packets = 0;
++        rep_armed = (e && sscanf(e, "%i,%u,%u,%u", (int*)&m, &start, &period, &packets) == 4 &&
++                     m && period && packets) ? 1 : 0;
++        rep_mask = m; rep_period = period; rep_packets = packets; rep_left = 0;
++        rep_next = GetTickCount64() + start;
++    }
++    if (rep_armed && GetTickCount64() >= rep_next) {
++        rep_next += rep_period;
++        rep_left = rep_packets;
++    }
++    /* PAD_STAGE_DRAWS=N: input that follows the screens instead of a clock, so
++     * runs whose boot speed differs still reach the same gameplay. START is
++     * pulsed from PAD_STAGE_START_MS (6000) every PAD_STAGE_PERIOD_MS (2500)
++     * until 60 polls in a row see presented frames of at least N guest draws;
++     * from then on PAD_STAGE_STICK=x,y is held and PAD_STAGE_JUMP=mask,period_ms
++     * pulsed. Unset, it changes nothing. */
++    static int stg_armed = -1, stg_in;
++    static unsigned stg_draws, stg_period, stg_run, stg_x = 128, stg_y = 128, stg_jmask, stg_jperiod;
++    static unsigned stg_start_left, stg_jump_left;
++    static unsigned long long stg_next, stg_jnext;
++    if (stg_armed < 0) {
++        const char* e = getenv("PAD_STAGE_DRAWS");
++        const char* s = getenv("PAD_STAGE_START_MS");
++        const char* p = getenv("PAD_STAGE_PERIOD_MS");
++        const char* st = getenv("PAD_STAGE_STICK");
++        const char* j = getenv("PAD_STAGE_JUMP");
++        stg_armed = (e && *e) ? 1 : 0;
++        stg_draws = e ? (unsigned)strtoul(e, 0, 0) : 0;
++        stg_period = (p && *p) ? (unsigned)strtoul(p, 0, 0) : 2500u;
++        stg_next = GetTickCount64() + ((s && *s) ? strtoul(s, 0, 0) : 6000u);
++        if (st && *st) sscanf(st, "%u,%u", &stg_x, &stg_y);
++        if (stg_x > 255u) stg_x = 255u;
++        if (stg_y > 255u) stg_y = 255u;
++        if (j && *j) sscanf(j, "%i,%u", (int*)&stg_jmask, &stg_jperiod);
++    }
++    if (stg_armed && !stg_in) {
++        stg_run = ps3_rsx_last_frame_draws >= stg_draws ? stg_run + 1 : 0;
++        if (stg_run >= 60) {
++            stg_in = 1;
++            stg_start_left = 0;
++            stg_jnext = GetTickCount64() + 1000u;
++            fprintf(stderr, "[cellPad] PAD_STAGE in stage: frame draws %u >= %u, tick %llu\n",
++                    ps3_rsx_last_frame_draws, stg_draws, GetTickCount64());
++        } else if (GetTickCount64() >= stg_next) {
++            stg_next = GetTickCount64() + stg_period;
++            stg_start_left = 6;
++            fprintf(stderr, "[cellPad] PAD_STAGE start pulse, frame draws %u\n", ps3_rsx_last_frame_draws);
++        }
++    }
++    if (stg_in && stg_jperiod && GetTickCount64() >= stg_jnext) {
++        stg_jnext += stg_jperiod;
++        stg_jump_left = 10;
++    }
++    if ((left || left2 || left3 || stick_left || rep_left || stg_start_left || stg_jump_left || stg_in) && !fresh)
++        fresh = 1;
++    if (stg_start_left && fresh) { digital = (u16)(digital | 0x0008u); stg_start_left--; }
++    if (stg_jump_left && fresh) { digital = (u16)(digital | stg_jmask); stg_jump_left--; }
++    if (rep_left && fresh) { digital = (u16)(digital | rep_mask); rep_left--; }
+     if (left && fresh) { digital = (u16)(digital | mask); left--; }
+     if (left2 && fresh) { digital = (u16)(digital | mask2); left2--; }
+     if (left3 && fresh) { digital = (u16)(digital | mask3); left3--; }
+     u8 lx = host->analog_lx, ly = host->analog_ly;
+     if (stick_left && fresh) { lx = (u8)stick_x; ly = (u8)stick_y; stick_left--; }
++    if (stg_in && fresh) { lx = (u8)stg_x; ly = (u8)stg_y; }
+     const u16 buttons[8] = {0, 0x74, digital & 255, digital >> 8,
+         host->analog_rx, host->analog_ry, lx, ly};
+     if (fresh && (digital & 0xFFFFu))
+diff --git a/libs/video/rsx_vulkan_backend.c b/libs/video/rsx_vulkan_backend.c
+index 2fbe04e..3ea754d 100644
+--- a/libs/video/rsx_vulkan_backend.c
++++ b/libs/video/rsx_vulkan_backend.c
+@@ -655,14 +655,26 @@ static int vk_begin(void)
+     return 0;
+ }
+ 
++/* PS3RECOMP_VK_FPS=1: the walker's one-shot submissions per report interval
++ * and the CPU time spent submitting them and blocked on their fences. */
++static unsigned s_sync_n;
++static double s_sync_submit_s, s_sync_wait_s;
++
+ static int vk_submit_and_wait(void)
+ {
+     VK_CHECK(pvkEndCommandBuffer(s_vk.cmd), "vkEndCommandBuffer");
+     VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+                         .commandBufferCount = 1, .pCommandBuffers = &s_vk.cmd };
+     VK_CHECK(pvkResetFences(s_vk.device, 1, &s_vk.fence), "vkResetFences");
++    const double t0 = s_vk.fps_on ? vk_now_seconds() : 0.0;
+     VK_CHECK(vk_queue_submit(&si, s_vk.fence), "vkQueueSubmit");
++    const double t1 = s_vk.fps_on ? vk_now_seconds() : 0.0;
+     VK_CHECK(pvkWaitForFences(s_vk.device, 1, &s_vk.fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
++    if (s_vk.fps_on) {
++        s_sync_n++;
++        s_sync_submit_s += t1 - t0;
++        s_sync_wait_s += vk_now_seconds() - t1;
++    }
+     return 0;
+ }
+ 
+@@ -2169,6 +2181,7 @@ static void vk_record_window_blit(VkCommandBuffer cb, u32 idx)
+ /* RSX_FRAME_AUDIT=1. One line per presented window frame. The counters are the
+  * draw-engine entry below; they do not change submission. */
+ static u32 s_frame_draws, s_frame_indexed, s_frame_drops;
++extern volatile unsigned ps3_rsx_last_frame_draws;
+ 
+ static void vk_frame_audit_present(void)
+ {
+@@ -2252,7 +2265,13 @@ static void vk_present_window(void)
+         s_phase_present += t_done - t_gpu;
+         s_phase_n++;
+     }
+-    if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) vk_frame_audit_present();
++    if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) {
++        static u32 seen;
++        const u32 all = s_frame_draws + s_frame_indexed;
++        ps3_rsx_last_frame_draws = all - seen;
++        seen = all;
++        vk_frame_audit_present();
++    }
+     if (s_vk.fps_on && (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR))
+         metal_frame_rate_presented(&s_vk.fps, vk_now_seconds());
+     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) vk_swapchain_lost();
+@@ -2297,6 +2316,12 @@ static void vk_fps_report(int final)
+         s_phase_acquire = s_phase_record = s_phase_gpu = s_phase_present = 0;
+         s_phase_n = 0;
+     }
++    { static u32 prev_d, prev_i;
++      fprintf(stderr, "[vk-sync] submits=%u submit_ms=%.2f fence_wait_ms=%.2f draws=%u indexed=%u\n",
++              s_sync_n, s_sync_submit_s * 1000.0, s_sync_wait_s * 1000.0,
++              s_frame_draws - prev_d, s_frame_indexed - prev_i);
++      prev_d = s_frame_draws; prev_i = s_frame_indexed;
++      s_sync_n = 0; s_sync_submit_s = s_sync_wait_s = 0.0; }
+     MetalFrameRateSample r = metal_frame_rate_sample(&s_vk.fps, now);
+     fprintf(stderr, "[RSX FPS] display=%.2f guest=%.2f avg_ms=%.2f p95_ms=%.2f max_ms=%.2f age_s=%.2f clock=host_present_call window=%d\n",
+             r.display_fps, r.guest_fps, r.average_ms, r.p95_ms, r.worst_ms, r.age_seconds, s_vk.windowed && s_vk.swapchain ? 1 : 0);
+diff --git a/templates/project/main.cpp b/templates/project/main.cpp
+index 7ebcd7f..874695c 100644
+--- a/templates/project/main.cpp
++++ b/templates/project/main.cpp
+@@ -274,6 +274,22 @@ static DWORD WINAPI frame_clock(LPVOID)
+              * 59.94 Hz period. */
+             if (rsx_ok) cellGcm_rsx_process_fifo();
+             QueryPerformanceCounter(&q2);
++            /* PS3_FRAMELOG=<path>: one line per video edge -- edge time,
++             * whether a guest frame was presented, the present and the drain
++             * in microseconds -- for exact frame-time distributions. */
++            { static FILE* fl = (FILE*)-1;
++              if (fl == (FILE*)-1) {
++                  const char* e = getenv("PS3_FRAMELOG");
++                  fl = (e && *e) ? fopen(e, "w") : NULL;
++                  if (fl) { setvbuf(fl, NULL, _IOFBF, 1 << 16); fprintf(fl, "edge_us presented present_us drain_us\n"); }
++              }
++              if (fl && qf.QuadPart) {
++                  static unsigned lines;
++                  const double us = 1e6 / (double)qf.QuadPart;
++                  fprintf(fl, "%.0f %d %.0f %.0f\n", (double)q0.QuadPart * us, presented,
++                          (double)(q1.QuadPart - q0.QuadPart) * us, (double)(q2.QuadPart - q1.QuadPart) * us);
++                  if ((++lines % 120u) == 0u) fflush(fl);
++              } }
+             { static int cost = -1; static double present_ms, drain_ms;
+               static unsigned cost_n, slow16, slow20, slow25;
+               if (cost < 0) { const char* e = getenv("PS3RECOMP_VK_FPS"); cost = (e && *e && *e != '0') ? 1 : 0; }

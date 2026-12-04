@@ -1,0 +1,615 @@
+{
+  "schema": 1,
+  "ps3recomp": {
+    "repository": "https://github.com/sp00nznet/ps3recomp.git",
+    "commit": "e85647a33ce5f9391788f0e3f52ab395a7fe6a89",
+    "path": "external/ps3recomp",
+    "license": "MIT",
+    "patches": [
+      {
+        "path": "patches/ps3recomp/0001-strict-aot-execution.patch",
+        "sha256": "49471cbf9839db14b939baa42819789fe4efd22980d3d10c41cb8e4be34f7ab5",
+        "source_hash_normalization": "LF",
+        "files": {
+          "runtime/ppu/ppu_hle.cpp": {
+            "before": "2ed237b093c56daf33b93e848334fa19cce1bd0e0c293f4497ddd3a73c93834e",
+            "after": "586a444f28dcb8e0301c9978782f41531606e0b483ad58635ce7a80b662629ff"
+          },
+          "runtime/ppu/ppu_loader.cpp": {
+            "before": "a223a5f5bd99a59698d2482f77c47ff94d20e6d508b2e45656ce180672d3f80f",
+            "after": "ab7ffe52cd9f2bcf9a72dd4bcc9515ab865ae467129c9472f4fa8f3470b80d5a"
+          },
+          "runtime/ppu/ppu_sysprx.cpp": {
+            "before": "162db66a7c9190ad3ca04664c8da34366a1e6449e1d5cd625609779c495112df",
+            "after": "50eb0063f28c349881787048288bd405d6abad1f87eeeb5b89c445e21b659391"
+          },
+          "runtime/spu/spu_interp.c": {
+            "before": "b428bdb8549c4f48dd4e746c0f6e1cfd757d9e1d7288a89015f5c387f4e215d7",
+            "after": "fed1c11e9527d83409abb6dd9729158d35ac35bd19985d84253e62e421b7cefc"
+          },
+          "runtime/syscalls/sys_timer.c": {
+            "before": "fe29caa4ee4b655abe267fdc3204a58cb20757459c5c3f354239c82c3c1cd4eb",
+            "after": "72a92d80922cb64d8d81a2dd18a38fde181081eb4e81ec46fcf8b3148e73d9fe"
+          },
+          "runtime/syscalls/sys_ppu_thread.c": {
+            "before": "56a619b7a98e5d15d917f30c496f77792ab92b7748866130e062af5ffaeb5ec4",
+            "after": "d3f0d85a04549787a0f58c07ea6ed8b20e32a5e6a4ea9d30f0546fa922c266e7"
+          },
+          "libs/filesystem/edat.c": {
+            "before": "3d72cf6398fcb134a753173bbfe29976f97642faff7bbfbb8fb52307ceb8dea2",
+            "after": "c1451832d418494e28287d617d50bae9f1e74a42dc03594999ce89875992a030"
+          },
+          "runtime/ppu/ppu_fs.cpp": {
+            "before": "3fb3b32d1dafda42c6aa7bb0271cd6e221e439291c967d7a646441d244e884d1",
+            "after": "c02a7f82d76e6fab94f1dd2c2c1d80eb47346320c8bd71d914a87c996b45587c"
+          },
+          "runtime/spu/spu_channels.c": {
+            "before": "f13181e8bc8a67ac21f640f4b981f73c3c1209f1649b0aea6770e7a54a185286",
+            "after": "c5087dddd31f1d320a811c0b3b1c2b3e2c747691a14393e6f3625db9073b2cc8"
+          },
+          "runtime/spu/spu_workload.c": {
+            "before": "85c07aabe9b6620da1e8bd06f4207e187343f0e11279697e92ebda8fd8b5d618",
+            "after": "09edf05c3dab271cfac582b38fd039c0a1cc5547cf88928c48c2bf4b1450c7f1"
+          },
+          "libs/spurs/cellSpurs.c": {
+            "before": "0ed4e46d956614336826b0ecf092b38b84a26db59e31fb18616b6177826b5123",
+            "after": "a6d793f3fb1179c42cde9a29e08045597bf2a22534138b9d21413cfdaaecb47c"
+          },
+          "libs/spurs/cellSpurs.h": {
+            "before": "1a63e53f797d1ced6b110b7ac56afdfbfb0ab3e0c96d58a90a587a67a03f7688",
+            "after": "b7749f187716cb47ace8d04f1d4a74ab175032fa5107552ff8a017986a9b5fe7"
+          },
+          "libs/network/sceNp.c": {
+            "before": "68ddf80284c122fada7b9b53a344dcf4626f63ddb0ddafdc223d79e357179e25",
+            "after": "fe2fbbca23963e97e403fa3c5c2e091c7e68315de1a0637b00b7fe99d901021a"
+          },
+          "libs/system/cellGame.c": {
+            "before": "9335bec993e67bf8ec52c1686d044a6a7945bc935e45f069c39bbf7379f5b39d",
+            "after": "00b9743484e1df7c034e6f6634efe606948588ab88067eb4bea885940fe8dac2"
+          },
+          "runtime/syscalls/sys_memory.c": {
+            "before": "64825657ab4b0ec7979fe6edaa74a1d759f50b96956dd3377e737b2778d653c4",
+            "after": "b9fa47eeb226f0eabc72cab8658918d271557381ea62c4b02cc01db023736dbf"
+          },
+          "libs/video/cellGcmSys.c": {
+            "before": "310a367559fa53d35068b0a035e4c2b068971c303da3f5c372484b5c612e7211",
+            "after": "974381b7e3055a272f6a14fb2ba3a24440f0700d37483089a0519b07e614ee91"
+          },
+          "libs/system/sysPrxForUser.c": {
+            "before": "463546f9b063be0e7cf59d3987d984f6fa25fc75c6c2c403839d4e03cae30ae7",
+            "after": "c8eca1fa547275ab533a1fd6b00d732fed404175a28c031a999a0dd253aac685"
+          },
+          "libs/video/cellVideoOut.c": {
+            "before": "6733218d202e0d3dfb22c20e6f91e3e5c5e4c206104d1ce94482e5b8bdad346d",
+            "after": "af5c029dabccbb3453628eba7375489d60b321e714e34a78b3b9ac94e98aedbb"
+          },
+          "libs/video/cellVideoOut.h": {
+            "before": "ce3110ca421c73ff4322574d523f7f722dd6ee1caef12ad166f9c61ee30a2860",
+            "after": "b32e8042877ce6b3dec081c2523e1f0a1d6b0b6077d17588960698a91071e0ef"
+          },
+          "templates/project/main.cpp": {
+            "before": "b103a91c0e4ceb4790f53a5e88996823a5eee61660a0e33a5be884853b69cedc",
+            "after": "9f7b66a123b4c87f5ea470b7caa3ddfa68461097f946a045df69740628eff6a9"
+          },
+          "runtime/syscalls/sys_memory.h": {
+            "before": "0d06b51a16bb3447592213412a8224ce80c06c0018a8a07caa9cb9175eeecec9",
+            "after": "996b2ada230f1e580e20ba836363e831d5fc51eeec83a411de4ab5bdb9d5117d"
+          },
+          "runtime/spu/spu_raw.h": {
+            "before": "7850a35a1eb66cd6ff52b96f29e7b0b8ff80d335fbc644efdfba7beb94ff6327",
+            "after": "17ad8f47940730985dcc00538bd437d54a3ed5aa2f1b9201aa1e429a1966e041"
+          },
+          "runtime/spu/spu_raw.c": {
+            "before": "a4b311299901e749ad6df484a4cf966309c982b6f5dfc8c4961b7b102e223e8b",
+            "after": "0eae2c36b1ca4c70069aefbe807414e9851e18f4114be790decb6585659c08c1"
+          },
+          "runtime/syscalls/lv2_register.c": {
+            "before": "572d330f81cfe7a15a8b8ae43311c120e49f545bd1f17d7e9c9048ad14d31e4c",
+            "after": "412060fc76b2b81b9293f3df42fe28775114c5d1095a017f396f8f44c5c44c13"
+          },
+          "runtime/syscalls/sys_event.c": {
+            "before": "03034b604e99302f205458b01e1866c3e136fd4bb73c43d39bd34dfd8a80ae32",
+            "after": "17ca6125c87f8134e52cb6be22c3867dc3b19d4ae439645afe4caf6423c25c61"
+          },
+          "runtime/spu/spu_helpers.h": {
+            "before": "9ddb25db73ac1b941f0a9994fc158b7956901d665e98046e84616eec668b3bff",
+            "after": "be850e77016dc57c6d3f7c7a1c4e734198ecbcc2a1065f5a705189a1863781cf"
+          },
+          "runtime/host/host_stubs.c": {
+            "before": "2ca3db2a9cb38dc4ad9ad4360c6b7fdfd0ac6c577b65b2d737e95c55798fa1fa",
+            "after": "545b52434bc6b91d85159155c1abd7e45f9f3beb94989d92e402c70b53f64fef"
+          },
+          "runtime/syscalls/sys_semaphore.c": {
+            "before": "73996fdaa3808a8669cd583d592a922381f3387806ae00d990cacb9927aa8484",
+            "after": "a2781a27ed525d5a7f72c8dbed68b34e9191ac2fad6e9ac8fa7236dfb2fe81f5"
+          },
+          "runtime/syscalls/sys_ppu_thread.h": {
+            "before": "73f608cc2c494de6982e0b0336164c76aa67ec51608ec3bb45c70a65d9cde287",
+            "after": "379f361a361c05648f7b17ed20252ec2ef7a8469a80a288db13d7dd3c6fa0c57"
+          },
+          "runtime/syscalls/sdk_version_weak.c": {
+            "before": "3fbd90fffb4ef47256a48f3fd375b167f44e110ecb811c4b33ecef4041d717ca",
+            "after": "162d2910d7ab828ede75254d8ab75aa7fd8384700766fcae28a99bab228bc583"
+          },
+          "runtime/syscalls/lv2_syscall_table.h": {
+            "before": "6b12d4d67b8a623ac33d405b3ff5b1dca44313428c07146be605730d74f307c0",
+            "after": "3536505f30b99032ceee62e37672e8db75c9f3ab689c3ec5957885f34d17fa73"
+          },
+          "tools/test_spu_program_pipeline.py": {
+            "before": "409ae8bc2fdfa20f924062a218a0779fe1c0ec17f43d19808192d6eaaaeaeb85",
+            "after": "2fd17a880acc493c9ac61b12548f7908b669021be8d9218a90fa6ad322451633"
+          },
+          "tools/build_spu_workloads.py": {
+            "before": "c51d3e5b93f13f9d2272fa026a4d19ed9108203576081f64a5b0b16e1fbce95c",
+            "after": "4edb80de74568054815752046d74be35ee62d1543b046044c97593bd61bceac4"
+          },
+          "tools/spu_program_pipeline.py": {
+            "before": "25e414512b92db18723e27a3105ad2b91f2e917fed60fd578f511760e330079b",
+            "after": "c94f27f7b3bda9aa4a03d4b484fb85c585560ca637773328f63d650707bb4c31"
+          },
+          "runtime/spu/spu_lifted_thread.c": {
+            "before": "0f3f9c310a856ff9bd417023fea0e70b826f2f123da6c88e57dd45deb5c68c38",
+            "after": "0e2adb8db69160c5d2ecaf7fd02fd8015c8f6ca67a1baf2162b778cf4fb79ea3"
+          },
+          "runtime/spu/spu_overlay_residency.h": {
+            "before": "044809f94204662cd9ebd5d42836c41f039a1bdbf8dda808ccab8d5424bb9f61",
+            "after": "6b4af7949f87395906574899d0611c94ec2ad8852509d4229399399e37011c97"
+          },
+          "runtime/spu/spu_context.h": {
+            "before": "1a4f91eebc3b3d61c61f01b312d07d0be79ac5acb4560d2023e4d8307453a367",
+            "after": "4558c273ef80e62c4eaf5a142d7dda0e324ee14fdbfadee779dbdd3a7388431d"
+          },
+          "runtime/spu/spu_dma.h": {
+            "before": "2723e1e71b032a246794b92ecfcf6ccf957ed7a8d1a107e4b02b4a91329fc57a",
+            "after": "81bd5b978bc6bf7ce9a9a0bbca23ccd03e39968d5b2ac7891bcade2f3ba1554b"
+          },
+          "runtime/spu/spu_drain.c": {
+            "before": "c8034a0410e2fd77d2cfe43e8afb411593e491a70b7ba2eacfdb24ff4a89d6a6",
+            "after": "fe292e0fe4dbeeadaf40766f436498ecb2fbbe9decfe379930221a39999ae4e1"
+          },
+          "libs/video/rsx_commands.h": {
+            "before": "49a82d14dec8261c4d0fc7af519760dae319f74c43bca5318cb59c63677ec02f",
+            "after": "13b8006aa884dc0155fcef39dd43491740a0d7111a22173bb243dad9a2a65d86"
+          },
+          "libs/video/rsx_d3d12_backend.c": {
+            "before": "de55366a98ea7e72abc6be5fb0bb7990376b23b5227fdc2379dcafe07870bbec",
+            "after": "a05949d895b221dfca924b6e11693989693f8dd5c39b6406c17b234dd76db9a6"
+          },
+          "tools/wrap_spu_elf.py": {
+            "before": "20c3154cbdd22b9eb61f1454b4ca6f8d4b626bb577bae8dd3a9be2fe40cb3c56",
+            "after": "fa72177108e16a5a3c37be044ebfb2d592dcfb026714fbb333f54e8f4148411b"
+          },
+          "libs/video/rsx_commands.c": {
+            "before": "f7de2750db4b3c0baedc35e92e0947c1b368da1de07a5a96ee0f715fe6ff0543",
+            "after": "a0990180b9befc5c2d4da3022178c12815c644be4963a18e65bbc697dcd57ff1"
+          },
+          "tools/spu_lifter.py": {
+            "before": "4094e4110b19d7c03e4a10e729cf8edfc19930ef4f3912aa9b0cfaad199b03f8",
+            "after": "0530b4c6c8e6c51e3e860451746eaaeaab5b1cbb8922520d3449363feb3399bc"
+          },
+          "libs/input/cellPad.c": {
+            "before": "bbcdf5ab3adff71e74e23839ce3761a754061dea9aceff962e2671ecc6325b6c",
+            "after": "d3d2190cc42e57b5bd7845a5c6b8d9746c19e1ea503ae28a7a36806ba605f997"
+          },
+          "runtime/spu/spu_dispatch_mt.c": {
+            "before": "3567a8186dd12bdf7e3cb168b4ea3a4e1c91dbedc810212691c22b5810a19936",
+            "after": "fefb2342e9b2ee31e7541e3da197c7e422c42ab8a7356156eea29cd06146e842"
+          },
+          "runtime/syscalls/sys_mutex.c": {
+            "before": "c3febca125f1c59e5eb6a1afb2cf87e397d9d59e7df6358287818ca6a2992883",
+            "after": "2474aed940b0a38256a6a91b9edb085cc8f71dac604c9dcb0c6e3198648aaa8a"
+          },
+          "libs/system/cellSysutil.c": {
+            "before": "3594e90f00d57961f64dfca38c24211b5d9772ba77e0b37eeb7f532f97468969",
+            "after": "0dddde493c71477e57c5368189f4e0098f380aa3300290988b3b4dc8f6442d0a"
+          },
+          "libs/system/cellSysutil.h": {
+            "before": "5d2b7dcfb1114f3d0b2ec7cd41bc3847473d4a11a9c3b82e7c14630062a1a617",
+            "after": "db81ebd61562abb357ed8494bf1a57238024738017b573921cec64d4e0dbecc7"
+          },
+          "libs/system/cellGame.h": {
+            "before": "bdd37ad0a31bcd66f655d3c8fa44b4f33b03ccd0872c2211ce3e22e15e0fc686",
+            "after": "2d7d650db6fd2861007885a03a5ea28b256b184bae50b9606b1bd39f84622aa2"
+          },
+          "runtime/syscalls/sys_rwlock.c": {
+            "before": "5493438592832dd7b4d9d5fc06e1950bda6027231b4204497e04bad7b9ee50b0",
+            "after": "da6d3047ea4fd70cac202bb475adca2ef97b12eb5b2008b2b8f939630a71d343"
+          },
+          "libs/system/sysPrxForUser.h": {
+            "before": "478b3ca692483392cd9eb6a30748ce41112767bd6273bc504494aea24624b4aa",
+            "after": "9e8635d46ac80386e8ac3967dda0aff69d412a008255d64ebde392b6067b6419"
+          },
+          "runtime/syscalls/sys_cond.c": {
+            "before": "e4f42e22b4d489a982666d4fe5adac07299040ab6402272e5bd985a12e902100",
+            "after": "442386c3d2e438bd48c3d83458711e2dd6c1e3a4116099d8e34be9b68f0e4314"
+          },
+          "runtime/syscalls/sys_mutex.h": {
+            "before": "0735527baef81a4f84bc2c8e9f36918c4883eb41cf603370a665f758d007caee",
+            "after": "e00d32ac89060eac9650a51ea68fad7c1965ba85c6d6ade85d3ef775f0c34e74"
+          },
+          "runtime/syscalls/sys_fs.c": {
+            "before": "08a4799085009a0ecc50ae46afd531f704152ae2c92269aad592e48c828dad5f",
+            "after": "3c4a051224551e1016b45cfe9250cb4183dc82422ad2cd50f24655d4df37e00c"
+          },
+          "libs/audio/cellAudio.c": {
+            "before": "0fb012570fd42f782e9f5954ffe6b5342268837e0485fdee8d31023e9af70895",
+            "after": "47adb4f6fbdcf91ec39ab8650b5ff4f5087086bdb0249e82f6a4b305e549e5e6"
+          },
+          "libs/misc/cellAvconfExt.c": {
+            "before": "a994079ff28e40a1bb78c1875c7373e3393728536153099447a2e62c7a15d713",
+            "after": "43aa9b43aa056fd306f424d0bd7e0b2746176f9dc0b27e81e13888815cdf3d8e"
+          },
+          "libs/network/sceNpTrophy.c": {
+            "before": "fefdd352e21ff6d5e7a7e7a06717afb2fa9eceb854531edba04ac7f109fc9a12",
+            "after": "5545d9c5955ac94ff296bf44f74ae199d75e0bcfe4fdff21cfb61ebaa323b3c8"
+          },
+          "libs/network/sceNpTrophy.h": {
+            "before": "cdc179f4d520efa85e355038b2dd84288d3a6cbf9156a152838f1997be4b68ec",
+            "after": "38e505d8866fc3eb2bd756ca6726c49ba6d6914295356d1b4bc3bf3eb714ca34"
+          },
+          "runtime/memory/vm.h": {
+            "before": "b6b9bc0ad4b5211324ade84a94a51e668aef0b7ce0bb8aea185eef45f38976ae",
+            "after": "283e008eebd72ca0e5e255701b23dd8752ceee86b14ccc9bc86d9d0200bfc4dc"
+          },
+          "libs/video/sys_rsx.c": {
+            "before": "5dc411a5420494b05e3108e3ebccb58b03ebeeebe5b4e8bb5af0c4f1835e8979",
+            "after": "0431e5e5bd7985fbab6bee313d74d980a92ac45f7c827f9868c5cb01ea7aaffd"
+          },
+          "runtime/syscalls/sys_event.h": {
+            "before": "e1be781adfe5eba1afada83ae2e3895e065833bc242c8255566e7d506cf7c480",
+            "after": "dc29169f5d37520f247c9f4d233a177c609638a8dd935c60d59e7c9e5c0f176d"
+          },
+          "include/ps3emu/error_codes.h": {
+            "before": "c300df43bd8481c4969f3790d34c27dab719b26dd9c555740938c9a096b3d5d8",
+            "after": "eb5c7620e66f94a1e71d572eaa1eecf36ec5cb92fd0a6581d2c2d35f2aea893e"
+          },
+          "libs/input/cellPad.h": {
+            "before": "6f264e6c1afa3b45c40b04c68fc02fa89a2037c08ab64a70f27b3c8adfe367a1",
+            "after": "9ad3db0703005d1975fca394a9a5914fdb2b88199be4b4f762ec345df76e9224"
+          },
+          "tools/ppu_lifter.py": {
+            "before": "471c73de98e35df4255cdab7bd6a4bb7cab59c70164565d0453a6281f384947d",
+            "after": "81c980f2a18b0ec25e655726e721967355eb4e590dcc21a271d53e0535f00956"
+          },
+          "runtime/memory/guest_process.h": {
+            "before": null,
+            "after": "8ece757c923ac2c68aedbd8286876148f17e3c787d8d6181d2a533e4fef997d8"
+          },
+          "runtime/memory/guest_process.cpp": {
+            "before": null,
+            "after": "736956cfd2292ca8fd8b743dc72c6d823692ffdad1053e94e1cf589fa841a8dc"
+          },
+          "tools/lift_prx.py": {
+            "before": "39b66d5bd5c08a8720d6839f483aecc7586f18ad8c1bd3a79dbe39e827a44bc5",
+            "after": "410127f5ff5fc5d83e3aaae42799573b7a9b26e02abeb8dee7ca01131fb7e2a5"
+          },
+          "runtime/platform/win32_dirent.h": {
+            "before": "cdb446f876ca1dec04a1268014bc7b4b33c67b06730c0a283201a11b0ae26501",
+            "after": "4b6683ffd7184d22160e100d8308c706a9ce89a11a424554677b0fbcb547aede"
+          },
+          "runtime/syscalls/sys_cond.h": {
+            "before": "0124600415877d6493d6e827a377e421789c4e44fcdfc713bece263a896c0811",
+            "after": "e994849ffb74508e2e61aa852cea5fb5335b78664aaa7bd86dffc7fe299590f9"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0002-win32-rsx-present-thread-clock.patch",
+        "sha256": "f7fc12e85c2feeae6818774fbd8b13811b66543432efb9d2de5ae75497447052",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/video/rsx_present_thread.h": {
+            "before": "8c137446d907297fdd699af31663396a269e5f83a4a17fbb74228685b3ba01e9",
+            "after": "564ee48e4341ccfbebfe75d730b962b4a50dbb71b4f4b7e9aeea2a8f7ff9dbbf"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0003-ppu-lifter-nop-padding-boundaries.patch",
+        "sha256": "7d3f7f46b6fed2e98fa029f57438440394c5bcd83e382a1862e2e2dbec081030",
+        "source_hash_normalization": "LF",
+        "files": {
+          "tools/ppu_lifter.py": {
+            "before": "81c980f2a18b0ec25e655726e721967355eb4e590dcc21a271d53e0535f00956",
+            "after": "20b135e645b44ffe3231804f275927cf6c056c44247941163fe2ed084d0ae6a8"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0004-hdd-readonly-and-vulkan-win32.patch",
+        "sha256": "360da65dcd6aea3fa1c86b153e42ec85dc6a44b69dffd622940d145ee9eaf0c8",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/system/cellGame.c": {
+            "before": "00b9743484e1df7c034e6f6634efe606948588ab88067eb4bea885940fe8dac2",
+            "after": "56255606704b16af880e23bc6937b5bcfd0d0bfbb0987598c21140da46f6611e"
+          },
+          "templates/project/main.cpp": {
+            "before": "9f7b66a123b4c87f5ea470b7caa3ddfa68461097f946a045df69740628eff6a9",
+            "after": "b1f256d798ec6750bac81168a704aabfe91c04ce1a5a037f8dbe57f7ea71cc23"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0005-rsx-tile-telemetry.patch",
+        "sha256": "04dff2d821f9c76f658e53313d3072898dbbd2a361baada3f288708e8bf94dca",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/video/cellGcmSys.c": {
+            "before": "974381b7e3055a272f6a14fb2ba3a24440f0700d37483089a0519b07e614ee91",
+            "after": "010369478afa88efa67cae276af40a885664f641fd8cc685f22236370bb143c6"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0006-captured-tile0-linear-feedback-test.patch",
+        "sha256": "b1beade9292091baf78dc1e94d1adf3606cfec82c09ef23f949ab6ec3751ee8c",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/video/tests/test_color_feedback_engine.c": {
+            "before": "550ca1aabd5b099d7280438811b6d420ad1001c1f65dd48ef668fd21a8fffa07",
+            "after": "4759eeb618295b954ff436e1294f853cb616a22a98ee172a440c78017e19e83b"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0007-opt-in-vulkan-linear-tile-experiment.patch",
+        "sha256": "84794f9407f32ce1e8f30a7589e12c59125794eb6f2fdeded28e09a416a99ba4",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/video/cellGcmSys.c": {
+            "before": "010369478afa88efa67cae276af40a885664f641fd8cc685f22236370bb143c6",
+            "after": "eba33560fb20a48e02c197443bfe51940a88cbf900d9f349b6fe6f99318bdc09"
+          },
+          "libs/video/rsx_draw_engine.c": {
+            "before": "66e6b02219a5631dcfd4cae91af5ac78463283b0f682b268e67d14ecf684011b",
+            "after": "db275821bdf53f88b5bc255a5e56780a1c0f376f39fc94809eea77a8fbf8da3d"
+          },
+          "libs/video/rsx_draw_engine.h": {
+            "before": "65bc1ad549f449557b7c62ec230b1503b1bacf6fdb615f075b59631b0f183fb2",
+            "after": "59054950c7e5b4fae096aa252a585712ac33ac20fd763d8faafe77f0ace11512"
+          },
+          "libs/video/rsx_vulkan_backend.c": {
+            "before": "61968ec94b099d669fd7cd9b7b8f97fbd4e914658f91016cf7cee1b1bf0f84d2",
+            "after": "5aaba839273f8354d9b08228c93e52369f4966a534d4722ecaaad0f9a4832430"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0008-opt-in-tile10-linear-experiment.patch",
+        "sha256": "476db4b980202b76e1156eb27ee9b1961aaabe7a77eb3302c91468808d1ab871",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/video/cellGcmSys.c": {
+            "before": "eba33560fb20a48e02c197443bfe51940a88cbf900d9f349b6fe6f99318bdc09",
+            "after": "25a1613bb4a7e5a2c62aa867d0539f6e91b4247352bf42cabfc9fb5f84ed00df"
+          },
+          "libs/video/rsx_vulkan_backend.c": {
+            "before": "5aaba839273f8354d9b08228c93e52369f4966a534d4722ecaaad0f9a4832430",
+            "after": "0e40ff16a05c55a09df54e0a73a059d480b522e3b7fba5338ac534520af29bf3"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0009-shared-rsx-reference-completion.patch",
+        "sha256": "6a5ad5d38ccbbbe73dba1fe6d11bd08d2d7afbf21dd7c64ae576138879d1e221",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/video/rsx_draw_engine.h": {
+            "before": "59054950c7e5b4fae096aa252a585712ac33ac20fd763d8faafe77f0ace11512",
+            "after": "37bd5b3068f43d84723ef822abd869285c456daae875aa7e5eefcb80e95e1e15"
+          },
+          "libs/video/rsx_draw_engine.c": {
+            "before": "db275821bdf53f88b5bc255a5e56780a1c0f376f39fc94809eea77a8fbf8da3d",
+            "after": "a56f10f20c7c5c8a4022ecf589e151bfca5ff211fb96b88c4fe009cf38c3a1ef"
+          },
+          "libs/video/cellGcmSys.c": {
+            "before": "25a1613bb4a7e5a2c62aa867d0539f6e91b4247352bf42cabfc9fb5f84ed00df",
+            "after": "48822fdef4205cf9efb539483ef90365f7708434c0c52dd330a55ef8d77081f4"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0010-opt-in-tile9-linear-experiment.patch",
+        "sha256": "7da897c9e6b0446d9276f9e3cbf09d6139c6bcda02427e4997fb56a06e65e561",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/video/cellGcmSys.c": {
+            "before": "48822fdef4205cf9efb539483ef90365f7708434c0c52dd330a55ef8d77081f4",
+            "after": "8c6817da3822c5a5ed75ef065e1155a4bbb6c769586a61921a10089daca659ce"
+          },
+          "libs/video/rsx_vulkan_backend.c": {
+            "before": "0e40ff16a05c55a09df54e0a73a059d480b522e3b7fba5338ac534520af29bf3",
+            "after": "6bed08df2ca8c690abfb82062b1a8e252f58ef61a6b1843e8fcdb3785908ed8c"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0011-opt-in-tile5-linear-experiment.patch",
+        "sha256": "a117a95c42cdb904a84b7864708eae020f0ed56a1f35409ac15bc13e1bea1334",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/video/cellGcmSys.c": {
+            "before": "8c6817da3822c5a5ed75ef065e1155a4bbb6c769586a61921a10089daca659ce",
+            "after": "73f76478b0a415f49aaa55885035269a3762bf421bba134e99afafdb78df7516"
+          },
+          "libs/video/rsx_vulkan_backend.c": {
+            "before": "6bed08df2ca8c690abfb82062b1a8e252f58ef61a6b1843e8fcdb3785908ed8c",
+            "after": "24bf2a22274123a64cf03a1f9877e92960e1cb3b4a937366f19927bb3b20d6f0"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0012-opt-in-stereo-downmixer1.patch",
+        "sha256": "319993d2f7cd4b66f3340b4343f7f3f9965f087948deeb1d28dd414456c81091",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/misc/cellAvconfExt.c": {
+            "before": "43aa9b43aa056fd306f424d0bd7e0b2746176f9dc0b27e81e13888815cdf3d8e",
+            "after": "3ee1ce97fc003a407e8c5e0b992983b2e1a4791b2c36babc8c249f3dd594eae6"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0013-opt-in-suppress-audio-notify.patch",
+        "sha256": "763bc741d7b6a3c0c6219ffeeedb5d274a0dbc2e5d572942d3e1144ae3987586",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/audio/cellAudio.c": {
+            "before": "47adb4f6fbdcf91ec39ab8650b5ff4f5087086bdb0249e82f6a4b305e549e5e6",
+            "after": "e24a08464014c9dd62ccea59f1f174a7e51b89a8daf308f97bf5500123d760f8"
+          },
+          "libs/system/cellSaveData.c": {
+            "before": "dcc4daee404d48778f0932f0e16a58885d63ffb259131cf30b04df6a6b01070c",
+            "after": "27e99c611b14ec101bb84e973d76b04f9ace517505ca3f7842a4d46fb7050e8b"
+          },
+          "libs/video/cellResc.c": {
+            "before": "0d35bc91090d6b8dd5765c9fced4e5a2252f92e4d081a36aa99c065ac1096c93",
+            "after": "4921d1baa8567f4b18c2a1e53c3333ebc356027f61b1a48a586c04fe6957e996"
+          },
+          "libs/video/cellResc.h": {
+            "before": "9c059a28f1576e1b71c179a711197f143a5cf40c96e1588eb099c2e04b9c1266",
+            "after": "2dca987d3fdb3dabf735be9fd77192574f14ed2dbe6f51ad91fed47a8471d3ab"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0014-bgm-playback-status-sdk-values.patch",
+        "sha256": "3826fbeebee2dbb44e53cbf0a32b0533f251f5da36fa5af07d5d9e14a830316b",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/system/cellSysutil.h": {
+            "before": "db81ebd61562abb357ed8494bf1a57238024738017b573921cec64d4e0dbecc7",
+            "after": "880779f9e5916cb9bd772662f9a2cce167b0e0052b83e943aecd1fa13c0e446a"
+          },
+          "libs/system/cellSysutil.c": {
+            "before": "0dddde493c71477e57c5368189f4e0098f380aa3300290988b3b4dc8f6442d0a",
+            "after": "2a11e398093f019a7fd822bc5af9850164368011368bab7cef5284e7d8f6e4b0"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0015-diag-audio-trace-spu-get-histogram.patch",
+        "sha256": "042527358ef4f2e1846809bdc68fd133f0e741a616ddddf14b7561929c0275c2",
+        "source_hash_normalization": "LF",
+        "files": {
+          "runtime/spu/spu_dma.h": {
+            "before": "81bd5b978bc6bf7ce9a9a0bbca23ccd03e39968d5b2ac7891bcade2f3ba1554b",
+            "after": "85c8d9476fd4840e3c0c74bf10ff46a26ba43cb618ddfec0c252f1e4c77112d6"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0016-diag-audio-ring-trace.patch",
+        "sha256": "5ab35fe7960ac634f0db9c1a97d513e915909613f3ff895a5aa0315d37e2b5dd",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/audio/cellAudio.c": {
+            "before": "e24a08464014c9dd62ccea59f1f174a7e51b89a8daf308f97bf5500123d760f8",
+            "after": "1f616dad75d0b55823bd119db5e7c0d1347ebcb50139fa1f530d3557a75c5ca8"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0017-win32-audio-mixer-period-pacing.patch",
+        "sha256": "9501e19cc45b98634f72358c6283bc1a26a925a627de48cc1c5211bb2d1e2e17",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/audio/cellAudio.c": {
+            "before": "1f616dad75d0b55823bd119db5e7c0d1347ebcb50139fa1f530d3557a75c5ca8",
+            "after": "ece6ce3e586361c2c4d8de498438d0988e94f1696e5287f2e64359dded515828"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0018-perf-instrumentation.patch",
+        "sha256": "a9e91fdf93a9d27eaf178398923c14cb2014e50888399f05bbf093d9f0c7cefc",
+        "files": {
+          "libs/input/cellPad.c": {
+            "before": "d3d2190cc42e57b5bd7845a5c6b8d9746c19e1ea503ae28a7a36806ba605f997",
+            "after": "04a8064e370c2ac61e9a7a1cc61005f013f7fe91ff7879900d468dcf54aa565b"
+          },
+          "libs/video/rsx_vulkan_backend.c": {
+            "before": "24bf2a22274123a64cf03a1f9877e92960e1cb3b4a937366f19927bb3b20d6f0",
+            "after": "09e6ffbca3c1484405eaa574f11e26143104008b6a571e01e8285ced1f01c240"
+          },
+          "templates/project/main.cpp": {
+            "before": "b1f256d798ec6750bac81168a704aabfe91c04ce1a5a037f8dbe57f7ea71cc23",
+            "after": "cb3ab0f8a4c196e19c5b7361445d42edfe0239ea469b752055c56bdd0cb2d59a"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0019-vk-draw-batch-default-on.patch",
+        "sha256": "55f245c03ff6a5fa3bc232b801b0527511e88ef45c440f58f0ed09d60742d6fe",
+        "files": {
+          "libs/video/rsx_vulkan_backend.c": {
+            "before": "09e6ffbca3c1484405eaa574f11e26143104008b6a571e01e8285ced1f01c240",
+            "after": "bb92e9e218a382449a51c4428110a95c9a7bfdfed945cfc0e15470e46991d28f"
+          },
+          "runtime/ppu/ppu_loader.cpp": {
+            "before": "ab7ffe52cd9f2bcf9a72dd4bcc9515ab865ae467129c9472f4fa8f3470b80d5a",
+            "after": "4c7d2f41bd8681b0899ec64655058f631146c6a45302ae3fcf7d42737498777a"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0020-high-resolution-video-edge-wait.patch",
+        "sha256": "075239d34b9290eb2f2b991fc7c9736e1075004407bbe720f5c1de5ed3104f57",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/video/cellGcmSys.c": {
+            "before": "73f76478b0a415f49aaa55885035269a3762bf421bba134e99afafdb78df7516",
+            "after": "97e0e3855cf8be497e0d6dd1374687a44da2573f23b91cff2bc86f8583ad3d17"
+          },
+          "templates/project/main.cpp": {
+            "before": "cb3ab0f8a4c196e19c5b7361445d42edfe0239ea469b752055c56bdd0cb2d59a",
+            "after": "adc5141f6063aab8172041ab5ee989ea80bafd1cb1e8160711efa437ed3903e2"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0021-cellpad-unrecorded-tree.patch",
+        "sha256": "92e27e883e3a29aff2d7df20cf597633b34c9826b6b27f3dadc0feb7f1d9b715",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/input/cellPad.c": {
+            "before": "04a8064e370c2ac61e9a7a1cc61005f013f7fe91ff7879900d468dcf54aa565b",
+            "after": "2c98103e1a058eb6255dce670f5cd4b5d78ad418b2e41d8681d67b26fc8597c1"
+          }
+        }
+      },
+      {
+        "path": "patches/ps3recomp/0022-rsx-tree-drift-hashes.patch",
+        "sha256": "169e7178ac3d895b0cca1cd47619957d44b4461f5a3a40a2052b3cca4fc2a4d1",
+        "source_hash_normalization": "LF",
+        "files": {
+          "libs/video/rsx_draw_engine.c": {
+            "before": "a56f10f20c7c5c8a4022ecf589e151bfca5ff211fb96b88c4fe009cf38c3a1ef",
+            "after": "1a957c447d6e32d5915bab4cdb4d11e85a519e0bd9934a8ebfbe8379bd417d4b"
+          },
+          "libs/video/rsx_draw_engine.h": {
+            "before": "37bd5b3068f43d84723ef822abd869285c456daae875aa7e5eefcb80e95e1e15",
+            "after": "3a05d8e5a9b1bbc9261e7a6e02abf09ba774349011cf8a597774ad5d855eb06f"
+          },
+          "libs/video/rsx_vulkan_backend.c": {
+            "before": "bb92e9e218a382449a51c4428110a95c9a7bfdfed945cfc0e15470e46991d28f",
+            "after": "730bdbe6eeeb9690ed4c989ac747d7155efb58d7d8c63fd16e3bf5fbc324af42"
+          },
+          "libs/video/rsx_vulkan_backend.h": {
+            "before": "45db70c062654f50a6cdf12bd8236992bc0d3a95184232fc4b72ba39b5a9e737",
+            "after": "d61ba3e403f4b3a4dafe2b9328c96a60b76f19d960ee3e3ad6623481e48fd75b"
+          },
+          "libs/video/rsx_vertex_compact.c": {
+            "before": "4b4e5bb441de197f0b9dfad1229271a59487ada008d7f5826e1ffaecb63b9f13",
+            "after": "8fcd5a6bde9a88f577de25b61b9a43115498b166fc256343be8e0a84ab0d2e28"
+          },
+          "libs/video/rsx_vertex_compact.h": {
+            "before": "414d92632f5b03f62a79f81afd6916e77927e66c01bbb2500244c033e70090a8",
+            "after": "0ed47cce992d45d09a1033029ef5dfdc775005c4bd757e8399e85f3a5f0cae2b"
+          }
+        }
+      }
+    ]
+  }
+}

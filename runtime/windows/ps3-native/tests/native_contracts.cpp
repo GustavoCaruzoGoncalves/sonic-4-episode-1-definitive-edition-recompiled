@@ -1,0 +1,3660 @@
+#define PPU_NO_INLINE_LOADS
+#include "ppu_recomp.h"
+#include "guest_process.h"
+#include "ps3emu/nid.h"
+#include "ps3emu/error_codes.h"
+#include "native_storage.h"
+#include "native_system_manager.h"
+#include "native_lle.h"
+#include "native_scheduler.h"
+#include "native_rsxaudio.h"
+extern "C" int ps3_native_gpu_protect(uint32_t, uint32_t, uint32_t);
+extern "C" int ppu_prx_unlink_libraries(uint32_t,uint32_t);
+#include "vm.h"
+#include "spu_interp.h"
+#include "spu_workload.h"
+#include "spu_coherency.h"
+#include "spu_lifted_thread.h"
+#include "spu_overlay_residency.h"
+#define PPU_CONTEXT_H // ppu_recomp.h already supplies the generated context ABI.
+#include "sys_mutex.h"
+#include "sys_ppu_thread.h"
+#include "sys_cond.h"
+#include "sys_semaphore.h"
+#include "sys_event.h"
+extern "C" {
+uint64_t sys_event_queue_generation(uint32_t);
+int ppu_process_set_control(const void*, uint32_t);
+void ppu_process_set_authority(uint64_t);
+#include "thread/spu_recomp.h"
+#include "sys_memory.h"
+}
+#include "cellSysutil.h"
+#include "cellGame.h"
+#include "cellGcmSys.h"
+#include "cellSpurs.h"
+#include "cellPad.h"
+#include "rsx_tiling.h"
+#include "rsx_commands.h"
+#include "ps3emu/guest_call.h"
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <thread>
+#include <chrono>
+#include <string>
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#ifdef _WIN32
+#include <process.h>
+#include <sys/timeb.h>
+#else
+#include <unistd.h>
+#endif
+extern "C" {
+uint8_t* vm_base = nullptr;
+void ppu_unlifted_stub(uint64_t, ppu_context*);
+void ps3_hle_call(uint32_t, ppu_context*);
+void ps3_hle_register(uint32_t, const char*, void*);
+int32_t sys_net_initialize_network_ex(void*);
+int32_t cellAudioInit(void);
+int32_t cellAudioQuit(void);
+int32_t cellAudioPortClose(uint32_t);
+void ps3_indirect_call(ppu_context*);
+void lv2_syscall(ppu_context*);
+void ppu_sysprx_register(void);
+void lv2_init_syscalls(void);
+int ppu_process_set_paramsfo(const void*, uint32_t);
+int ps3_native_lv2dbg_cex(ppu_context*);
+void sys_memory_set_image_query(uint64_t (*)(uint64_t, uint64_t));
+uint32_t ps3_process_spawn_callback(unsigned);
+extern uint32_t g_ppu_main_stack_addr, g_ppu_main_stack_size;
+extern const char* ppu_vfs_root;
+void ppu_fs_register(void);
+void ps3_load_prx_modules(void);
+extern ps3_guest_caller_fn g_ps3_guest_caller;
+void cellGcmTickVBlank(void);
+int cellGcmVideoNext(u64, u64*);
+void cellGcmVideoTick(u64);
+u64 ppu_timebase_now(void);
+u32 cellGcm_original_frames_presented(void);
+void ppu_gcm_pump(void);
+int cellGcmOffsetIsDisplay(u32);
+extern PPU_THREAD_LOCAL ppu_context* g_active_ctx;
+void ppu_register_function(uint64_t, void (*)(ppu_context*));
+int ppu_process_set_spawn_attributes(uint32_t, uint64_t);
+uint32_t ppu_primary_stack_size(void);
+uint64_t ppu_guest_call(uint32_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+uint64_t ppu_guest_call_ct(uint32_t, uint32_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+void ppu_install_thread_trampoline(void);
+uint64_t ppu_thread_register_main(void);
+uint64_t ppu_thread_register_main_priority(int32_t);
+int lv2_try_syscall(ppu_context*);
+s32 sys_ppu_thread_once(u32, u32);
+int ps3_native_guest_range_backed(uint32_t, uint32_t);
+int ppu_callback_stack_range_backed(uint32_t, uint32_t);
+int sys_event_queue_push_by_id(uint32_t, uint64_t, uint64_t, uint64_t, uint64_t);
+uint32_t spu_thread_get_group_id(uint32_t);
+void spu_begin_image(int);
+extern int (*g_spu_user_event_hook)(spu_context*, uint32_t);
+void cellGcm_rsx_process_fifo(void);
+void rsx_raise_user_cmd(u32);
+u32 gcm_io_offset_to_ea(u32);
+int cellGcm_take_flip_pending(void);
+unsigned cellGcm_flip_request_count(void);
+u32 ps3_spu_printf_callback(u32);
+void ppu_resv_register(ppu_context*);
+int ppu_stwcx32(uint64_t, uint32_t, uint32_t);
+void ppu_write_coherent(uint32_t, const void*, uint32_t);
+}
+static unsigned callbacks;
+static int own_audio_output = 1;
+extern "C" int ps3_native_audio_stereo_probe(void) { return own_audio_output; }
+static unsigned gcm_callbacks;
+static uint64_t callback_tls, callback_tid, callback_toc;
+static std::atomic<bool> continued_after_exit{false};
+static std::atomic<unsigned> thread_atexit_calls{0};
+static std::atomic<unsigned> thread_frame_destructors{0};
+static void native_thread_atexit(ppu_context* ctx) {
+    if (!ctx->thread_id || ctx->gpr[2] != 0xABCD0000) std::abort();
+    ++thread_atexit_calls;
+    ctx->gpr[3] = 0xBAD; // The exit status must survive callbacks.
+}
+static std::atomic<bool> once_entered{false}, once_release{false};
+static unsigned once_calls;
+static u32 synthetic_report_target;
+static unsigned synthetic_report_calls;
+static bool synthetic_report_early;
+static unsigned synthetic_submits;
+static u32 synthetic_semaphore_target;
+static bool synthetic_semaphore_early;
+static u32 synthetic_scanout_reports, synthetic_scanout_driver;
+static unsigned synthetic_scanout_calls;
+static int synthetic_scanout_result;
+static bool synthetic_scanout_early;
+static bool synthetic_queue_delay;
+static u64 synthetic_queue_completed;
+static u32 synthetic_reference_control;
+static unsigned synthetic_zcull_calls;
+static bool synthetic_zcull_early;
+static u32 synthetic_zcull_old_offset;
+static u8 synthetic_zcull_old_bound;
+static int synthetic_zcull(void*, u32 index, const CellGcmZcullInfo*) {
+    ++synthetic_zcull_calls;
+    const auto* old = rsx_zcull_get(index);
+    if (!synthetic_submits || !old || old->bound != synthetic_zcull_old_bound || old->offset != synthetic_zcull_old_offset)
+        synthetic_zcull_early = true;
+    return 1;
+}
+static unsigned synthetic_reference_checks;
+static bool synthetic_reference_early;
+static int synthetic_scanout(void*, u32 offset, u32 pitch, u32 width, u32 height) {
+    ++synthetic_scanout_calls;
+    if (offset != 0x10000 || pitch != 256 || width != 64 || height != 64 ||
+        vm_read32(synthetic_scanout_reports + 0x10) != UINT32_MAX ||
+        (vm_read32(synthetic_scanout_driver + 0x1100) & 0x80000000u) || cellGcm_original_frames_presented())
+        synthetic_scanout_early = true;
+    return synthetic_scanout_result;
+}
+static int synthetic_submit(void*) {
+    ++synthetic_submits;
+    if (synthetic_reference_control) {
+        const u32 previous[2] = {0xA5A5A5A5, 0x12345678};
+        if (synthetic_reference_checks >= 2 || vm_read32(synthetic_reference_control + 8) != previous[synthetic_reference_checks])
+            synthetic_reference_early = true;
+        ++synthetic_reference_checks;
+    }
+    if (synthetic_semaphore_target && vm_read32(synthetic_semaphore_target) != 0xA5A5A5A5)
+        synthetic_semaphore_early = true;
+    if (cellGcm_take_flip_pending()) synthetic_report_early = true;
+    if (synthetic_queue_delay) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        synthetic_queue_completed = ppu_timebase_now(); synthetic_queue_delay = false;
+    }
+    return 1; // Explicit CPU-only completion fixture.
+}
+static int synthetic_report(void*, u32 method, u32, u64* timestamp, u32* value) {
+    ++synthetic_report_calls;
+    if (method == 0x1800) {
+        if (synthetic_report_target && vm_read64(synthetic_report_target) != 0xA5A5A5A5A5A5A5A5ull)
+            synthetic_report_early = true;
+        *timestamp = 0x12345678ABCDEF01ull; *value = 0x89ABCDEF;
+    }
+    return 1; // Explicit synthetic backend for ABI/publication tests only.
+}
+static std::atomic<u32> once_callback_stack{0};
+static std::atomic<bool> once_callback_bad{false};
+static void native_once_initializer(ppu_context* ctx) {
+    const u32 mutex = (u32)ctx->gpr[1] - 0x60, attr = mutex + 0x20;
+    once_callback_stack.store(mutex);
+    const u32 slot_end = VM_CB_STACK_BASE + ((mutex - VM_CB_STACK_BASE) / VM_CB_STACK_SIZE + 1) * VM_CB_STACK_SIZE;
+    if (!ppu_callback_stack_range_backed(mutex, 24) || ppu_callback_stack_range_backed(slot_end - 16, 32) ||
+        ppu_callback_stack_range_backed(mutex, 0)) once_callback_bad.store(true);
+    vm_write32(attr, 2); vm_write32(attr + 4, 0x20); vm_write64(attr + 8, 0);
+    ctx->gpr[3] = mutex; ctx->gpr[4] = attr;
+    ps3_hle_call(ps3_compute_nid("sys_lwmutex_create"), ctx);
+    if (ctx->gpr[3]) once_callback_bad.store(true);
+    else {
+        ctx->gpr[3] = mutex;
+        ps3_hle_call(ps3_compute_nid("sys_lwmutex_destroy"), ctx);
+        if (ctx->gpr[3]) once_callback_bad.store(true);
+    }
+    ++once_calls;
+    once_entered.store(true);
+    while (!once_release.load()) std::this_thread::yield();
+    vm_write32(0x39600, 0xC001C0DE);
+}
+static void synchronous_guest(uint32_t opd, uint64_t a0, uint64_t a1, uint64_t a2,
+    uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7) {
+    ppu_guest_call(opd, a0,a1,a2,a3,a4,a5,a6,a7);
+}
+static void native_guest_thread(ppu_context* ctx) {
+    struct ExitScope { ~ExitScope() { ++thread_frame_destructors; } } scope;
+    const uint32_t points[] = {0}; uint64_t stacks[] = {0};
+    ppu_aot_frame frame(ctx,points,stacks,0);
+    vm_write32((u32)ctx->gpr[3], 0xC0FFEE);
+    vm_write64(ctx->gpr[1] - 32, 0xCAFEBABE);
+    ctx->gpr[3] = 0x1122334455667788ull;
+    ps3_hle_call(ps3_compute_nid("sys_ppu_thread_exit"), ctx);
+    continued_after_exit.store(true);
+}
+static void native_guest_callback(ppu_context* ctx) {
+    callback_tls = ctx->gpr[13]; callback_tid = ctx->thread_id; callback_toc = ctx->gpr[2];
+    vm_write64(ctx->gpr[1] - 16, ctx->gpr[3]);
+    ctx->gpr[3] += ctx->gpr[4];
+}
+static int synthetic_video_ready;
+extern "C" int ppu_host_video_state(void) { return synthetic_video_ready; }
+static void callback(uint32_t opd, uint64_t a0, uint64_t a1, uint64_t a2,
+    uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) {
+    if (opd == 0x12340 && a0 == 0xABCD && a1 == 0x4321 && a2 == 0x24000) callbacks++;
+    if (opd == 0x37000 && a0) gcm_callbacks++;
+}
+static void call(ppu_context& ctx, const char* name, uint64_t a0) {
+    if (!vm_base && vm_init()) std::abort();
+    ctx.gpr[3] = a0;
+    ps3_hle_call(ps3_compute_nid(name), &ctx);
+}
+static std::atomic<unsigned> staged_calls{0}, staged_release{0};
+static std::atomic<bool> scheduler_low_started{false},scheduler_high_started{false},scheduler_release{false};
+static std::atomic<uint64_t> scheduler_counter{0};
+static std::atomic<int32_t> scheduler_restored{-1};
+static bool scheduler_pi=false;
+static uint32_t scheduler_mutex=0;
+static uint32_t scheduled_call(ppu_context* c,uint32_t number,uint64_t a,uint64_t b=0) {
+    c->gpr[11]=number;c->gpr[3]=a;c->gpr[4]=b;lv2_syscall(c);return (u32)c->gpr[3];
+}
+static void scheduler_low(ppu_context* c) {
+    if (scheduler_pi && scheduled_call(c,102,scheduler_mutex)) std::abort();
+    scheduler_low_started=true;
+    while (!scheduler_release.load()) { ++scheduler_counter; ppu_scheduler_checkpoint(c->thread_id); }
+    if (scheduler_pi) {
+        if (scheduled_call(c,104,scheduler_mutex)) std::abort();
+        int32_t p; if (!ppu_thread_priority(c->thread_id,&p)) std::abort(); scheduler_restored=p;
+    }
+    c->gpr[3]=0x10;
+}
+static void scheduler_high(ppu_context* c) {
+    if (scheduler_pi) {
+        if (scheduled_call(c,102,scheduler_mutex)) std::abort();
+        scheduler_high_started=true;
+        if (scheduled_call(c,104,scheduler_mutex)) std::abort();
+    } else {
+        scheduler_high_started=true;
+        while (!scheduler_release.load()) ppu_scheduler_checkpoint(c->thread_id);
+    }
+    c->gpr[3]=0x20;
+}
+static void staged_worker(ppu_context* c) {
+    vm_write64(0x32000,c->gpr[3]); vm_write64(0x32008,c->gpr[4]);
+    vm_write64(0x32010,c->gpr[13]); vm_write64(0x32018,c->gpr[2]);
+    staged_calls.store(1,std::memory_order_release);
+    while (!staged_release.load()) std::this_thread::yield();
+    c->gpr[3]=0xBEEF;
+}
+int main(int argc, char** argv) {
+    if (argc>=2 && (!strcmp(argv[1],"scheduler") || !strcmp(argv[1],"scheduler_pi") || !strcmp(argv[1],"scheduler_privileged"))) {
+        scheduler_pi=!strcmp(argv[1],"scheduler_pi");
+        const bool privileged=!strcmp(argv[1],"scheduler_privileged");
+        if (vm_init() || vm_commit(0x30000,0x10000)) return 1;
+        g_ppu_main_stack_addr=0x30000;g_ppu_main_stack_size=0x10000;
+        lv2_init_syscalls();ppu_install_thread_trampoline();
+        ppu_context c{};c.thread_id=ppu_thread_register_main_priority(1000);
+        if (privileged) {
+            uint8_t control[32]{};ppu_process_set_control(control,sizeof(control));
+            if (scheduled_call(&c,47,c.thread_id,(u64)(int64_t)-200)!=(u32)CELL_EINVAL) return 16;
+            control[0]=0x20;ppu_process_set_control(control,sizeof(control));
+        }
+        if (scheduler_pi) {
+            vm_write32(0x31000,3);vm_write32(0x31004,0x20);
+            vm_write32(0x31008,0x200);vm_write32(0x3100C,0x2000);
+            c.gpr[5]=0;if(scheduled_call(&c,100,0x31040,0x31000)) return 2;
+            scheduler_mutex=vm_read32(0x31040);
+        }
+        ppu_register_function(0x12400,scheduler_low);ppu_register_function(0x12500,scheduler_high);
+        ppu_thread_scheduler_begin();
+        if (argc==3 && !strcmp(argv[2],"foreign")) {
+            std::thread foreign([] { ppu_scheduler_checkpoint(1); });foreign.join();return 12;
+        }
+        if (argc==3 && !strcmp(argv[2],"unregistered")) { ppu_scheduler_checkpoint(64);return 13; }
+        if (argc==3 && !strcmp(argv[2],"process")) {
+            auto other=guest_process_create();if(!other || !guest_process_bind(other)) return 14;
+            ppu_scheduler_checkpoint(1);return 15;
+        }
+        auto create=[&](u32 slot,u32 entry,int priority) {
+            vm_write32(0x31100+slot*16,entry);vm_write32(0x31104+slot*16,0x76540000);
+            vm_write32(0x31200+slot*8,0x31100+slot*16);vm_write32(0x31204+slot*8,0x37030);
+            c.gpr[5]=0;c.gpr[6]=0;c.gpr[7]=priority;c.gpr[8]=0x10000;c.gpr[9]=1;c.gpr[10]=0;
+            if(scheduled_call(&c,52,0x31300+slot*8,0x31200+slot*8)) std::abort();
+            return vm_read64(0x31300+slot*8);
+        };
+        const auto low=create(0,0x12400,1500),high=create(1,0x12500,scheduler_pi?1:privileged?3199:1600);
+        if (scheduled_call(&c,53,low)) return 3;
+        auto wait=[&](auto predicate) {
+            const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(3);
+            while (!predicate()) { ppu_scheduler_checkpoint(c.thread_id);std::this_thread::yield();if(std::chrono::steady_clock::now()>until) std::abort(); }
+        };
+        wait([&]{return scheduler_low_started.load();});
+        if (scheduled_call(&c,53,high)) return 4;
+        if (scheduler_pi) {
+            wait([&]{int32_t p;return __atomic_load_n(&g_sys_mutexes[scheduler_mutex-1].waiters,__ATOMIC_SEQ_CST)==1 && ppu_thread_priority(low,&p) && p==1;});
+            int32_t effective;
+            if (!ppu_thread_priority(low,&effective) || effective!=1) return 5;
+            const auto queried=scheduled_call(&c,48,low,0x31400);
+            if (queried || vm_read32(0x31400)!=1) {
+                fprintf(stderr,"Inherited priority query status=%08X value=%u effective=%d\n",queried,vm_read32(0x31400),effective);return 5;
+            }
+            if (scheduled_call(&c,47,high,5) || !ppu_thread_priority(low,&effective) || effective!=5) return 6;
+        } else {
+            if (scheduler_high_started) return 7;
+            if (scheduled_call(&c,47,high,privileged?(u64)(int64_t)-200:1)) return 8;
+            wait([&]{return scheduler_high_started.load();});
+            if (privileged && (scheduled_call(&c,48,high,0x31400) || (int32_t)vm_read32(0x31400)!=-200)) return 17;
+            const auto counter=scheduler_counter.load();
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            if (counter!=scheduler_counter.load()) return 9;
+        }
+        scheduler_release=true;
+        if (scheduled_call(&c,44,low,0x31500) || vm_read64(0x31500)!=0x10 ||
+            scheduled_call(&c,44,high,0x31508) || vm_read64(0x31508)!=0x20) return 10;
+        if (scheduler_pi && (scheduler_restored!=1500 || !scheduler_high_started || scheduled_call(&c,101,scheduler_mutex))) return 11;
+        ppu_scheduler_finish(c.thread_id);vm_shutdown();
+        puts(scheduler_pi ? "Verified mutex priority inheritance, live donor update and immediate withdrawal" : "Verified two-context admission, live priority preemption and exit/join");return 0;
+    }
+    if (argc==2 && (!strcmp(argv[1],"bluetooth_empty") || !strcmp(argv[1],"bluetooth_profile"))) {
+        if(vm_init() || vm_commit(0x30000,0x10000)) return 1;
+        g_ppu_main_stack_addr=0x30000;g_ppu_main_stack_size=0x10000;lv2_init_syscalls();
+        auto receive=[](u32 channel,u64 a=0x31000) {
+            ppu_context c{};c.gpr[11]=579;c.gpr[3]=channel;c.gpr[4]=a;
+            c.gpr[5]=0x31004;c.gpr[6]=0x31008;c.gpr[7]=0x3100C;
+            lv2_syscall(&c);return (u32)c.gpr[3];
+        };
+        if(receive(2,0)!=(u32)CELL_EINVAL || receive(2)!=0x80111003u ||
+           receive(UINT32_MAX)!=0x80111003u) return 2;
+        for(u32 offset=0;offset<16;offset+=4) vm_write32(0x31000+offset,0xA5A5A5A5);
+        if(!strcmp(argv[1],"bluetooth_profile")) { receive(0);return 3; }
+        if(receive(0)!=0x80113006u || receive(1)!=0x80113006u) return 4;
+        for(u32 offset=0;offset<16;offset+=4) if(vm_read32(0x31000+offset)!=0xA5A5A5A5) return 5;
+        vm_shutdown();puts("Absent Bluetooth audio endpoints return the original error without publishing outputs; null-before-channel validation verified");return 0;
+    }
+    if (argc>=2 && !strcmp(argv[1],"usb_empty")) {
+        if (vm_init() || vm_commit(0x30000,0x10000)) return 1;
+        g_ppu_main_stack_addr=0x30000; g_ppu_main_stack_size=0x10000;
+        uint8_t control[32]={};
+        if (argc==3 && !strcmp(argv[2],"permission")) control[27]=8;
+        if (!ppu_process_set_control(control,sizeof control)) return 2;
+        lv2_init_syscalls();
+        auto invoke=[](u32 number,u64 a,u64 b=0,u64 c=0,u64 d=0) {
+            ppu_context p{}; p.gpr[11]=number; p.gpr[3]=a; p.gpr[4]=b; p.gpr[5]=c; p.gpr[6]=d;
+            lv2_syscall(&p); return (u32)p.gpr[3];
+        };
+        if (argc==3) { invoke(530,0x31000); return 3; }
+        if (invoke(530,0x100031000ull)!=(u32)CELL_EFAULT || invoke(530,0x31000) || invoke(530,0x31004)) return 4;
+        const u32 first=vm_read32(0x31000),second=vm_read32(0x31004);
+        auto driver=[&](u32 handle,const char* name,u32 number=563) {
+            ppu_write_coherent(0x33000,name,(u32)strlen(name)+1);
+            return invoke(number,handle,0x33000,strlen(name));
+        };
+        if (invoke(563,0,0,0)!=(u32)CELL_EINVAL ||
+            invoke(563,0,0x33000,0)!=(u32)CELL_ESRCH ||
+            invoke(563,first,0x100033000ull,9)!=(u32)CELL_EFAULT ||
+            driver(first,"usb_video")!=0 || driver(second,"usb_video",535)!=0x80111005u) return 11;
+        for (u32 i=1;i<32;++i) {
+            const auto name="driver_"+std::to_string(i);
+            if (driver(second,name.c_str(),i%2 ? 535 : 563)!=i) return 12;
+        }
+        if (driver(first,"extra")!=0x80111009u || driver(first,"driver_31")!=0x80111005u) return 13;
+        vm_write64(0x32000,0xA5A5A5A5A5A5A5A5ull);
+        if (!first || first==second || invoke(532,first,0,0)!=(u32)CELL_EINVAL ||
+            invoke(532,first,0x32000,255)!=(u32)CELL_EINVAL || invoke(532,first,0x32000,254) ||
+            invoke(532,first,UINT64_MAX,0) || vm_read64(0x32000)!=0xA5A5A5A5A5A5A5A5ull) return 5;
+        for (bool fault : {false,true}) {
+            if (fault) { if (invoke(530,0x31000)) return 6; }
+            const auto handle=fault ? vm_read32(0x31000) : first;
+            if (fault && handle==first) return 7;
+            for (u32 off : {0u,16u,32u}) vm_write64(0x32000+off,0xA5A5A5A5A5A5A5A5ull);
+            std::atomic<bool> started{false},done{false}; u32 result=0;
+            std::thread receiver([&] {
+                started=true;
+                result=invoke(540,handle,0x32000,fault ? UINT64_MAX : 0x32010,0x32020);
+                done=true;
+            });
+            while (!started.load()) std::this_thread::yield();
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            const bool early=done || vm_read64(0x32000)!=0xA5A5A5A5A5A5A5A5ull;
+            const auto closed=invoke(531,handle); receiver.join();
+            if (early || closed || result!=(fault ? (u32)CELL_EFAULT : 0u) || vm_read64(0x32000)!=4 ||
+                vm_read64(0x32010)!=(fault ? 0xA5A5A5A5A5A5A5A5ull : 0u) ||
+                vm_read64(0x32020)!=(fault ? 0xA5A5A5A5A5A5A5A5ull : 0u)) return 8;
+            if (invoke(531,handle)!=(u32)CELL_ESRCH || invoke(540,handle,0,0,0)!=(u32)CELL_ESRCH ||
+                invoke(532,handle,0x32000,1)!=(u32)CELL_ESRCH || invoke(532,second,0x32000,1)) return 9;
+        }
+        if (invoke(531,second)) return 10;
+        vm_shutdown(); puts("Empty USB bus: real global driver registry, duplicates/capacity, client isolation, pending receive, close event and copy faults"); return 0;
+    }
+    if (argc==2 && !strcmp(argv[1],"kernel_condition")) {
+        if (vm_init() || vm_commit(0x30000,0x10000)) return 1;
+        g_ppu_main_stack_addr=0x30000; g_ppu_main_stack_size=0x10000;
+        lv2_init_syscalls();
+        ppu_thread_register_main(); g_ppu_threads[1].state=PPU_THREAD_STATE_RUNNING;
+        g_ppu_threads[1].ctx.thread_id=2; g_ppu_threads[1].priority=1001;
+        auto invoke=[](u64 tid,u32 n,u64 a,u64 b=0,u64 d=0) {
+            ppu_context c{};c.thread_id=tid;c.gpr[11]=n;c.gpr[3]=a;c.gpr[4]=b;c.gpr[5]=d;
+            lv2_syscall(&c);return (u32)c.gpr[3];
+        };
+        for (u32 protocol : {1u,2u}) {
+            vm_write32(0x31000,protocol);vm_write32(0x31004,0x10);
+            vm_write32(0x31008,0x200);vm_write32(0x3100C,0x2000);vm_write32(0x31040,0x200);
+            if (invoke(1,100,0x31100,0x31000)) return 2;
+            const u32 mid=vm_read32(0x31100);
+            if (invoke(1,105,0x31104,mid,0x31040)) return 3;
+            const u32 cid=vm_read32(0x31104);
+            if (invoke(2,107,cid)!=(u32)CELL_EPERM || invoke(1,103,mid) || invoke(1,103,mid)) return 4;
+            std::thread signaller([&] {
+                if (invoke(2,103,mid) || invoke(2,106,cid)!=(u32)CELL_EBUSY ||
+                    invoke(2,108,cid) || invoke(2,109,cid) || invoke(2,104,mid)) std::abort();
+            });
+            if (invoke(1,107,cid)) std::abort();
+            signaller.join();
+            if (g_sys_mutexes[mid-1].owner_tid!=1 || g_sys_mutexes[mid-1].lock_count!=2 ||
+                invoke(1,104,mid) || invoke(1,104,mid) || invoke(1,106,cid) || invoke(1,101,mid) ||
+                invoke(1,107,cid)!=(u32)CELL_ESRCH) return 5;
+        }
+        vm_shutdown(); puts("Kernel condition wait: atomic release, retained wake, recursion restore, ownership and busy destruction");return 0;
+    }
+
+    if (argc>=2 && !strcmp(argv[1],"thread_staged")) {
+        if (vm_init() || vm_commit(0x30000,0x10000)) return 1;
+        g_ppu_main_stack_addr=0x30000; g_ppu_main_stack_size=0x10000;
+        lv2_init_syscalls(); ppu_install_thread_trampoline();
+        ppu_context c{}; c.thread_id=ppu_thread_register_main();
+        vm_write32(0x31000,0x31100); vm_write32(0x31004,0x37030);
+        vm_write32(0x31100,0x12400); vm_write32(0x31104,0x76540000);
+        ppu_register_function(0x12400,staged_worker);
+        auto create=[&](u64 out,u64 parameters) {
+            c.gpr[11]=52; c.gpr[3]=out; c.gpr[4]=parameters;
+            c.gpr[5]=0x1122334455667788ull; c.gpr[6]=0x8877665544332211ull;
+            c.gpr[7]=1001; c.gpr[8]=0x10000; c.gpr[9]=1; c.gpr[10]=0;
+            lv2_syscall(&c); return (u32)c.gpr[3];
+        };
+        if (create(0x100031080ull,0x31000)!=(u32)CELL_EFAULT ||
+            create(0x31080,0x100031000ull)!=(u32)CELL_EFAULT || create(0x31080,0x31000)) return 2;
+        const u64 id=vm_read64(0x31080);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (!id || staged_calls || g_ppu_threads[id-1].state!=PPU_THREAD_STATE_CREATED) return 3;
+        auto priority=[&](u64 tid,u32 value) { c.gpr[11]=47; c.gpr[3]=tid; c.gpr[4]=value; lv2_syscall(&c); return (u32)c.gpr[3]; };
+        if (priority(9999,1002)!=(u32)CELL_ESRCH || priority(id,3200)!=(u32)CELL_EINVAL || priority(id,1002)) return 7;
+        c.gpr[11]=48; c.gpr[3]=id; c.gpr[4]=0x31090; lv2_syscall(&c);
+        if (c.gpr[3] || vm_read32(0x31090)!=1002) return 8;
+        auto start=[&](u64 tid) { c.gpr[11]=53; c.gpr[3]=tid; lv2_syscall(&c); return (u32)c.gpr[3]; };
+        if (start(9999)!=(u32)CELL_ESRCH || start(id)) return 4;
+        const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+        while (!staged_calls.load(std::memory_order_acquire) && std::chrono::steady_clock::now()<until) std::this_thread::yield();
+        if (!staged_calls || vm_read64(0x32000)!=0x1122334455667788ull ||
+            vm_read64(0x32008)!=0x8877665544332211ull || vm_read64(0x32010)!=0x37030 ||
+            vm_read64(0x32018)!=0x76540000 || start(id)!=(u32)CELL_EBUSY) return 5;
+        if (argc==3) { priority(id,1001); return 9; }
+        staged_release=1;
+        c.gpr[11]=44; c.gpr[3]=id; c.gpr[4]=0x31088; lv2_syscall(&c);
+        if (c.gpr[3] || vm_read64(0x31088)!=0xBEEF || start(id)!=(u32)CELL_ESRCH) return 6;
+        vm_shutdown(); puts("Original PPU staged create/start: no early entry, OPD, TLS, two arguments, invalid ranges, repeated start and join"); return 0;
+    }
+
+    if (argc == 2 && !strncmp(argv[1], "gpu_protected_", 14)) {
+        if (vm_init() || vm_commit(0xC0100000, 0x10000)) return 1;
+        *(volatile uint32_t*)(vm_base + 0xC0100000) = 0x12345678;
+        if (ps3_native_gpu_protect(15, 0xC0100000, 0x10000) ||
+            ps3_native_gpu_protect(2, 0xC0100001, 0x10000) ||
+            !ps3_native_gpu_protect(2, 0xC0100000, 0x10000)) return 2;
+        if (!strcmp(argv[1], "gpu_protected_read")) return *(volatile uint32_t*)(vm_base + 0xC0100000);
+        if (!strcmp(argv[1], "gpu_protected_write")) { *(volatile uint32_t*)(vm_base + 0xC0100000) = 1; return 3; }
+        if (strcmp(argv[1], "gpu_protected_lifetime")) return 4;
+        if (!ps3_native_gpu_protect(2, 0xC0100000, 0x10000) ||
+            ps3_native_gpu_protect(3, 0xC0100000, 0x10000) || !ps3_native_gpu_protect(2, 0, 0) ||
+            *(volatile uint32_t*)(vm_base + 0xC0100000) != 0x12345678) return 5;
+        *(volatile uint32_t*)(vm_base + 0xC0100000) = 0x87654321;
+        puts("Verified compressed VM guard bounds, overlap rejection, idempotence and unused release without changing memory");
+        vm_shutdown(); return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "input_query_unverified")) {
+        lv2_init_syscalls(); ppu_context c{};
+        c.gpr[11] = 514; c.gpr[3] = 13; c.gpr[4] = UINT64_MAX; c.gpr[5] = 1;
+        lv2_syscall(&c); return 1;
+    }
+    if (argc == 2 && (!strcmp(argv[1], "input_wrapper") || !strcmp(argv[1], "input_wrapper_unverified"))) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 5;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls(); ppu_context c{};
+        for (unsigned type = 0; type < 5; ++type) {
+            memset(vm_base + 0x31000, 0xA5, 3); vm_write8(0x31001, uint8_t(type));
+            c.gpr[11] = 514; c.gpr[3] = 14; c.gpr[4] = 0x31001; c.gpr[5] = 1;
+            lv2_syscall(&c);
+            if ((u32)c.gpr[3] != (type >= 1 && type <= 3 ? 0 : (u32)CELL_EINVAL) ||
+                vm_read8(0x31000) != 0xA5 || vm_read8(0x31001) != type || vm_read8(0x31002) != 0xA5) return 6;
+        }
+        c.gpr[3] = 14; c.gpr[4] = UINT64_MAX; lv2_syscall(&c);
+        if ((u32)c.gpr[3] != (u32)CELL_EFAULT) return 7;
+        c.gpr[11] = 510; c.gpr[3] = c.gpr[4] = c.gpr[5] = UINT64_MAX;
+        lv2_syscall(&c); if (c.gpr[3] != 2) return 3;
+        lv2_syscall(&c); if (c.gpr[3] != 2) return 4;
+        c.gpr[11] = 621; c.gpr[3] = !strcmp(argv[1], "input_wrapper") ? 10 : 1;
+        c.gpr[4] = c.gpr[5] = UINT64_MAX;
+        lv2_syscall(&c); if (c.gpr[3]) return 1;
+        c.gpr[3] = 10; lv2_syscall(&c);
+        if ((u32)c.gpr[3] != (u32)CELL_EINVAL) return 2;
+        puts("Input wrapper initialization owns real synchronization resources, rejects repeated initialization and writes no guest pointer");
+        return 0;
+    }
+    if (argc == 2 && !strncmp(argv[1], "config_", 7)) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls(); ppu_context c{};
+        const auto invoke = [&](u32 number, u64 a = 0, u64 b = 0, u64 d = 0, u64 e = 0) {
+            c.gpr[11] = number; c.gpr[3] = a; c.gpr[4] = b; c.gpr[5] = d; c.gpr[6] = e;
+            lv2_syscall(&c); return (u32)c.gpr[3];
+        };
+        vm_write32(0x31010, 1); vm_write32(0x31014, 1);
+        if (invoke(516, 0, UINT64_MAX) != (u32)CELL_ESRCH || invoke(128, 0x31000, 0x31010, 0, 32)) return 2;
+        const u32 queue = vm_read32(0x31000); const u64 epoch = sys_event_queue_generation(queue);
+        vm_write32(0x3103F, 0xA5A5A5A5); vm_write32(0x31047, 0xA5A5A5A5);
+        if (!epoch || invoke(516, queue, UINT64_MAX) != (u32)CELL_EFAULT || invoke(516, queue, 0x31043)) return 3;
+        const u32 first = vm_read32(0x31043);
+        if (!first || vm_read32(0x3103F) != 0xA5A5A5A5 || vm_read32(0x31047) != 0xA5A5A5A5 ||
+            invoke(516, queue, 0x31050)) return 4;
+        const u32 second = vm_read32(0x31050);
+        const auto listen = [&](u32 config, u64 service, u64 size = 0, u32 mode = 1) {
+            c.gpr[7] = size; c.gpr[8] = mode; c.gpr[9] = 0x31058;
+            return invoke(519, config, service, 1, 0);
+        };
+        const u64 service_key=UINT64_C(0x8000000000001030);
+        const auto service=[&](u32 config,u64 key,u64 data=0x32000,u64 size=52,u64 out=0x31060) {
+            c.gpr[7]=data;c.gpr[8]=size;c.gpr[9]=out;
+            return invoke(521,config,key,0,1);
+        };
+        if (!strcmp(argv[1],"config_once_match")) {
+            if (listen(first,service_key,0,0)) return 10;
+            service(second,service_key);return 11;
+        }
+        if (!strcmp(argv[1],"config_events")) {
+            for (u32 i=0;i<52;++i) vm_base[0x32000+i]=uint8_t(i+1);
+            if (listen(first,service_key)) return 10;
+            const u32 subscription=vm_read32(0x31058);
+            if (service(second,service_key)) return 11;
+            const u32 registered=vm_read32(0x31060);
+            memset(vm_base+0x32000,0xEE,52);
+            if (invoke(130,queue,0,1) || c.gpr[4]!=1 || c.gpr[5]!=first ||
+                c.gpr[6]>>32!=1 || c.gpr[7]!=92) return 12;
+            const u32 event=(u32)c.gpr[6];
+            memset(vm_base+0x33000,0xA5,100);
+            if (invoke(518,second,event,0x33000,100)!=(u32)CELL_ESRCH ||
+                invoke(518,first,event,0x33000,100) || vm_read32(0x33000)!=subscription ||
+                vm_read32(0x33004)!=1 || vm_read64(0x33008)!=service_key || vm_read64(0x33010) ||
+                vm_read64(0x33018)!=1 || vm_read32(0x33020)!=52 || vm_read32(0x33024)!=0xA5A5A5A5 ||
+                vm_read32(0x3305C)!=0xA5A5A5A5 || invoke(518,first,event,0x33000,100)!=(u32)CELL_ESRCH) return 13;
+            for (u32 i=0;i<52;++i) if(vm_base[0x33028+i]!=i+1) return 14;
+            if (invoke(522,second,registered) || invoke(130,queue,0,1) || c.gpr[6]>>32 || c.gpr[7]!=24) return 15;
+            const u32 removed=(u32)c.gpr[6];
+            if (invoke(518,first,removed,0x33000,24) || vm_read32(0x33004) ||
+                vm_read64(0x33008)!=service_key || vm_read64(0x33018)!=1) return 16;
+            // A later subscription receives retained registrations in order.
+            if (service(second,service_key) || listen(first,service_key)) return 17;
+            u32 event_ids[2];
+            for(auto& id:event_ids) { if(invoke(130,queue,0,1)) return 18;id=(u32)c.gpr[6]; }
+            if (event_ids[0]==event_ids[1] || invoke(518,first,event_ids[0],0x33000,91)!=(u32)CELL_EINVAL ||
+                invoke(518,first,event_ids[0],0x33000,100)!=(u32)CELL_ESRCH ||
+                invoke(518,first,event_ids[1],UINT64_MAX,100)!=(u32)CELL_EFAULT ||
+                invoke(518,first,event_ids[1],0x33000,100)!=(u32)CELL_ESRCH) return 19;
+            vm_shutdown();puts("Config events: real queue delivery, owned IDs, endian headers, immutable payload, registration/removal, late subscription, consumed size/copy failures");return 0;
+        }
+        if (strcmp(argv[1], "config_session")) {
+            const bool producer = !strcmp(argv[1], "config_producer_unverified");
+            listen(first, producer ? 0x11 : UINT64_C(0x8000000000000002),
+                   !strcmp(argv[1], "config_filter_unverified") ? 4 : 0,
+                   !strcmp(argv[1], "config_mode_unverified") ? 2 : 1);
+            return 7;
+        }
+        if (listen(first, UINT64_C(0x8000000000000002))) return 8;
+        const u32 listener = vm_read32(0x31058);
+        if (service(0,1)!=(u32)CELL_EINVAL || service(0,service_key)!=(u32)CELL_ESRCH ||
+            service(first,service_key,UINT64_MAX)!=(u32)CELL_EFAULT ||
+            service(first,service_key,0x32000,52,UINT64_MAX)!=(u32)CELL_EFAULT ||
+            service(first,service_key)) return 12;
+        const u32 registered=vm_read32(0x31060);
+        if (service(second,service_key)) return 13;
+        const u32 another=vm_read32(0x31060);
+        if (registered==another || invoke(522,first,registered) || invoke(522,first,registered)!=(u32)CELL_ESRCH ||
+            invoke(522,second,another)) return 14;
+        if (!listener || invoke(520, second, listener) != (u32)CELL_ESRCH ||
+            invoke(130, queue, 0, 1) != (u32)CELL_ETIMEDOUT || invoke(520, first, listener) ||
+            invoke(520, first, listener) != (u32)CELL_ESRCH ||
+            listen(first, UINT64_C(0x8000000000000002), 0, 0)) return 9;
+        if (!second || second == first || invoke(517, UINT32_MAX) != (u32)CELL_ESRCH ||
+            invoke(129, queue, 0) || sys_event_queue_generation(queue) ||
+            invoke(516, queue, 0x31050) != (u32)CELL_ESRCH ||
+            invoke(128, 0x31000, 0x31010, 0, 32)) return 5;
+        if (vm_read32(0x31000) != queue || sys_event_queue_generation(queue) == epoch ||
+            invoke(517, first) || invoke(517, first) != (u32)CELL_ESRCH ||
+            invoke(517, second) || invoke(129, queue, 0)) return 6;
+        vm_shutdown(); puts("Config sessions: queue identities, bounds, owned listeners, no fabricated events, close and queue replacement verified");
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "prx_malloc")) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        ppu_context c{}; c.gpr[1] = 0x3FF00;
+        call(c, "_sys_malloc", 0xE90); const u32 first = (u32)c.gpr[3];
+        call(c, "_sys_malloc", 31); const u32 second = (u32)c.gpr[3];
+        if (!first || !second || first == second || (first & 15) || (second & 15) ||
+            !ps3_native_guest_range_backed(first, 0xE90) || !ps3_native_guest_range_backed(second, 31)) return 2;
+        vm_write8(first, 0x31); vm_write8(first + 0xE8F, 0x73);
+        vm_write8(second, 0x22); vm_write8(second + 30, 0x44);
+        call(c, "_sys_malloc", UINT32_MAX);
+        if (c.gpr[3] || vm_read8(first) != 0x31 || vm_read8(first + 0xE8F) != 0x73 ||
+            vm_read8(second) != 0x22 || vm_read8(second + 30) != 0x44) return 3;
+        vm_shutdown(); puts("PRX malloc returns distinct aligned guest allocations and preserves them after exhaustion");
+        return 0;
+    }
+    if (argc >= 2 && !strcmp(argv[1], "sm_params")) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls(); ppu_context ctx{};
+        auto query = [&](u64 a = 0x31008, u64 b = 0x31028, u64 c = 0x31048, u64 d = 0x31068) {
+            ctx.gpr[11] = 380; ctx.gpr[3] = a; ctx.gpr[4] = b; ctx.gpr[5] = c; ctx.gpr[6] = d;
+            lv2_syscall(&ctx); return (u32)ctx.gpr[3];
+        };
+        uint8_t control[32] = {};
+        if (!ppu_process_set_control(control, sizeof control) || query(UINT64_MAX) != 0x80010003u) return 2;
+        control[0] = 0x40;
+        if (!ppu_process_set_control(control, sizeof control)) return 3;
+        const auto session = ps3_native_sm_begin();
+        if (!session) return 4;
+        auto enable_events = [&] {
+            ctx.gpr[11] = 382; ctx.gpr[3] = UINT64_MAX;
+            lv2_syscall(&ctx); return ctx.gpr[3];
+        };
+        control[0] = 0x20;
+        if (!ppu_process_set_control(control, sizeof control) || enable_events() ||
+            ps3_native_sm_events_enabled(session)) return 18;
+        control[0] = 0x40;
+        if (!ppu_process_set_control(control, sizeof control) || enable_events() != 1 ||
+            enable_events() != 1 || !ps3_native_sm_events_enabled(session) ||
+            ps3_native_sm_events_enabled(session - 1)) return 19;
+        if (argc == 3 && !strcmp(argv[2], "experimental")) {
+            if (query() || vm_read64(0x31008) || vm_read64(0x31028) ||
+                vm_read64(0x31048) != 0x200 || vm_read64(0x31068) != 7) return 17;
+            puts("Explicit experimental SM boot: four original u64 outputs retain reference values"); return 0;
+        }
+        if (argc == 3 && !strcmp(argv[2], "pending")) { query(); return 5; }
+        uint8_t packet[32] = {1,16,0,0,0,0,0,16,0,11};
+        packet[16] = 2;
+        packet[17] = 0x12; packet[18] = 0x34;
+        const uint8_t words[] = {0x89,0xAB,0xCD,0xEF,1,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF};
+        memcpy(packet + 20, words, sizeof words);
+        if (ps3_native_sm_receive_boot(session - 1, packet, 32) ||
+            ps3_native_sm_receive_boot(session, packet, 31) || !ps3_native_sm_receive_boot(session, packet, 32)) return 6;
+        for (const unsigned byte : {16u, 19u}) {
+            const auto saved = packet[byte];
+            packet[byte] = 1;
+            packet[17] = 0xFF;
+            if (ps3_native_sm_receive_boot(session, packet, 32) || query() || vm_read64(0x31008) != 0x12) return 16;
+            packet[byte] = saved; packet[17] = 0x12;
+        }
+        packet[9] = 12;
+        if (ps3_native_sm_receive_boot(session, packet, 32)) return 7;
+        packet[9] = 11;
+        memset(vm_base + 0x31000, 0xA5, 0x80);
+        if (query() || vm_read64(0x31008) != 0x12 || vm_read64(0x31028) != 0x34 ||
+            vm_read64(0x31048) != UINT64_C(0x89ABCDEF) || vm_read64(0x31068) != UINT64_C(0x0123456789ABCDEF)) return 8;
+        for (u32 base : {0x31000u, 0x31020u, 0x31040u, 0x31060u})
+            if (vm_read64(base) != UINT64_C(0xA5A5A5A5A5A5A5A5) || vm_read64(base + 16) != UINT64_C(0xA5A5A5A5A5A5A5A5)) return 9;
+        memset(vm_base + 0x31000, 0xA5, 0x80);
+        if (query(0x31008, 0x31028, 0x31048, UINT64_MAX) != (u32)CELL_EFAULT ||
+            vm_read64(0x31008) != 0x12 || vm_read64(0x31028) != 0x34 ||
+            vm_read64(0x31048) != UINT64_C(0xA5A5A5A5A5A5A5A5)) return 10;
+        if (query(0x31008, 0x31028, UINT64_MAX, 0x31068) != (u32)CELL_EFAULT ||
+            vm_read64(0x31068) != UINT64_C(0x0123456789ABCDEF)) return 14;
+        packet[17] = 0x56;
+        if (!ps3_native_sm_receive_boot(session, packet, 32) || query() || vm_read64(0x31008) != 0x56) return 15;
+        const auto next = ps3_native_sm_begin();
+        if (!next || next == session || ps3_native_sm_receive_boot(session, packet, 32)) return 11;
+        if (ps3_native_sm_events_enabled(next) || ps3_native_sm_events_enabled(session)) return 20;
+        if (argc == 3 && !strcmp(argv[2], "reset")) { query(); return 12; }
+        if (!ps3_native_sm_receive_boot(next, packet, 32) || query()) return 13;
+        vm_shutdown(); puts("Synthetic SM packet mapping: four coherent u64s, permissions, write order, session reset and stale ingress"); return 0;
+    }
+    if (argc >= 2 && !strcmp(argv[1], "mutex_named")) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls(); ppu_context ctx{}; ctx.thread_id = 17;
+        auto invoke = [&](u32 number, u64 a, u64 b = 0) {
+            ctx.gpr[11] = number; ctx.gpr[3] = a; ctx.gpr[4] = b; lv2_syscall(&ctx); return (u32)ctx.gpr[3];
+        };
+        vm_write32(0x31000, 2); vm_write32(0x31004, 0x20);
+        vm_write32(0x31008, 0x100); vm_write32(0x3100C, 0x2000);
+        vm_write64(0x31010, UINT64_C(0x8123456789ABCDEF)); vm_write32(0x31018, 1);
+        vm_write32(0x31100, 0xA5A5A5A5); vm_write32(0x31108, 0xA5A5A5A5);
+        vm_write32(0x31018,2);vm_write32(0x31104,0xA5A5A5A5);
+        if (invoke(100,0x31104,0x31000)!=(u32)CELL_ESRCH || vm_read32(0x31104)!=0xA5A5A5A5) return 7;
+        vm_write32(0x31018,1);
+        if (invoke(100, 0x31104, 0x31000)) return 2;
+        const u32 id = vm_read32(0x31104);
+        if (argc==3) { vm_write32(0x31018,2);invoke(100,0x31104,0x31000);return 8; }
+        vm_write32(0x31104, 0xA5A5A5A5);
+        if (invoke(100, 0x31104, 0x31000) != (u32)CELL_EEXIST || vm_read32(0x31104) != 0xA5A5A5A5 ||
+            vm_read32(0x31100) != 0xA5A5A5A5 || vm_read32(0x31108) != 0xA5A5A5A5) return 3;
+        if (invoke(103, id) || invoke(101, id) != (u32)CELL_EBUSY || invoke(104, id) || invoke(101, id)) return 4;
+        if (invoke(100, 0x31104, 0x31000) || invoke(101, vm_read32(0x31104))) return 5;
+        vm_write64(0x31010, 0);
+        if (invoke(100, 0x31104, 0x31000) != (u32)CELL_EINVAL) return 6;
+        vm_shutdown(); puts("Exclusive named mutex preserves key uniqueness, real locking and destruction"); return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "process_debug")) {
+        lv2_init_syscalls(); ppu_context ctx{};
+        ctx.gpr[11] = 1; lv2_syscall(&ctx); const u32 pid = (u32)ctx.gpr[3];
+        const auto privilege = [&]() {
+            ctx.gpr[11] = 512; ctx.gpr[3] = pid; ctx.gpr[4] = UINT64_MAX;
+            lv2_syscall(&ctx); return (u32)ctx.gpr[3];
+        };
+        auto cleanup = [&](u64 mode, u64 reserved = 0) {
+            ctx.gpr[11] = 988; ctx.gpr[3] = mode; ctx.gpr[4] = reserved;
+            lv2_syscall(&ctx); return (u32)ctx.gpr[3];
+        };
+        for (u32 mode : {0u, 3u, 15u, 17u, UINT32_MAX})
+            if (cleanup(mode) != (u32)CELL_EINVAL) return 1;
+        if (cleanup(1, 1) != (u32)CELL_EINVAL) return 2;
+        uint8_t control[32] = {};
+        if (ppu_process_set_control(control, 31) || ppu_process_set_control(nullptr, 32) ||
+            !ppu_process_set_control(control, 32) || cleanup(1) != (u32)CELL_EINVAL || privilege()) return 3;
+        for (unsigned flags = 0; flags < 256; ++flags) {
+            if (flags & 8) continue;
+            control[0] = 0x1F;
+            control[31] = (u8)flags;
+            if (!ppu_process_set_control(control, 32)) return 9;
+            ctx.gpr[11] = 871; ctx.gpr[3] = 1; ctx.gpr[4] = ctx.gpr[5] = UINT64_MAX;
+            lv2_syscall(&ctx);
+            if ((u32)ctx.gpr[3] != (u32)CELL_ENOSYS) return 10;
+        }
+        control[0] = 0x40;
+        if (!ppu_process_set_control(control, 32) || privilege() != 1) return 4;
+        for (u32 mode : {1u, 2u, 4u, 8u, 16u}) if (cleanup(mode)) return 5;
+        if (cleanup(UINT64_C(0x100000001), UINT64_C(0x100000000))) return 6;
+        control[0] = 0x3F; memset(control + 1, 0xFF, 31);
+        if (!ppu_process_set_control(control, 32) || cleanup(1) != (u32)CELL_EINVAL || privilege()) return 7;
+        if (!ppu_process_set_control(nullptr, 0)) return 8;
+        puts("Process debug cleanup validates modes, original control attributes and empty object state");
+        return 0;
+    }
+    if (argc == 2 && (!strcmp(argv[1], "process_authority") || !strcmp(argv[1], "authority_normalize"))) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr=0x30000; g_ppu_main_stack_size=0x10000;
+        u8 control[32]{};
+        if (!strcmp(argv[1], "authority_normalize")) control[0]=0x80;
+        if (!ppu_process_set_control(control, 32)) return 2;
+        ppu_process_set_authority(0x1122334455667788ull);
+        lv2_init_syscalls(); ppu_context c{};
+        vm_write64(0x31000, UINT64_MAX); vm_write64(0x31008, UINT64_MAX);
+        c.gpr[11]=871; c.gpr[3]=2; c.gpr[4]=0x31000; c.gpr[5]=UINT64_MAX;
+        lv2_syscall(&c);
+        if (c.gpr[3] || vm_read64(0x31000)!=0x1122334455667788ull || vm_read64(0x31008)!=UINT64_MAX) return 3;
+        c.gpr[11]=871; c.gpr[3]=2; c.gpr[4]=UINT64_MAX;
+        lv2_syscall(&c);
+        if (c.gpr[3] || vm_read64(0x31000)!=0x1122334455667788ull) return 4;
+        c.gpr[11]=871; c.gpr[3]=3; lv2_syscall(&c);
+        if ((u32)c.gpr[3]!=(u32)CELL_ENOSYS) return 5;
+        puts("Original SELF authority query: exact endian bytes, bounds, ignored copy-out error and denied debug query verified"); return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "process_debug_unbound")) {
+        lv2_init_syscalls(); ppu_context ctx{};
+        ctx.gpr[11] = 988; ctx.gpr[3] = 1; lv2_syscall(&ctx); return 1;
+    }
+    if (argc == 2 && !strncmp(argv[1], "process_io_", 11)) {
+        lv2_init_syscalls(); ppu_context ctx{}; ctx.gpr[11] = 1; lv2_syscall(&ctx);
+        if (!strcmp(argv[1], "process_io_other")) {
+            u8 control[32]{}; ppu_process_set_control(control, 32); ++ctx.gpr[3];
+        }
+        ctx.gpr[11] = 512; lv2_syscall(&ctx); return 1;
+    }
+    if (argc == 2 && !strncmp(argv[1], "access_", 7)) {
+        lv2_init_syscalls(); ppu_context ctx{};
+        uint8_t control[32]{};
+        if (!strcmp(argv[1], "access_elevated")) control[0] = 0x20;
+        if (!strcmp(argv[1], "access_delegated")) control[31] = 8;
+        if (strcmp(argv[1], "access_unbound") && !ppu_process_set_control(control, 32)) return 2;
+        ctx.gpr[11] = 871; ctx.gpr[3] = !strcmp(argv[1], "access_command") ? 2 : 1;
+        ctx.gpr[4] = ctx.gpr[5] = UINT64_MAX;
+        lv2_syscall(&ctx); return 1;
+    }
+    if (argc >= 2 && !strcmp(argv[1], "fs_udf_query")) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls(); ppu_context c{};
+        const bool fat=argc==3 && (!strcmp(argv[2],"flash2") || !strcmp(argv[2],"flash3"));
+        const char* path = fat ? (!strcmp(argv[2],"flash3") ? "/dev_flash3/own" : "/dev_flash2/own") :
+            argc == 3 && !strcmp(argv[2], "mount") ? "/dev_hdd0/own" : "/dev_bdvd/PS3_GAME/own";
+        memcpy(vm_base + 0x31200, path, strlen(path) + 1);
+        memset(vm_base + 0x31000, 0xA5, 0x28);
+        vm_write32(0x31004, 0x20); vm_write32(0x31008, 0x10); vm_write32(0x3100C, 0x18);
+        vm_write32(0x31010, (u32)strlen(path)); vm_write32(0x31014, 0x31200); vm_write32(0x31018, 0);
+        auto query = [&](u64 argument) {
+            c.gpr[11] = 817; c.gpr[3] = UINT64_MAX;
+            c.gpr[4] = argc == 3 && !strcmp(argv[2], "opcode") ? 0xC0000099u : 0xFFFFFFFFC0000006ull;
+            c.gpr[5] = argument; c.gpr[6] = 0x20; lv2_syscall(&c); return (u32)c.gpr[3];
+        };
+        if (query(UINT64_MAX) != (u32)CELL_EFAULT || query(0x31004) ||
+            vm_read32(0x3101C) != (fat ? (u32)CELL_EINVAL : 0x80010037u) || vm_read32(0x31020) ||
+            vm_read32(0x31000) != 0xA5A5A5A5 || vm_read32(0x31024) != 0xA5A5A5A5 ||
+            vm_read32(0x31004) != 0x20 || vm_read32(0x31014) != 0x31200) return 2;
+        vm_write32(0x31014, 0x3FFFF);
+        vm_write32(0x3101C, 0xA5A5A5A5);
+        if (query(0x31004) != (u32)CELL_EFAULT || vm_read32(0x3101C) != 0xA5A5A5A5) return 3;
+        vm_shutdown(); puts("Original filesystem control result, endian layout, pointer bounds and untouched fields verified");
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "sysutil_clients")) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        ppu_context c{}; c.gpr[1] = 0x3FF00;
+        auto invoke = [&](u32 nid, u64 service, u64 opd = 0) {
+            c.gpr[3] = service; c.gpr[4] = opd; ps3_hle_call(nid, &c); return (u32)c.gpr[3];
+        };
+        constexpr u32 reg = 0x886D0747, unreg = 0x40C7538E;
+        for (u32 i = 0; i < 32; ++i) if (invoke(reg, 0x100 + i, 0x31100 + i * 8)) return 2;
+        if (invoke(reg, 0x200, 0x31300) != 0x8002B004 ||
+            invoke(unreg, 0xFFFF) != 0x8002B005 || invoke(unreg, 0x108) ||
+            invoke(reg, 0x100000101ull, 0x31300) || invoke(unreg, 0x101) ||
+            invoke(unreg, 0x101) || invoke(unreg, 0x101) != 0x8002B005) return 3;
+        for (u32 i = 0; i < 32; ++i) if (i != 1 && i != 8 && invoke(unreg, 0x100 + i)) return 4;
+        for (u32 i = 0; i < 32; ++i) if (invoke(reg, i + 1, 0)) return 5;
+        if (invoke(reg, 99) != 0x8002B004) return 6;
+        for (u32 i = 0; i < 32; ++i) if (invoke(unreg, i + 1)) return 7;
+        vm_shutdown(); puts("Verified sysutil local client callback capacity, duplicates, first-match removal, signed errors and slot reuse");
+        return 0;
+    }
+    if (argc == 2 && !strncmp(argv[1], "semaphore_post", 14)) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls(); ppu_context c{};
+        auto call = [&](u32 number, u64 a, u64 b = 0, u64 d = 0, u64 e = 0) {
+            c.gpr[11] = number; c.gpr[3] = a; c.gpr[4] = b; c.gpr[5] = d; c.gpr[6] = e;
+            lv2_syscall(&c); return (u32)c.gpr[3];
+        };
+        const bool fifo = !strcmp(argv[1], "semaphore_post_fifo");
+        vm_write32(0x31000, fifo ? 1 : 2); vm_write32(0x31004, 0x200);
+        if (call(90, 0x31040, 0x31000, 0, INT32_MAX)) return 2;
+        const u32 id = vm_read32(0x31040);
+        if (call(94, id, 0) != (u32)CELL_EINVAL || call(94, id, UINT64_MAX) != (u32)CELL_EINVAL ||
+            call(94, id + 1, 0) != (u32)CELL_ESRCH || call(94, id, INT32_MAX) ||
+            call(94, id, 1) != (u32)CELL_EBUSY) return 3;
+        c.gpr[3] = id; c.gpr[4] = 0x31044;
+        if (sys_semaphore_get_value(&c) || vm_read32(0x31044) != INT32_MAX) return 4;
+        c.gpr[3] = id; c.gpr[4] = 0;
+        if (sys_semaphore_wait(&c) || call(94, id, 0x100000001ull)) return 5;
+        if (call(91, id) || call(94, id, 1) != (u32)CELL_ESRCH) return 6;
+        if (strcmp(argv[1], "semaphore_post")) {
+            if (call(90, 0x31040, 0x31000, 0, 1)) return 7;
+            const u32 pending = vm_read32(0x31040);
+            auto& sem = g_sys_semaphores[pending - 1];
+            g_ppu_threads[1].state = PPU_THREAD_STATE_RUNNING;
+            g_ppu_threads[1].ctx.thread_id = 2; g_ppu_threads[1].priority = 100;
+            std::thread waiter([&] {
+                ppu_context wait{};
+                wait.thread_id = !strcmp(argv[1], "semaphore_post_identity") ? 0 :
+                    !strcmp(argv[1], "semaphore_post_priority") ? 0x12345 : 2;
+                wait.gpr[3] = pending;
+                if (sys_semaphore_wait(&wait)) std::abort();
+            });
+            bool registered = false;
+            for (unsigned i = 0; i < 2000 && !registered; ++i) {
+                registered = __atomic_load_n(&sem.waiters, __ATOMIC_SEQ_CST) != 0;
+                if (!registered) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            if (!registered) std::abort();
+            if (call(91, pending) != (u32)CELL_EBUSY || call(93, pending) != (u32)CELL_EBUSY ||
+                call(94, pending, 1)) std::abort();
+            waiter.join();
+            if (__atomic_load_n(&sem.waiters, __ATOMIC_SEQ_CST) || call(93, pending) != (u32)CELL_EBUSY) return 8;
+            c.thread_id = 1;
+            const auto before = std::chrono::steady_clock::now();
+            if (call(92, pending, 30) != (u32)CELL_ETIMEDOUT ||
+                std::chrono::steady_clock::now() - before < std::chrono::microseconds(30) ||
+                __atomic_load_n(&sem.waiters, __ATOMIC_SEQ_CST) || call(94, pending, 1) ||
+                call(93, pending)) return 9;
+            for (unsigned i = 0; i < 4; ++i) {
+                g_ppu_threads[i].state = PPU_THREAD_STATE_RUNNING;
+                g_ppu_threads[i].ctx.thread_id = i + 1;
+                g_ppu_threads[i].priority = i == 2 ? 100 : 1000;
+            }
+            for (unsigned round = 0; round < 2; ++round) {
+                std::atomic<unsigned> completed{0}; unsigned observed[3]{};
+                std::thread waiting[3];
+                for (unsigned i = 0; i < 3; ++i) {
+                    waiting[i] = std::thread([&, i] {
+                        ppu_context wait{}; wait.thread_id = i + 2; wait.gpr[11] = 92; wait.gpr[3] = pending;
+                        lv2_syscall(&wait); if (wait.gpr[3]) std::abort();
+                        observed[completed.fetch_add(1)] = i;
+                    });
+                    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                    while (__atomic_load_n(&sem.waiters, __ATOMIC_SEQ_CST) != (int)i + 1) {
+                        if (std::chrono::steady_clock::now() > deadline) std::abort();
+                        std::this_thread::yield();
+                    }
+                }
+                if (call(94, pending, 5) != (u32)CELL_EBUSY || completed.load()) std::abort();
+                if (round == 0) for (unsigned i = 0; i < 3; ++i) {
+                    if (call(94, pending, 1) || call(93, pending) != (u32)CELL_EBUSY) std::abort();
+                    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                    while (completed.load() != i + 1) {
+                        if (std::chrono::steady_clock::now() > deadline) std::abort();
+                        std::this_thread::yield();
+                    }
+                } else if (call(94, pending, 4) || call(93, pending) || call(93, pending) != (u32)CELL_EBUSY) std::abort();
+                for (auto& thread : waiting) thread.join();
+                if (completed != 3 || (round == 0 && (observed[0] != (fifo ? 0u : 1u) ||
+                    observed[1] != (fifo ? 1u : 0u) || observed[2] != 2))) return 10;
+            }
+            if (call(91, pending)) return 11;
+        }
+        vm_shutdown(); puts("LV2 semaphore post: real count, signed ABI, overflow, handle lifetime and rejected inputs verified");
+        return 0;
+    }
+    if (argc == 2 && !strncmp(argv[1], "memory_hierarchy", 16)) {
+        if (vm_init() || vm_commit(0x30000,0x10000)) return 1;
+        g_ppu_main_stack_addr=0x30000; g_ppu_main_stack_size=0x10000;
+        lv2_init_syscalls(); ppu_context c{};
+        auto direct = [&](u32 number,u64 a,u64 b=0,u64 d=0,u64 e=0) -> u32 {
+            c.gpr[3]=a; c.gpr[4]=b; c.gpr[5]=d; c.gpr[6]=e;
+            switch(number) {
+            case 324:return (u32)sys_memory_container_create(&c);
+            case 325:return (u32)sys_memory_container_destroy(&c);
+            case 343:return (u32)sys_memory_container_get_size(&c);
+            case 330:return (u32)sys_mmapper_allocate_address(&c);
+            case 331:return (u32)sys_mmapper_free_address(&c);
+            case 332:return (u32)sys_mmapper_allocate_shared_memory(&c);
+            case 334:return (u32)sys_mmapper_map_shared_memory(&c);
+            case 348:return (u32)sys_memory_allocate(&c);
+            case 349:return (u32)sys_memory_free(&c);
+            case 350:return (u32)sys_memory_allocate_from_container(&c);
+            default:return (u32)sys_memory_get_user_memory_size(&c);
+            }
+        };
+        if (direct(352,0x31000)) return 2;
+        const u32 initial=vm_read32(0x31004);
+        if (getenv("PS3_MEMORY_BOOT_DIAGNOSTIC") && vm_read32(0x31000)!=240u*1024u*1024u) return 30;
+        if (!strcmp(argv[1],"memory_hierarchy_resource_policy")) {
+            for (unsigned i=0; i<10; ++i) if (direct(324,0x31014,0x100000)) return 24;
+            direct(324,0x31014,0x100000); return 25;
+        }
+        if (direct(348,0x10000,0x200,0x31010) || direct(324,0x31014,0x400000)) return 3;
+        const u32 root_address=vm_read32(0x31010), parent=vm_read32(0x31014);
+        if ((parent & 0xFFFF0000u) != 0x3F000000u) return 21;
+        vm_write32(root_address,0xABCD1234);
+        if (direct(352,0x31000)) return 4;
+        const u32 reserved=vm_read32(0x31004);
+        if (reserved != initial-0x410000) return 5;
+        u32 foreign_shared=0;
+        if (!strcmp(argv[1],"memory_hierarchy_foreign_shared")) {
+            if (direct(332,UINT64_C(0xFFFF000000000000),0x10000,0x200,0x31018)) return 26;
+            foreign_shared=vm_read32(0x31018);
+        }
+        const auto child=guest_process_create();
+        if (!child || !guest_process_bind(child) || !guest_process_map_private(0x30000,0x10000)) return 6;
+        if (!strcmp(argv[1],"memory_hierarchy_unbound")) { direct(352,0x31000); return 7; }
+        if (sys_memory_bind_process(child,parent) || sys_memory_bind_process(UINT64_MAX,parent) ||
+            !sys_memory_bind_process(0,parent) || sys_memory_bind_process(0,parent)) return 8;
+        if (foreign_shared) { direct(334,0x40000000,foreign_shared,0x4000F); return 27; }
+        if (!strcmp(argv[1],"memory_hierarchy_reset")) { sys_memory_init(nullptr); return 9; }
+        if (!strcmp(argv[1],"memory_hierarchy_live_reset")) {
+            if (!guest_process_bind(0)) return 10;
+            sys_memory_init(nullptr); return 11;
+        }
+        if (direct(330,0x10000000,0,0x10000000,0x3101C)) return 19;
+        const u32 virtual_address=vm_read32(0x3101C);
+        if (!strcmp(argv[1],"memory_hierarchy_mapped_release")) {
+            if (direct(332,UINT64_C(0xFFFF000000000000),0x10000,0x200,0x31018) ||
+                direct(334,virtual_address,vm_read32(0x31018),0x4000F)) return 28;
+            direct(331,virtual_address); return 29;
+        }
+        if (!virtual_address || guest_process_range_backed(virtual_address,0x10000) ||
+            sys_memory_range_backed(virtual_address,4) || direct(331,virtual_address) ||
+            direct(331,virtual_address)!=(u32)CELL_EINVAL) return 20;
+        if (direct(352,0x31000) || vm_read32(0x31000)!=0x400000 || vm_read32(0x31004)!=0x400000 ||
+            direct(348,0x100000,0x400,0x31010)) return 12;
+        const u32 first=vm_read32(0x31010);
+        if (first != root_address) return 13;
+        vm_write32(first,0x76543210);
+        const auto sibling=guest_process_create();
+        if (!sibling || !guest_process_bind(sibling) || !guest_process_map_private(0x30000,0x10000) ||
+            !sys_memory_bind_process(child,UINT32_MAX) || direct(352,0x31000) ||
+            vm_read32(0x31004)!=0x300000 || direct(348,0x10000,0x200,0x31010)) return 22;
+        const u32 sibling_address=vm_read32(0x31010);
+        vm_write32(sibling_address,0xBADF00D);
+        if (!guest_process_bind(child) || vm_read32(first)!=0x76543210 || direct(352,0x31000) ||
+            vm_read32(0x31004)!=0x2F0000 || !guest_process_bind(sibling) || direct(349,sibling_address) ||
+            !guest_process_bind(0) || !guest_process_destroy(sibling) || !guest_process_bind(child)) return 23;
+        if (direct(324,0x31014,0x300000)) return 14;
+        const u32 nested=vm_read32(0x31014);
+        if (direct(352,0x31000) || vm_read32(0x31000)!=0x100000 || vm_read32(0x31004) ||
+            direct(348,0x10000,0x200,0x31018)!=(u32)CELL_ENOMEM ||
+            direct(325,parent)!=(u32)CELL_EBUSY || direct(349,first) ||
+            direct(350,0x100000,nested,0x400,0x31010) ||
+            direct(350,0x10000,nested,0x200,0x31018)) return 15;
+        const u32 second=vm_read32(0x31010), other=vm_read32(0x31018);
+        vm_write32(second,0x11223344);
+        if (!guest_process_bind(0) || guest_process_destroy(child) ||
+            vm_read32(root_address)!=0xABCD1234 ||
+            direct(349,other)!=(u32)CELL_EINVAL || sys_memory_range_backed(other,4) ||
+            direct(352,0x31000) || vm_read32(0x31004)!=reserved ||
+            direct(325,parent)!=(u32)CELL_EBUSY) return 16;
+        if (!guest_process_bind(child) || vm_read32(second)!=0x11223344 ||
+            direct(325,nested)!=(u32)CELL_EBUSY || direct(349,second) || direct(349,other) ||
+            direct(325,nested) || direct(352,0x31000) || vm_read32(0x31000)!=0x400000 ||
+            vm_read32(0x31004)!=0x400000) return 17;
+        if (!guest_process_bind(0) || !guest_process_destroy(child) || direct(325,parent) ||
+            direct(349,root_address) || direct(352,0x31000) || vm_read32(0x31004)!=initial) return 18;
+        vm_shutdown(); puts("Hierarchical LV2 memory: inherited reservation, nested quotas, private backing, exhaustion, busy teardown and exact capacity return"); return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "memory_container")) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls(); ppu_context c{};
+        auto call = [&](u32 number, u64 a, u64 b = 0, u64 d = 0, u64 e = 0) {
+            c.gpr[11] = number; c.gpr[3] = a; c.gpr[4] = b; c.gpr[5] = d; c.gpr[6] = e;
+            lv2_syscall(&c); return (u32)c.gpr[3];
+        };
+        if (call(352, 0x31000)) return 2;
+        const u32 total = vm_read32(0x31000), available = vm_read32(0x31004);
+        vm_write32(0x31010, 0xA5A5A5A5);
+        if (call(324, 0x31010, 0xFFFFF) != (u32)CELL_ENOMEM ||
+            call(324, 0x31010, 0x100000000ull) != (u32)CELL_ENOMEM ||
+            call(324, UINT64_MAX, 0x100000) != (u32)CELL_EFAULT || vm_read32(0x31010) != 0xA5A5A5A5) return 3;
+        if (call(324, 0x31010, 0x180000)) return 4;
+        const u32 first = vm_read32(0x31010);
+        if (call(352, 0x31000) || vm_read32(0x31000) != total - 0x100000 ||
+            vm_read32(0x31004) != available - 0x100000 || call(343, 0x31020, first) ||
+            vm_read32(0x31020) != 0x100000 || vm_read32(0x31024) != 0x100000) return 5;
+        if (call(350, 0x100001, first, 0x400, 0x31030) != (u32)CELL_EALIGN ||
+            call(350, 0x100000, first, 0x100000400ull, 0x31030) != (u32)CELL_EINVAL ||
+            call(350, 0x100000, first, 0x400, UINT64_MAX) != (u32)CELL_EFAULT ||
+            call(350, 0x100000, first, 0x400, 0x31030)) return 6;
+        const u32 allocation = vm_read32(0x31030);
+        vm_write32(allocation, 0x11223344);
+        if ((allocation & 0xFFFFF) || vm_read32(allocation) != 0x11223344 ||
+            call(343, 0x31020, first) || vm_read32(0x31024) ||
+            call(350, 0x10000, first, 0x200, 0x31034) != (u32)CELL_ENOMEM ||
+            call(325, first) != (u32)CELL_EBUSY) return 7;
+        if (call(352, 0x31000) || vm_read32(0x31004) != available - 0x100000 ||
+            call(324, 0x31014, available - 0x100000)) return 8;
+        const u32 second = vm_read32(0x31014);
+        if (call(352, 0x31000) || vm_read32(0x31004) ||
+            call(348, 0x10000, 0x200, 0x31038) != (u32)CELL_ENOMEM ||
+            call(324, 0x31018, 0x100000) != (u32)CELL_ENOMEM ||
+            call(332, 0x12345678, 0x10000, 0x8200, 0x31038) != (u32)CELL_ENOMEM ||
+            call(350, 0x10000, second, 0x200, 0x31034)) return 9;
+        const u32 second_allocation = vm_read32(0x31034);
+        if (call(349, allocation) || call(325, first) ||
+            call(350, 0x10000, first, 0x200, 0x31038) != (u32)CELL_ESRCH ||
+            call(343, 0x31020, first) != (u32)CELL_ESRCH ||
+            call(343, UINT64_MAX, second) != (u32)CELL_EFAULT ||
+            call(349, second_allocation) || call(325, second) || call(352, 0x31000) ||
+            vm_read32(0x31000) != total || vm_read32(0x31004) != available) return 10;
+        if (call(324, 0x31010, 0x100000) || vm_read32(0x31010) == first ||
+            call(325, first) != (u32)CELL_ESRCH || call(325, vm_read32(0x31010))) return 11;
+        vm_shutdown(); puts("LV2 containers: reservation, quotas, page alignment, busy destroy, real backing, bounds and stale handles verified");
+        return 0;
+    }
+    if (argc == 2 && !strncmp(argv[1], "prx_registration",16)) {
+        const bool combined = !strcmp(argv[1], "prx_registration_combined");
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls(); ppu_context c{};
+        auto call = [&](u32 number, u64 a, u64 b = 0) {
+            c.gpr[11] = number; c.gpr[3] = a; c.gpr[4] = b;
+            lv2_syscall(&c); return (u32)c.gpr[3];
+        };
+        memcpy(vm_base + 0x31100, "ownElf", 7); memcpy(vm_base + 0x31120, "ownLib", 7);
+        vm_write64(0x31000, 0x30); vm_write64(0x31008, 1);
+        vm_write64(0x31018, UINT64_MAX); // Ignored by the original kernel, including combined registration.
+        vm_write32(0x31020, 0x31200); vm_write32(0x31024, 0x2C);
+        vm_write8(0x31200, 0x2C); vm_write16(0x31202, 1); vm_write16(0x31204, 9);
+        vm_write16(0x31206, 2); vm_write32(0x31210, 0x31120);
+        vm_write32(0x31214, 0x31500); vm_write32(0x31218, 0x31600);
+        vm_write32(0x31500, 0x11223344); vm_write32(0x31504, 0x55667788);
+        vm_write32(0x31600, 0x41424344); vm_write32(0x31604, 0x45464748);
+        ppu_register_function(0x12380, +[](ppu_context* ctx) { ctx->gpr[3] = 0xDEAD; });
+        ppu_register_function(0x12400, +[](ppu_context* ctx) { ctx->gpr[3] = 42; });
+        vm_write32(0x31700, 0x12380); vm_write32(0x31704, 0x30000);
+        vm_write32(0x31710, 0x12400); vm_write32(0x31714, 0x30000);
+        if (call(484, 0x31100, 0) != (u32)CELL_EINVAL ||
+            call(484, 0x31100, UINT64_MAX) != (u32)CELL_EFAULT) return 2;
+        vm_write64(0x31000, 0x31);
+        if (call(484, 0x31100, 0x31000) != (u32)CELL_EINVAL) return 3;
+        vm_write64(0x31000, 0x30);
+        if (combined) { vm_write64(0x31008, 3); vm_write32(0x31028, 0x31700); }
+        if (call(484, 0x31100, 0x31000) || call(484, 0x31100, 0x31000) != 0x80011910u ||
+            vm_read32(0x31600) != (combined ? 0x31700u : 0x41424344u)) return 4;
+        if (!combined) {
+            vm_write64(0x31008, 2); vm_write32(0x31020, 0); vm_write32(0x31024, 0);
+            vm_write32(0x31028, 0x31700); vm_write32(0x31218, 0x3FFFC);
+            if (call(484, 0x31100, 0x31000) != (u32)CELL_EFAULT || vm_read32(0x31600) != 0x41424344) return 5;
+            vm_write32(0x31218, 0x31600);
+            if (call(484, 0x31100, 0x31000) || vm_read32(0x31600) != 0x31700 || vm_read32(0x31604) != 0x31700) return 6;
+        }
+        c.ctr = vm_read32(vm_read32(0x31600)); c.gpr[2] = vm_read32(vm_read32(0x31600) + 4); ps3_indirect_call(&c); if (c.gpr[3] != 0xDEAD) return 7;
+        vm_write8(0x31300, 0x1C); vm_write16(0x31302, 1); vm_write16(0x31304, 9);
+        vm_write16(0x31306, 1); vm_write16(0x31308, 1); vm_write32(0x31310, 0x31120);
+        const bool unlink=!strcmp(argv[1],"prx_registration_unlink");
+        if (unlink) vm_write16(0x31308,0);
+        vm_write32(0x31314, 0x31520); vm_write32(0x31318, 0x31540);
+        vm_write32(0x31520, 0x11223344); vm_write32(0x31524, 0xAABBCCDD);
+        vm_write32(0x31318, unlink ? 0x3FFFE : 0x3FFFC);
+        if (call(486, 0x40000) != (u32)CELL_EFAULT ||
+            call(486, 0x31300) || vm_read32(0x31600) != 0x31700) return 8;
+        vm_write32(0x31318, 0x31540); vm_write32(0x31540, 0x31710);
+        vm_write32(0x31544, 0x31800);
+        if (call(486, 0x31300) || vm_read32(0x31600) != 0x31710 || vm_read32(0x31604) != 0x31700) return 9;
+        c.ctr = vm_read32(vm_read32(0x31600)); c.gpr[2] = vm_read32(vm_read32(0x31600) + 4); ps3_indirect_call(&c); if (c.gpr[3] != 42) return 10;
+        if (call(486, 0x31300) || vm_read32(0x31600) != 0x31710 || vm_read32(0x31604) != 0x31700) return 11;
+        c.gpr[1]=0x3FF00; c.gpr[2]=0x12345678; c.thread_id=1; c.lr=0x12480;
+        const char* name=!strcmp(argv[1],"prx_registration_namespace") ? "otherLib" : "ownLib";
+        if (!strcmp(argv[1],"prx_registration_descriptor")) vm_write32(0x31714,0x30004);
+        if (!strcmp(argv[1],"prx_registration_frame")) c.gpr[1]=UINT64_MAX;
+        ps3_native_prx_import(name,!strcmp(argv[1],"prx_registration_version") ? 2 : 1,0x11223344,&c);
+        if (c.gpr[3]!=42 || c.gpr[2]!=0x12345678 || vm_read64(0x3FF28)!=0x12345678) return 12;
+        if (ppu_prx_unlink_libraries(0x31300,0x3131C)!=int(unlink) || vm_read32(0x31600)!=(unlink ? 0x31700u : 0x31710u)) return 13;
+        if (unlink) {
+            c.ctr=vm_read32(vm_read32(0x31600)); ps3_indirect_call(&c);
+            if (c.gpr[3]!=0xDEAD) return 14;
+        }
+        vm_shutdown(); puts("Original PRX tables: pending weak imports, real error OPD, late AOT binding, opaque variable exports and invalid bounds verified");
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "event_ipc")) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls(); ppu_context c{};
+        auto call = [&](u32 number, u64 a, u64 b = 0, u64 d = 0, u64 e = 0) {
+            c.gpr[11] = number; c.gpr[3] = a; c.gpr[4] = b; c.gpr[5] = d; c.gpr[6] = e;
+            lv2_syscall(&c); return (u32)c.gpr[3];
+        };
+        const u64 key = 0x123456789ABCDEF0ull, source = 0x1122334455667788ull;
+        vm_write32(0x31010, 1); vm_write32(0x31014, 1); vm_write64(0x31018, 0);
+        if (call(128, 0x31000, 0x31010, key, 2)) return 2;
+        const u32 queue = vm_read32(0x31000);
+        vm_write32(0x31000, 0xA5A5A5A5);
+        if (call(134, 0x31000, 2, source) != (u32)CELL_EINVAL || vm_read32(0x31000) != 0xA5A5A5A5 ||
+            call(134, 0x31000, 3, source)) return 3;
+        const u32 port = vm_read32(0x31000);
+        if (call(140, port, 0) != (u32)CELL_EINVAL || call(140, port, key + 1) != (u32)CELL_ESRCH ||
+            call(136, port, queue) != (u32)CELL_EINVAL || call(140, port, key) ||
+            call(140, port, key) != (u32)CELL_EISCONN || call(135, port) != (u32)CELL_EISCONN) return 4;
+        if (call(138, port, 0x1111222233334444ull, 0x5555666677778888ull, 0x9999AAAABBBBCCCCull) ||
+            call(130, queue, 0, 1000) || c.gpr[4] != source || c.gpr[5] != 0x1111222233334444ull ||
+            c.gpr[6] != 0x5555666677778888ull || c.gpr[7] != 0x9999AAAABBBBCCCCull) return 5;
+        if (call(133,0)!=(u32)CELL_ESRCH || call(138,port,1) || call(138,port,2) || call(133,queue) ||
+            call(130,queue,0,1)!=(u32)CELL_ETIMEDOUT || call(133,queue) ||
+            call(138,port,3) || call(130,queue,0,1) || c.gpr[5]!=3) return 8;
+        if (call(129, queue, 0) || call(138, port) != (u32)CELL_ENOTCONN ||
+            call(128, 0x31000, 0x31010, key, 2) || call(138, port) != (u32)CELL_ENOTCONN ||
+            call(140, port, key)) return 6;
+        const u32 replacement = vm_read32(0x31000);
+        if (call(137, port) || call(137, port) != (u32)CELL_ENOTCONN || call(135, port) ||
+            call(135, port) != (u32)CELL_ESRCH || call(129, replacement, 0)) return 7;
+        vm_shutdown(); puts("IPC ports: keyed connection, payload, type errors and no stale routing after queue replacement verified");
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "lv2dbg_selector")) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        ppu_context c{}; c.gpr[1] = 0x3FF00; c.gpr[3] = 0x2E; c.lr = 0x12345678;
+        const ppu_context saved = c;
+        lv2_init_syscalls();
+        ppu_context debug{}; debug.gpr[11] = 956;
+        for (u64 argument : {u64(0), u64(1), u64(UINT64_MAX)}) {
+            for (unsigned i = 3; i <= 10; ++i) debug.gpr[i] = argument;
+            lv2_syscall(&debug);
+            if ((u32)debug.gpr[3] != (u32)CELL_ENOSYS) return 7;
+        }
+        memset(vm_base + 0x3FD00, 0xA5, 512);
+        const auto query = [&]() {
+            const int result = ps3_native_lv2dbg_cex(&c);
+            if (memcmp(&c, &saved, sizeof c)) return -1;
+            for (unsigned i = 0; i < 512; ++i) if (vm_base[0x3FD00 + i] != 0xA5) return -2;
+            return result;
+        };
+        const int file_result = query();
+        if (file_result < 0) return 2;
+        u8 params[64]{}; params[0x1F] = 1;
+        if (!ppu_process_set_paramsfo(params, 64) || query() != 1) return 3;
+        params[0x17] = 1;
+        if (!ppu_process_set_paramsfo(params, 64) || query() != 0) return 4;
+        params[0x1F] = 0;
+        if (!ppu_process_set_paramsfo(params, 64) || query() != file_result) return 5;
+        params[0] = 0xFF;
+        if (!ppu_process_set_paramsfo(params, 64) || query() != file_result) return 6;
+        std::printf("[lv2dbg-cex] %d\n", file_result);
+        vm_shutdown(); return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "process_paramsfo")) {
+        const auto previous_stack = ppu_primary_stack_size();
+        if (ppu_process_set_spawn_attributes(3072, 0x10) || ppu_process_set_spawn_attributes(1001, 1) ||
+            ppu_process_set_spawn_attributes(1001, 0x80) || ppu_primary_stack_size() != previous_stack) return 9;
+        if (!ppu_process_set_spawn_attributes(1001, 0x10) || ppu_primary_stack_size() != 0x8000 ||
+            !ppu_process_set_spawn_attributes(1001, 0) || ppu_primary_stack_size() != 0x8000 ||
+            !ppu_process_set_spawn_attributes(1001, 0x70) || ppu_primary_stack_size() != 0x100000) return 10;
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls();
+        auto query = [](u64 address) {
+            ppu_context c{}; c.gpr[11] = 30; c.gpr[3] = address;
+            lv2_syscall(&c); return (u32)c.gpr[3];
+        };
+        memset(vm_base + 0x31000, 0xA5, 80);
+        if (query(0x31008) != (u32)CELL_ENOENT || query(UINT64_MAX) != (u32)CELL_ENOENT) return 2;
+        for (unsigned i = 0; i < 80; ++i) if (vm_base[0x31000 + i] != 0xA5) return 3;
+        u8 data[64]; for (unsigned i = 0; i < 64; ++i) data[i] = (u8)(i ^ 0x5A);
+        if (ppu_process_set_paramsfo(data, 63) || ppu_process_set_paramsfo(nullptr, 64) ||
+            !ppu_process_set_paramsfo(data, 64)) return 4;
+        if (query(UINT64_MAX) != (u32)CELL_EFAULT || query(0x40000) != (u32)CELL_EFAULT || query(0x31008)) return 5;
+        if (memcmp(vm_base + 0x31008, data, 64)) return 6;
+        for (unsigned i = 0; i < 8; ++i)
+            if (vm_base[0x31000 + i] != 0xA5 || vm_base[0x31048 + i] != 0xA5) return 7;
+        data[0] = 0xFF;
+        if (!ppu_process_set_paramsfo(data, 64) || query(UINT64_MAX) != (u32)CELL_ENOENT ||
+            !ppu_process_set_paramsfo(nullptr, 0) || query(0x31008) != (u32)CELL_ENOENT) return 8;
+        vm_shutdown(); puts("Opaque process PARAMSFO: absent data, original bytes, bounds and absence-before-pointer validation verified");
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "kernel_lwmutex")) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls();
+        auto call = [](ppu_context& c, u32 number, u32 id, u64 value = 0) {
+            c.gpr[11] = number; c.gpr[3] = id; c.gpr[4] = value;
+            lv2_syscall(&c); return (u32)c.gpr[3];
+        };
+        ppu_context owner{}; owner.thread_id = 1;
+        for (unsigned protocol : {1u,2u}) {
+            memset(vm_base + 0x31100, 0xA5, 24);
+            owner.gpr[5] = 0x31100; owner.gpr[6] = 0x80000001; owner.gpr[7] = 0x6C776D7574657800ull;
+            if (call(owner, 95, 0x31000, protocol)) return 2;
+            const u32 id = vm_read32(0x31000);
+            for (unsigned byte = 0; byte < 24; ++byte)
+                if (vm_base[0x31100 + byte] != 0xA5) return 3;
+            if (!id || call(owner, 103, id) != (u32)CELL_ESRCH || call(owner, 99, id) != (u32)CELL_EBUSY) return 4;
+            const auto before = std::chrono::steady_clock::now();
+            if (call(owner, 97, id, 30) != (u32)CELL_ETIMEDOUT ||
+                std::chrono::steady_clock::now() - before < std::chrono::microseconds(30)) return 5;
+            if (call(owner, 98, id) || call(owner, 98, id) || call(owner, 99, id) ||
+                call(owner, 99, id) != (u32)CELL_EBUSY) return 6;
+            if (call(owner, 117, id) || call(owner, 99, id) != (u32)CELL_EBUSY ||
+                call(owner, 97, id) != (u32)CELL_EBUSY) return 7;
+            if (call(owner, 117, id) || call(owner, 98, id) || call(owner, 97, id)) return 8;
+            for (unsigned i = 0; i < 4; ++i) {
+                g_ppu_threads[i].state = PPU_THREAD_STATE_RUNNING;
+                g_ppu_threads[i].ctx.thread_id = i + 1;
+                g_ppu_threads[i].priority = i == 2 ? 100 : 1000;
+            }
+            std::atomic<unsigned> count{0}; unsigned order[3]{}; std::thread workers[3];
+            for (unsigned i = 0; i < 3; ++i) {
+                workers[i] = std::thread([&, i] {
+                    ppu_context c{}; c.thread_id = i + 2;
+                    if (call(c, 97, id)) std::abort();
+                    order[count.fetch_add(1)] = i;
+                    if (call(c, 98, id)) std::abort();
+                });
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                while (__atomic_load_n(&g_sys_mutexes[id - 1].waiters, __ATOMIC_SEQ_CST) != int(i + 1)) {
+                    if (std::chrono::steady_clock::now() > deadline) std::abort();
+                    std::this_thread::yield();
+                }
+            }
+            if (call(owner, 96, id) != (u32)CELL_EBUSY || call(owner, 98, id)) std::abort();
+            for (auto& worker : workers) worker.join();
+            if (count != 3 || order[0] != (protocol == 1 ? 0u : 1u) ||
+                order[1] != (protocol == 1 ? 1u : 0u) || order[2] != 2) return 9;
+            owner.gpr[5]=0x31200;owner.gpr[6]=0x4F776E436F6E6421ull;
+            if (call(owner,111,0,id)!=(u32)CELL_EFAULT || call(owner,111,0x31004,0)!=(u32)CELL_ESRCH ||
+                call(owner,111,0x31004,id)) return 12;
+            const u32 condition=vm_read32(0x31004);
+            const auto& stored=g_sys_conds[condition-1];
+            if (!stored.kernel_lw || stored.mutex_id || stored.protocol!=protocol || stored.lw_control!=0x31200 ||
+                memcmp(stored.name,"OwnCond!",8) || call(owner,106,condition)!=(u32)CELL_ESRCH ||
+                call(owner,108,condition)!=(u32)CELL_ESRCH) return 13;
+            owner.gpr[5]=1;
+            if (call(owner,116,condition,0)!=(u32)CELL_ESRCH || call(owner,116,condition,id) ||
+                call(owner,116,condition,id)) return 15;
+            if (call(owner, 99, id) || call(owner, 96, id) || call(owner, 99, id) != (u32)CELL_ESRCH) return 10;
+            if (call(owner,112,condition) || call(owner,112,condition)!=(u32)CELL_ESRCH) return 14;
+        }
+        vm_write32(0x31000, 0xCAFEBABE);
+        if (call(owner, 95, 0x31000, 3) != (u32)CELL_EINVAL || vm_read32(0x31000) != 0xCAFEBABE) return 11;
+        vm_shutdown(); puts("Kernel lwmutex/lwcond: original controls untouched, copied protocol/name, distinct types, signal tokens, timeouts, ordering and lifetime verified");
+        return 0;
+    }
+    if (argc == 2 && !strncmp(argv[1], "mutex_queue", 11)) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls();
+        ppu_context owner{}; owner.thread_id = 1;
+        auto mutex_call = [](ppu_context& c, u32 number, u32 id, u64 value = 0) {
+            c.gpr[11] = number; c.gpr[3] = id; c.gpr[4] = value;
+            lv2_syscall(&c); return (u32)c.gpr[3];
+        };
+        const bool priority = !strcmp(argv[1], "mutex_queue_priority");
+        const bool inherit = !strcmp(argv[1], "mutex_queue_inherit");
+        vm_write32(0x31010, inherit ? 3 : priority ? 2 : 1);
+        vm_write32(0x31014, 0x10); vm_write32(0x31018, 0x200); vm_write32(0x3101C, 0x2000);
+        if (mutex_call(owner, 100, 0x31000, 0x31010)) return 2;
+        const u32 id = vm_read32(0x31000);
+        if (mutex_call(owner, 102, id) || mutex_call(owner, 102, id)) return 3;
+        // These are fixture-owned guest identities; no host scheduling determines their order.
+        for (unsigned i = 0; i < 4; ++i) {
+            g_ppu_threads[i].state = PPU_THREAD_STATE_RUNNING;
+            g_ppu_threads[i].ctx.thread_id = i + 1;
+            g_ppu_threads[i].priority = i == 2 ? 100 : 1000;
+        }
+        ppu_context timed{}; timed.thread_id = 4;
+        const auto before = std::chrono::steady_clock::now();
+        if (!inherit && (mutex_call(timed, 102, id, 30) != (u32)CELL_ETIMEDOUT ||
+            std::chrono::steady_clock::now() - before < std::chrono::microseconds(30) ||
+            __atomic_load_n(&g_sys_mutexes[id - 1].waiters, __ATOMIC_SEQ_CST))) return 4;
+        std::atomic<unsigned> order{0}; unsigned observed[3]{};
+        std::thread waiters[3];
+        for (unsigned i = 0; i < 3; ++i) {
+            waiters[i] = std::thread([&, i] {
+                ppu_context c{}; c.thread_id = i + 2;
+                if (mutex_call(c, 102, id)) std::abort();
+                observed[order.fetch_add(1)] = i;
+                if (mutex_call(c, 104, id)) std::abort();
+            });
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            while (__atomic_load_n(&g_sys_mutexes[id - 1].waiters, __ATOMIC_SEQ_CST) != (int)i + 1) {
+                if (std::chrono::steady_clock::now() > deadline) std::abort();
+                std::this_thread::yield();
+            }
+        }
+        if (mutex_call(owner, 101, id) != (u32)CELL_EBUSY || mutex_call(owner, 104, id) || order.load()) std::abort();
+        if (mutex_call(owner, 104, id)) std::abort();
+        for (auto& w : waiters) w.join();
+        if (order != 3 || observed[0] != (priority ? 1u : 0u) ||
+            observed[1] != (priority ? 0u : 1u) || observed[2] != 2) return 5;
+        vm_write32(0x31060, 0x200);
+        owner.gpr[11] = 105; owner.gpr[3] = 0x31050; owner.gpr[4] = id; owner.gpr[5] = 0x31060;
+        lv2_syscall(&owner);
+        if (owner.gpr[3] || mutex_call(owner, 102, id) || mutex_call(owner, 102, id)) return 6;
+        const u32 condition = vm_read32(0x31050);
+        std::thread signal([&] {
+            ppu_context c{}; c.thread_id = 2;
+            if (mutex_call(c, 102, id)) std::abort();
+            c.gpr[3] = condition;
+            if (sys_cond_signal(&c) || mutex_call(c, 104, id)) std::abort();
+        });
+        owner.gpr[3] = condition; owner.gpr[4] = 1000000;
+        const auto signalled_result = sys_cond_wait(&owner);
+        signal.join();
+        if (signalled_result || g_sys_mutexes[id - 1].lock_count != 2 || g_sys_mutexes[id - 1].owner_tid != 1) return 7;
+        owner.gpr[3] = condition; owner.gpr[4] = 30;
+        if ((u32)sys_cond_wait(&owner) != (u32)CELL_ETIMEDOUT || g_sys_mutexes[id - 1].lock_count != 2) return 8;
+        owner.gpr[11] = 106; owner.gpr[3] = condition; lv2_syscall(&owner);
+        if (owner.gpr[3] || mutex_call(owner, 104, id) || mutex_call(owner, 104, id) || mutex_call(owner, 101, id)) return 9;
+        puts("Verified guest mutex FIFO/priority ordering, recursive release, timed cancellation and retained lifetime");
+        vm_shutdown(); return 0;
+    }
+    if (argc == 2 && !strncmp(argv[1], "video_clock", 11)) {
+        u64 edge = UINT64_MAX;
+        const u64 epoch = 50000000, period = 1331330, end = epoch + period * 60000u;
+        if (!strcmp(argv[1], "video_clock_edge")) { cellGcmVideoTick(epoch); return 5; }
+        if (cellGcmVideoNext(epoch, &edge) || edge != UINT64_MAX ||
+            cellGcmVideoNext(epoch + period - 1, &edge) || !cellGcmVideoNext(epoch + period, &edge) ||
+            edge != epoch + period || cellGcmVideoNext(edge, &edge)) return 1;
+        if (!strcmp(argv[1], "video_clock_reverse")) { cellGcmVideoNext(edge - 1, &edge); return 2; }
+        for (u64 i = 2; i <= 60000; ++i)
+            if (!cellGcmVideoNext(end, &edge) || edge != epoch + i * period) return 3;
+        if (edge != end || cellGcmVideoNext(edge, &edge)) return 4;
+        puts("Verified RSX 60000/1001 video phase, sub-millisecond edges and lossless catch-up"); return 0;
+    }
+    if (argc == 2 && (!strcmp(argv[1], "process_sfo") || !strcmp(argv[1], "strncmp_invalid"))) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        ppu_context info{}; info.gpr[1] = 0x3FF00;
+        auto compare = [&](u64 a, u64 b, u64 n) {
+            info.gpr[4] = b; info.gpr[5] = n; call(info, "_sys_strncmp", a); return (s32)info.gpr[3];
+        };
+        vm_write8(0x3FFFF, 'A'); vm_write8(0x3FFFE, 'B');
+        if (!strcmp(argv[1], "strncmp_invalid")) { compare(0x3FFFF, 0x3FFFF, 2); return 2; }
+        if (compare(0, 0, 0) || compare(0x3FFFF, 0x3FFFE, 2) >= 0 ||
+            compare(0x3FFFE, 0x3FFFF, 2) <= 0 || compare(0x3FFFF, 0x3FFFF, 1)) return 6;
+        vm_write32(0x31000, 0xA5A5A5A5);
+        cellGame_set_title_id(""); call(info, "sys_process_get_paramsfo", 0x31000);
+        if ((u32)info.gpr[3] != (u32)CELL_ENOENT || vm_read32(0x31000) != 0xA5A5A5A5) return 2;
+        cellGame_set_title_id("TEST00001");
+        call(info, "sys_process_get_paramsfo", 0x31000);
+        if ((u32)info.gpr[3] != (u32)CELL_ENOENT || vm_read32(0x31000) != 0xA5A5A5A5) return 7;
+        u8 opaque[64]{}; std::memcpy(opaque + 1, "TEST00001", 9); opaque[63] = 0x5A;
+        if (!ppu_process_set_paramsfo(opaque, sizeof opaque)) return 8;
+        for (u64 invalid : {0ull, 0x3FFE0ull, 0x100031000ull}) {
+            call(info, "sys_process_get_paramsfo", invalid);
+            if ((u32)info.gpr[3] != (u32)CELL_EFAULT) return 3;
+        }
+        vm_write32(0x30FFC, 0xA5A5A5A5); vm_write32(0x31040, 0xA5A5A5A5);
+        call(info, "sys_process_get_paramsfo", 0x31000);
+        if (info.gpr[3] || memcmp(vm_base + 0x31000, opaque, sizeof opaque) ||
+            vm_read32(0x30FFC) != 0xA5A5A5A5 || vm_read32(0x31040) != 0xA5A5A5A5) return 4;
+        vm_shutdown(); std::puts("Verified opaque process parameters, shared LV2/import state and failed-call preservation"); return 0;
+    }
+    if ((argc==2 || argc==3) && !strcmp(argv[1],"rsxaudio")) {
+        if(vm_init()||vm_commit(0x30000,0x10000)) return 1;
+        g_ppu_main_stack_addr=0x30000;g_ppu_main_stack_size=0x10000;
+        lv2_init_syscalls();ppu_context c{};
+        auto invoke=[&](u32 number,u64 a,u64 b=0) {
+            c.gpr[11]=number;c.gpr[3]=a;c.gpr[4]=b;lv2_syscall(&c);return (u32)c.gpr[3];
+        };
+        vm_write32(0x31000,0xA5A5A5A5);
+        if(invoke(650,UINT64_C(0x100031000))!=(u32)CELL_EFAULT || invoke(650,0x40000)!=(u32)CELL_EFAULT ||
+            vm_read32(0x31000)!=0xA5A5A5A5 || invoke(650,0x31000)) return 2;
+        const u32 id=vm_read32(0x31000);
+        if(!id||invoke(650,0x31004)!=(u32)CELL_EINVAL || ps3_native_guest_range_backed(VM_AUDIO_BASE,4)) return 3;
+        if(argc==3 && !strcmp(argv[2],"mixer")) { cellAudioInit();return 4; }
+        if(argc==3 && !strcmp(argv[2],"unimported")) { vm_read32(VM_AUDIO_BASE);return 5; }
+        if(argc==3 && !strcmp(argv[2],"raw-unimported")) {
+            const volatile u32 value=*(volatile u32*)(vm_base+VM_AUDIO_BASE);(void)value;return 5;
+        }
+        vm_write64(0x31010,UINT64_MAX);
+        if(invoke(652,id+1,0x31010)!=(u32)CELL_ESRCH || invoke(652,id,UINT64_C(0x100031010))!=(u32)CELL_EFAULT ||
+            vm_read64(0x31010)!=UINT64_MAX || invoke(652,id,0x31010)) return 6;
+        const u32 address=(u32)vm_read64(0x31010);
+        if(address!=VM_AUDIO_BASE || !ps3_native_guest_range_backed(address,0x20000) ||
+            ps3_native_guest_range_backed(address+0x1FFFF,2) || vm_read32(address+0x1C6CC)!=0x8000 ||
+            vm_read32(address+0x1C6D0)!=0xDEADBEEF || vm_read64(address+0x1C7D0)) return 7;
+        vm_write32(address,0x12345678);
+        if(invoke(654,id)!=(u32)CELL_ESRCH || vm_read32(address+0x1C004)) return 12;
+        for(u32 port=0;port<3;++port) {
+            const u32 queue=sys_event_queue_create_direct(UINT64_C(0x8000FFFFFFFF0000)+port,16);
+            if(!queue) return 13;
+            vm_write32(address+0x1C694+port*0x14,queue);
+        }
+        if(invoke(654,id+1)!=(u32)CELL_ESRCH || invoke(654,id)) return 14;
+        for(u32 port=0;port<3;++port) {
+            const u32 ring=address+0x1C000+port*0x230;
+            if(vm_read32(ring+4)!=100 || vm_read32(ring+0x20)!=address+0x18000 ||
+               vm_read32(ring) || vm_read32(ring+8) || vm_read64(ring+0x28)) return 15;
+            for(u32 entry=0;entry<16;++entry) {
+                const u32 dma=vm_read32(ring+0x4C+entry*0x20);
+                const u32 offset=port==0?entry*0x1000:0x10000+(port-1)*0x4000+entry*0x400;
+                if(dma!=address+offset || !ps3_native_guest_range_backed(dma,port?0x400:0x1000) ||
+                   vm_read32(ring+0x30+entry*0x20)) return 16;
+            }
+        }
+        if(argc==3 && (!strcmp(argv[2],"stale-queue") || !strcmp(argv[2],"stale-start"))) {
+            if(!strcmp(argv[2],"stale-start") && invoke(656,id)) return 25;
+            const u32 queue=vm_read32(address+0x1C694);
+            const u64 generation=sys_event_queue_generation(queue);
+            c.gpr[3]=queue;c.gpr[4]=0;
+            if(sys_event_queue_destroy(&c)) return 20;
+            if(sys_event_queue_create_direct(UINT64_C(0x123456789),16)!=queue) return 21;
+            if(sys_event_queue_push_generation(queue,generation,7,8,9,10)!=(s32)CELL_ESRCH ||
+               g_sys_event_queues[queue-1].count) return 26;
+            invoke(!strcmp(argv[2],"stale-start")?657:656,id);return 22;
+        }
+        if(invoke(656,id+1)!=(u32)CELL_ESRCH || invoke(656,id)) return 17;
+        if(argc==3 && !strcmp(argv[2],"active")) {
+            for(u32 port=0;port<3;++port) {
+                const u32 ring=address+0x1C000+port*0x230;
+                vm_write32(ring,port!=1);vm_write32(ring+8,4);vm_write32(ring+0x10,16);
+                vm_write64(ring+0x28,123);
+                for(u32 entry=0;entry<16;++entry) {
+                    const u32 item=ring+0x30+entry*0x20;
+                    vm_write32(item,1);vm_write32(item+4,0xCAFE);
+                    vm_write64(item+8,123);vm_write64(item+0x10,456);
+                    vm_write32(item+0x18,address+entry*0x100);
+                }
+            }
+            if(invoke(657,id)) return 18;
+            u64 sources[3]{};
+            for(u32 port=0;port<3;++port) {
+                const u32 ring=address+0x1C000+port*0x230;
+                ppu_context receive{};receive.gpr[3]=vm_read32(address+0x1C694+port*0x14);
+                receive.gpr[4]=0x31300;receive.gpr[5]=1;receive.gpr[6]=0x31400;
+                if(sys_event_queue_tryreceive(&receive) || vm_read32(0x31400)!=(port!=1)) return 27;
+                if(port!=1) {
+                    sources[port]=vm_read64(0x31300);
+                    if(!sources[port] || vm_read64(0x31308)!=port || vm_read64(0x31310) ||
+                       vm_read64(0x31318) || vm_read32(ring+8) || vm_read64(ring+0x28)) return 28;
+                } else if(vm_read32(ring+8)!=4 || vm_read64(ring+0x28)!=123) return 29;
+                for(u32 entry=0;entry<16;++entry) {
+                    const u32 item=ring+0x30+entry*0x20;
+                    if(vm_read32(item)!=(port==1) || vm_read32(item+4)!=0xCAFE ||
+                       vm_read64(item+8)!=(port==1?123u:0u) || vm_read64(item+0x10)!=(port==1?456u:0u) ||
+                       vm_read32(item+0x18)!=address+entry*0x100) return 30;
+                }
+                if(sys_event_queue_tryreceive(&receive) || vm_read32(0x31400)) return 31;
+            }
+            if(sources[0]==sources[2] || invoke(658,id)) return 32;
+            for(u32 port=0;port<3;++port) vm_write32(address+0x1C000+port*0x230,0);
+            // The inactive ring must still be preserved by a later empty start.
+            vm_write32(address+0x1C238,0);vm_write64(address+0x1C258,0);
+        }
+        for(u32 port=0;port<3;++port) {
+            vm_write64(address+0x1C7D0+port*0x100,0x123456789ABCDEF0);
+            vm_write32(address+0x1C7D8+port*0x100,17);
+        }
+        if(
+           invoke(657,id) || vm_read32(address+0x1C008) || vm_read64(address+0x1C028) ||
+           invoke(655,id+1)!=(u32)CELL_ESRCH || invoke(655,id)) return 17;
+        for(u32 port=0;port<3;++port)
+            if(vm_read64(address+0x1C7D0+port*0x100) || vm_read32(address+0x1C7D8+port*0x100)) return 19;
+        if(invoke(653,id,0x40000)!=(u32)CELL_EFAULT || !ps3_native_guest_range_backed(address,4)) return 8;
+        vm_write64(0x31010,0x11223344); // Original helper ignores this value.
+        if(invoke(653,id,0x31010) || ps3_native_guest_range_backed(address,4)) return 9;
+        if(argc==3 && !strcmp(argv[2],"revoked")) { vm_read32(address);return 10; }
+        if(argc==3 && !strcmp(argv[2],"raw-revoked")) {
+            const volatile u32 value=*(volatile u32*)(vm_base+address);(void)value;return 10;
+        }
+        if(invoke(652,id,0x31010) || vm_read32(address)!=0x12345678 || invoke(651,id) ||
+            ps3_native_guest_range_backed(address,4) || invoke(651,id)!=(u32)CELL_ESRCH ||
+            invoke(652,id,0x31010)!=(u32)CELL_ESRCH || invoke(650,0x31000) || vm_read32(0x31000)==id ||
+            invoke(651,vm_read32(0x31000))) return 11;
+        if(argc==3 && !strcmp(argv[2],"handoff")) {
+            ps3_load_prx_modules();c.gpr[1]=0x3FF00;
+            vm_write64(0x31200,2);vm_write64(0x31208,8);vm_write64(0x31210,0);vm_write32(0x31218,0x3F800000);
+            if(cellAudioInit()) return 23;
+            c.gpr[4]=0x31100;call(c,"cellAudioPortOpen",0x31200);
+            if(c.gpr[3] || cellAudioPortClose(vm_read32(0x31100)) || cellAudioQuit()) return 23;
+            if(invoke(650,0x31000) || invoke(651,vm_read32(0x31000))) return 24;
+            puts("Real host audio adapter reopened after original-device revocation, then released output ownership for a new original context");
+        }
+        vm_shutdown();puts("RSX Audio LV2 context: initialization bytes, coherent endian output, imported backing, revocation, retention and stale handles verified");return 0;
+    }
+    if (argc==2 && !strcmp(argv[1],"event_flag_create")) {
+        if (vm_init()||vm_commit(0x30000,0x10000)) return 1;
+        g_ppu_main_stack_addr=0x30000;g_ppu_main_stack_size=0x10000;
+        lv2_init_syscalls();ppu_context c{};
+        auto create=[&](u64 out=0x31000,u64 attr=0x31100) {
+            c.gpr[11]=82;c.gpr[3]=out;c.gpr[4]=attr;c.gpr[5]=0xFEDCBA9876543210ull;
+            lv2_syscall(&c);return (u32)c.gpr[3];
+        };
+        vm_write32(0x31000,0xA5A5A5A5);
+        vm_write32(0x31100,2);vm_write32(0x31104,0x200);vm_write32(0x31114,0x10000);
+        memcpy(vm_base+0x31118,"OwnFlag!",8);
+        if (create(UINT64_C(0x100031000))!=(u32)CELL_EFAULT || create(0x31000,0x3FFF0)!=(u32)CELL_EFAULT) return 2;
+        vm_write32(0x31114,0);
+        if (create()!=(u32)CELL_EINVAL || vm_read32(0x31000)!=0xA5A5A5A5) return 3;
+        vm_write32(0x31114,0x10000);
+        if (create()) return 4;
+        const u32 id=vm_read32(0x31000);const auto& f=g_sys_event_flags[id-1];
+        if (!id || f.protocol!=2 || f.type!=0x10000 || f.pattern!=0xFEDCBA9876543210ull || memcmp(f.name,"OwnFlag!",8)) return 5;
+        vm_write32(0x31114,0x20000);
+        if (create()||vm_read32(0x31000)==id) return 6;
+        vm_write32(0x31104,0x100);vm_write32(0x31110,1);vm_write64(0x31108,0x80004D494F323221ull);
+        if (create()) return 7;
+        const u32 named=vm_read32(0x31000);
+        if (create()!=(u32)CELL_EEXIST || vm_read32(0x31000)!=named ||
+            g_sys_event_flags[named-1].ipc_key!=0x80004D494F323221ull) return 8;
+        vm_write64(0x31108,0);
+        if (create()!=(u32)CELL_EINVAL) return 9;
+        vm_shutdown();puts("LV2 event flags: original attribute offsets, initial 64-bit pattern, distinct IDs and rejected inputs verified");return 0;
+    }
+    if ((argc == 2 || argc == 3) && !strcmp(argv[1], "spu_system_group")) {
+        if (vm_init() || vm_commit(0x30000,0x10000)) return 1;
+        g_ppu_main_stack_addr=0x30000;g_ppu_main_stack_size=0x10000;
+        lv2_init_syscalls();ppu_context c{};uint8_t control[32]{};
+        if (!ppu_process_set_control(control,sizeof(control))) return 2;
+        vm_write32(0x31008,0x20A);vm_write32(0x31020,0xA5A5A5A5);
+        auto create = [&](u32 count,int32_t priority) {
+            c.gpr[11]=170;c.gpr[3]=0x31020;c.gpr[4]=count;c.gpr[5]=(u64)(int64_t)priority;
+            c.gpr[6]=0x31000;lv2_syscall(&c);return (u32)c.gpr[3];
+        };
+        if (create(1,6)!=(u32)CELL_EINVAL || vm_read32(0x31020)!=0xA5A5A5A5) return 3;
+        control[0]=0x40;if (!ppu_process_set_control(control,sizeof(control))) return 4;
+        if (create(2,6)!=(u32)CELL_EINVAL || create(1,-1)!=(u32)CELL_EINVAL || create(1,256)!=(u32)CELL_EINVAL || create(1,6)) return 5;
+        const u32 id=vm_read32(0x31020);
+        if (!id || id==0xA5A5A5A5 || create(1,6)!=(u32)CELL_EBUSY || vm_read32(0x31020)!=id) return 6;
+        // Original clients fill this descriptor without visiting the HLE parser.
+        const u32 words[]={(0x00du<<21)|(29u<<7)|7u,(0x10du<<21)|(28u<<7)|7u,0x102u,0x40200000u};
+        for (u32 i=0;i<4;++i) vm_write32(0x31500+i*4,words[i]);
+        vm_write32(0x31604,0x100);vm_write32(0x31608,0x31700);vm_write32(0x3160C,1);
+        vm_write32(0x31700,1);vm_write32(0x31704,0x100);vm_write32(0x31708,16);vm_write32(0x31710,0x31500);
+        spu_begin_image(901);thread_spu_recomp_register();spu_begin_image(0);
+        const spu_overlay_code_segment code{0x100,16,vm_base+0x31500};
+        if (!spu_overlay_register_initial_image(901,&code,1)) return 7;
+        if (argc==3 && !strcmp(argv[2],"ambiguous")) {
+            spu_begin_image(902);thread_spu_recomp_register();spu_begin_image(0);
+            if (!spu_overlay_register_initial_image(902,&code,1)) return 8;
+        }
+        c.gpr[11]=172;c.gpr[3]=0x31024;c.gpr[4]=id;c.gpr[5]=1;c.gpr[6]=0x31600;c.gpr[7]=0x31900;c.gpr[8]=0x31800;
+        lv2_syscall(&c);if(c.gpr[3]) return 9;
+        const u32 tid=vm_read32(0x31024);
+        if (argc==3 && !strcmp(argv[2],"configuration")) {
+            auto configure = [&](u32 group,u64 last) {
+                c.gpr[11]=248;c.gpr[3]=group;c.gpr[4]=0x10F;c.gpr[5]=0x14D5;c.gpr[6]=0x2BC;c.gpr[7]=last;
+                lv2_syscall(&c);return (u32)c.gpr[3];
+            };
+            control[0]=0;ppu_process_set_control(control,sizeof(control));
+            if (configure(id,0xA5A)!=(u32)CELL_ENOSYS) return 13;
+            control[0]=0x40;ppu_process_set_control(control,sizeof(control));
+            if (configure(UINT32_MAX,0xA5A)!=(u32)CELL_ESRCH || configure(id,0)!=(u32)CELL_EINVAL ||
+                configure(id,0xA5A) || configure(id,0xA5A)!=(u32)CELL_ESTAT) return 14;
+        }
+        if (argc==3 && !strcmp(argv[2],"mutation")) vm_write32(0x31500,words[0]^1);
+        c.gpr[11]=173;c.gpr[3]=id;lv2_syscall(&c);if(c.gpr[3]) return 10;
+        c.gpr[11]=190;c.gpr[3]=tid;c.gpr[4]=42;if(!lv2_try_syscall(&c)||c.gpr[3]) return 11;
+        c.gpr[11]=178;c.gpr[3]=id;c.gpr[4]=0x31028;c.gpr[5]=0x3102C;lv2_syscall(&c);
+        if(c.gpr[3]||vm_read32(0x31028)!=2||vm_read32(0x3102C)) return 12;
+        vm_shutdown();puts("Original system SPU: privilege, class reservation and descriptor without HLE parser executed through verified AOT and joined");return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "mapper_search")) {
+        if (vm_init() || vm_commit(0x30000,0x10000)) return 1;
+        g_ppu_main_stack_addr=0x30000; g_ppu_main_stack_size=0x10000;
+        lv2_init_syscalls(); ppu_context c{};
+        auto invoke = [&](u32 number,u64 a,u64 b=0,u64 d=0,u64 e=0) {
+            c.gpr[11]=number;c.gpr[3]=a;c.gpr[4]=b;c.gpr[5]=d;c.gpr[6]=e;
+            lv2_syscall(&c);return (u32)c.gpr[3];
+        };
+        if (invoke(330,0x10000000,0,0,0x31000)) return 2;
+        const u32 region=vm_read32(0x31000);
+        u32 ids[3];
+        for (unsigned i=0;i<3;++i) {
+            if (invoke(332,UINT64_C(0xFFFF000000000000),i==2 ? 0x100000 : 0x10000,i==2 ? 0x400 : 0x200,0x31004)) return 3;
+            ids[i]=vm_read32(0x31004);
+        }
+        if (invoke(352,0x31010)) return 4;
+        const u32 available=vm_read32(0x31014);
+        vm_write32(0x31008,0xA5A5A5A5);
+        if (invoke(337,region,UINT32_MAX,0x40000,0x31008)!=(u32)CELL_ESRCH ||
+            invoke(337,region+0x100000,ids[0],0x40000,0x31008)!=(u32)CELL_EINVAL ||
+            invoke(337,region,ids[0],0x40000,UINT64_C(0x100031008))!=(u32)CELL_EFAULT ||
+            invoke(337,region,ids[0],0x40000,0x40000)!=(u32)CELL_EFAULT ||
+            vm_read32(0x31008)!=0xA5A5A5A5 || sys_memory_range_backed(region,4)) return 5;
+        // A fixed mapping and search must consume the same reservation.
+        c.gpr[3]=region;c.gpr[4]=ids[0];c.gpr[5]=0x40000;
+        if (invoke(334,region,ids[0],0x40000)) return 6;
+        vm_write32(region,0x12345678);
+        if (invoke(337,region,ids[1],0x40000,0x31008) || vm_read32(0x31008)!=region+0x10000 ||
+            invoke(337,region,ids[2],0x40000,0x3100C) || vm_read32(0x3100C)!=region+0x100000 ||
+            !sys_memory_range_backed(region+0x10000,0x10000) ||
+            !sys_memory_range_backed(region+0x100000,0x100000) || vm_read32(region)!=0x12345678) return 7;
+        const u32 large=vm_read32(0x3100C);
+        if (vm_read32(large) || vm_read32(large+0xFFFFC)) return 8;
+        vm_write32(large+0xFFFFC,0xABCDEF01);
+        if (vm_read32(region)!=0x12345678 || vm_read32(large+0xFFFFC)!=0xABCDEF01 ||
+            invoke(352,0x31010) || vm_read32(0x31014)!=available) return 9;
+        uint8_t control[32]{};const u64 authority=0x1070000500000001ull;
+        if (!ppu_process_set_control(control,sizeof(control))) return 10;
+        ppu_process_set_authority(authority);
+        auto extended = [&](u64 key,u64 input=0x31080,u64 count=1,u64 output=0x31020) {
+            c.gpr[11]=339;c.gpr[3]=key;c.gpr[4]=0x10000;c.gpr[5]=0x200;
+            c.gpr[6]=input;c.gpr[7]=count;c.gpr[8]=output;lv2_syscall(&c);return (u32)c.gpr[3];
+        };
+        vm_write64(0x31080,authority);vm_write64(0x31088,UINT64_MAX);vm_write64(0x31090,1);
+        vm_write32(0x31020,0xA5A5A5A5);
+        if (extended(0x1234,0x31080,0)!=(u32)CELL_EINVAL || extended(0x1234,0x31080,17)!=(u32)CELL_EINVAL ||
+            extended(0x1234,0x3FFF8)!=(u32)CELL_EFAULT ||
+            extended(0x1234,0x31080,1,UINT64_C(0x100031020))!=(u32)CELL_EFAULT ||
+            vm_read32(0x31020)!=0xA5A5A5A5 || extended(0x1234)) return 11;
+        const u32 restricted=vm_read32(0x31020);
+        vm_write64(0x31090,3);
+        if (invoke(337,region,restricted,0x40000,0x31024)!=(u32)CELL_EPERM ||
+            extended(0x1234)!=(u32)CELL_EEXIST || extended(0x1235)) return 12;
+        const u32 writable=vm_read32(0x31020);
+        if (g_sys_mmapper_shared[writable-1].access_count!=1 ||
+            g_sys_mmapper_shared[writable-1].access[0].rights!=3 ||
+            invoke(337,region,writable,0x40000,0x31024)) return 13;
+        vm_write64(0x31090,2);
+        if (extended(0x1236)!=(u32)CELL_EPERM) return 14;
+        vm_shutdown();puts("LV2 mapper search: object sizes, shared reservation holes, alignment, backing, quota and rejected outputs verified");return 0;
+    }
+    if (argc == 2 && !strncmp(argv[1], "mapper_named", 12)) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls(); ppu_context memory{}; memory.gpr[1] = 0x3FF00;
+        auto named = [&](u64 key, u64 size, u64 flags, u64 output = 0x31000) {
+            memory.gpr[11] = 332; memory.gpr[3] = key; memory.gpr[4] = size;
+            memory.gpr[5] = flags; memory.gpr[6] = output; lv2_syscall(&memory); return (u32)memory.gpr[3];
+        };
+        const u64 key = 0x123456789ABCDEF0ull;
+        vm_write32(0x31000, 0xA5A5A5A5);
+        if (!strcmp(argv[1], "mapper_named_pointer")) { named(key, 0x10000, 0xC200, 0x40000); return 2; }
+        if (named(key, 0x10000, 0x200) != (u32)CELL_ESRCH || vm_read32(0x31000) != 0xA5A5A5A5) return 3;
+        memory.gpr[11] = 352; memory.gpr[3] = 0x31010; lv2_syscall(&memory);
+        if (memory.gpr[3]) return 4;
+        const u32 available = vm_read32(0x31014);
+        if (named(key, 0x10000, 0xC200) || !vm_read32(0x31000)) return 5;
+        const u32 id = vm_read32(0x31000);
+        if (named(key, 0x10000, 0xC200) != (u32)CELL_EEXIST || vm_read32(0x31000) != id ||
+            named(key, 0x10000, 0x200) != (u32)CELL_EEXIST ||
+            named(key, 0x20000, 0x200) != (u32)CELL_EPERM ||
+            named(key, 0x100000, 0x400) != (u32)CELL_EPERM ||
+            named(key, 0x20000, 0xC200) != (u32)CELL_EEXIST ||
+            named(key + 1, 0x10000, 0x200) != (u32)CELL_ESRCH) return 6;
+        memory.gpr[11] = 352; memory.gpr[3] = 0x31010; lv2_syscall(&memory);
+        if (memory.gpr[3] || vm_read32(0x31014) != available - 0x10000) return 7;
+        if (named(key + 1, 0x10000, 0x8200) || vm_read32(0x31000) == id) return 8;
+        if (named(0xFFFF000000000000ull, 0x10000, 0x200)) return 9;
+        const u32 first_anonymous = vm_read32(0x31000);
+        if (named(0xFFFF000000000000ull, 0x10000, 0x200) || vm_read32(0x31000) == first_anonymous) return 10;
+        if (named(key + 2, 0, 0x8200) != (u32)CELL_EALIGN ||
+            named(key + 2, 1, 0x8200) != (u32)CELL_EALIGN ||
+            named(key + 2, 0x10000, 0xA200) != (u32)CELL_EINVAL) return 11;
+        vm_shutdown(); puts("Verified named mapper creation modes, missing names, geometry errors, quotas and independent anonymous objects"); return 0;
+    }
+    if (argc == 2 && (!strncmp(argv[1], "rsx_memory", 10) || !strncmp(argv[1], "rsx_context", 11))) {
+        if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        lv2_init_syscalls(); ppu_context memory{}; memory.gpr[1] = 0x3FF00;
+        auto allocate = [&](u64 handle, u64 address, u64 size) {
+            memory.gpr[11] = 668; memory.gpr[3] = handle; memory.gpr[4] = address; memory.gpr[5] = size;
+            memory.gpr[6] = !strcmp(argv[1], "rsx_memory_attributes") ? 1 : 0x80000;
+            memory.gpr[7] = 0x300000; memory.gpr[8] = 15; memory.gpr[9] = 8;
+            lv2_syscall(&memory); return (u32)memory.gpr[3];
+        };
+        vm_write32(0x31000, 0xA5A5A5A5); vm_write64(0x31010, 0xA5A5A5A5A5A5A5A5ull);
+        if (!strcmp(argv[1], "rsx_memory_query")) { allocate(0x31000, 0x31010, 0); return 2; }
+        if (!strcmp(argv[1], "rsx_memory_attributes")) { allocate(0x31000, 0x31010, 0x100000); return 2; }
+        for (u64 invalid : {0ull, 0xFFFFFFFEull, 0x100031000ull})
+            if (allocate(invalid, 0x31010, 0x100000) != (u32)CELL_EFAULT) return 3;
+        if (allocate(0x31000, 0x100031010ull, 0x100000) != (u32)CELL_EFAULT ||
+            allocate(0x31000, 0x31000, 0x100000) != (u32)CELL_EFAULT) return 4;
+        for (u64 invalid : {1ull, 0x100001ull, 0x10100000ull, 0x100000000ull})
+            if (allocate(0x31000, 0x31010, invalid) != (u32)-17 || vm_read32(0x31000) != 0xA5A5A5A5 ||
+                vm_read64(0x31010) != 0xA5A5A5A5A5A5A5A5ull) return 5;
+        if (allocate(0x31000, 0x31010, 0x200000) || !vm_read32(0x31000)) return 6;
+        const u64 local = vm_read64(0x31010);
+        if (local > UINT32_MAX || !ps3_native_guest_range_backed((u32)local, 0x200000) ||
+            ps3_native_guest_range_backed((u32)local, 0x200001) || vm_read32((u32)local) ||
+            vm_read32((u32)local + 0x1FFFFC)) return 7;
+        vm_write32((u32)local + 0x1FFFFC, 0xCAFEBABE);
+        if (!strncmp(argv[1], "rsx_context", 11)) {
+            const u32 handle = vm_read32(0x31000);
+            g_ps3_guest_caller = callback;
+            cellGcmSetVBlankHandler((CellGcmVBlankHandler)(uintptr_t)0x37000);
+            memory.gpr[11] = 675; memory.gpr[3] = 0x31140; memory.gpr[4] = 0; memory.gpr[5] = 8;
+            lv2_syscall(&memory);
+            if (memory.gpr[3] || vm_read64(0x31140) != VM_RSX_DEVICE_BASE || vm_read32(VM_RSX_DEVICE_BASE + 0x30)) return 32;
+            auto context = [&](u64 output, u64 object, u64 flags) {
+                memory.gpr[11] = 670; memory.gpr[3] = output;
+                memory.gpr[4] = 0x31110; memory.gpr[5] = 0x31120; memory.gpr[6] = 0x31130;
+                memory.gpr[7] = object; memory.gpr[8] = flags;
+                lv2_syscall(&memory); return (u32)memory.gpr[3];
+            };
+            vm_write32(0x31100, 0xA5A5A5A5);
+            if (ps3_native_guest_range_backed(VM_RSX_CONTEXT_BASE, 4) ||
+                context(0x100031100ull, handle, 0) != (u32)CELL_EFAULT ||
+                context(0x31110, handle, 0) != (u32)CELL_EFAULT ||
+                context(0x31100, handle + 1, 0) != (u32)CELL_EINVAL ||
+                vm_read32(0x31100) != 0xA5A5A5A5) return 9;
+            if (!strcmp(argv[1], "rsx_context_flags")) { context(0x31100, handle, 0x10); return 2; }
+            const u64 mode = !strcmp(argv[1], "rsx_context_masked") ? 0x820 : 0x20;
+            if (context(0x31100, handle, mode) || !vm_read32(0x31100)) return 10;
+            if (vm_read32(VM_RSX_DEVICE_BASE + 0x30) != 1) return 33;
+            if (!strcmp(argv[1], "rsx_context_multiple")) { context(0x31100, handle, 0); return 2; }
+            const u32 driver = VM_RSX_CONTEXT_BASE + 0x100000, reports = driver + 0x100000;
+            const u32 queue = vm_read32(driver + 0x12D0);
+            if (vm_read64(0x31110) != VM_RSX_CONTEXT_BASE || vm_read64(0x31120) != driver ||
+                vm_read64(0x31130) != reports || !ps3_native_guest_range_backed(VM_RSX_CONTEXT_BASE, VM_RSX_CONTEXT_SIZE) ||
+                ps3_native_guest_range_backed(VM_RSX_CONTEXT_BASE, VM_RSX_CONTEXT_SIZE + 1) ||
+                vm_read32(driver) != 0x211 || vm_read32(driver + 8) != 0x200000 ||
+                vm_read32(driver + 0x2C) != 0x1000 || vm_read32(driver + 0x34) != 0x1400 || vm_read32(driver + 0x54) != mode ||
+                vm_read32(driver + 0x12C0) != ((mode & 0x800) ? 0 : UINT32_MAX) ||
+                !queue ||
+                cellGcm_control_guest_addr() != VM_RSX_CONTEXT_BASE + 0x40 ||
+                vm_read64(reports + 0x1400) != UINT64_MAX || vm_read32(reports + 0x1408) ||
+                vm_read32(reports + 0x140C) != UINT32_MAX) return 11;
+            rsx_state state{}; rsx_state_init(&state);
+            rsx_backend semaphore_backend{}; semaphore_backend.submit = synthetic_submit;
+            if (strcmp(argv[1], "rsx_context_semaphore_backend")) rsx_set_backend(&semaphore_backend);
+            synthetic_semaphore_target = reports + 0x20;
+            vm_write32(synthetic_semaphore_target, 0xA5A5A5A5);
+            vm_write32(VM_HLE_INJECT_BASE + 0x20, 0xA5A5A5A5);
+            rsx_process_method(&state, 0x1D6C, 0x20);
+            rsx_process_method(&state, 0x1D74, 0x12345678);
+            if (vm_read32(reports + 0x20) != 0x12345678 ||
+                vm_read32(VM_HLE_INJECT_BASE + 0x20) != 0xA5A5A5A5 || synthetic_semaphore_early || synthetic_submits != 1) return 13;
+            synthetic_semaphore_target = 0; synthetic_submits = 0; rsx_set_backend(nullptr);
+            if (mode & 0x800) {
+                rsx_raise_user_cmd(0x55667788);
+                memory.gpr[11] = 130; memory.gpr[3] = queue; memory.gpr[4] = 0x31200; memory.gpr[5] = 1000;
+                lv2_syscall(&memory);
+                if ((u32)memory.gpr[3] != (u32)CELL_ETIMEDOUT) return 34;
+            }
+            vm_write32(driver + 0x12C0, 0x80);
+            rsx_raise_user_cmd(0x12345678);
+            memory.gpr[11] = 130; memory.gpr[3] = queue; memory.gpr[4] = 0x31200; memory.gpr[5] = 1000;
+            lv2_syscall(&memory);
+            if (memory.gpr[3] || !memory.gpr[4] || memory.gpr[5] || memory.gpr[6] != 0x80 ||
+                memory.gpr[7] || vm_read32(driver + 0x12CC) != 0x12345678) return 12;
+            memory.gpr[11] = 348; memory.gpr[3] = 0x100000; memory.gpr[4] = 0x400; memory.gpr[5] = 0x31210;
+            lv2_syscall(&memory);
+            if (memory.gpr[3]) return 14;
+            const u32 mapped = vm_read32(0x31210), id = vm_read32(0x31100);
+            auto iomap = [&](u64 object, u64 io, u64 ea, u64 size, u64 flags) {
+                memory.gpr[11] = 672; memory.gpr[3] = object; memory.gpr[4] = io;
+                memory.gpr[5] = ea; memory.gpr[6] = size; memory.gpr[7] = flags;
+                lv2_syscall(&memory); return (u32)memory.gpr[3];
+            };
+            const u64 attributes = 0xE000000000000800ull;
+            if (iomap(id + 1, 0, mapped, 0x100000, attributes) != (u32)CELL_EINVAL ||
+                iomap(id, 1, mapped, 0x100000, attributes) != (u32)CELL_EINVAL ||
+                iomap(id, 0, mapped + 1, 0x100000, attributes) != (u32)CELL_EINVAL ||
+                iomap(id, 0, 0x100000000ull + mapped, 0x100000, attributes) != (u32)CELL_EINVAL ||
+                iomap(id, 0x10000000, mapped, 0x100000, attributes) != (u32)CELL_EINVAL ||
+                iomap(id, 0, mapped, 0x100001, attributes) != (u32)CELL_EINVAL ||
+                iomap(id, 0, 0x59900000, 0x100000, attributes) != (u32)CELL_EINVAL || gcm_io_offset_to_ea(0)) return 15;
+            if (!strcmp(argv[1], "rsx_context_iomap_flags")) { iomap(id, 0, mapped, 0x100000, 1); return 2; }
+            if (iomap(id, 0, mapped, 0x100000, attributes) || gcm_io_offset_to_ea(0xFFFFC) != mapped + 0xFFFFC ||
+                gcm_io_offset_to_ea(0x100000) || vm_read64(reports + 0x1000) != UINT64_MAX) return 16;
+            if (!strcmp(argv[1], "rsx_context_iomap_overlap")) { iomap(id, 0, mapped, 0x100000, attributes); return 2; }
+            auto attribute = [&](u64 object, u64 packet, u64 get, u64 put, u64 value = 0) {
+                memory.gpr[11] = 674; memory.gpr[3] = object; memory.gpr[4] = packet;
+                memory.gpr[5] = get; memory.gpr[6] = put; memory.gpr[7] = value; memory.gpr[8] = 0;
+                lv2_syscall(&memory); return (u32)memory.gpr[3];
+            };
+            if (attribute(id + 1, 1, 4, 8) != (u32)CELL_EINVAL ||
+                attribute(id, 1, 1, 8) != (u32)CELL_EINVAL ||
+                attribute(id, 1, 0x100000000ull, 8) != (u32)CELL_EINVAL ||
+                attribute(id, 1, 0x100000, 8) != (u32)CELL_EINVAL ||
+                vm_read64(VM_RSX_CONTEXT_BASE + 0x40)) return 17;
+            if (!strcmp(argv[1], "rsx_context_attribute")) { attribute(id, 0x106, 0, 0); return 2; }
+            if (!strcmp(argv[1], "rsx_context_vblank_head")) { attribute(id, 0x108, 0, 2, 1); return 2; }
+            if (!strcmp(argv[1], "rsx_context_vblank_secondary")) { attribute(id, 0x108, 1, 2, 2); return 2; }
+            if (!strcmp(argv[1], "rsx_context_vblank_fixed")) { attribute(id, 0x108, 1, 3, 1); return 2; }
+            if (!strcmp(argv[1], "rsx_context_vblank_reserved")) { attribute(id, 0x108, 1, 1, 1); return 2; }
+            if (attribute(id + 1, 0x108, 1, 2, 1) != (u32)CELL_EINVAL ||
+                attribute(id, 0x108, 2, 2, 1) != (u32)-17 ||
+                attribute(id, 0x108, 1, 0, 1) != (u32)-17 ||
+                attribute(id, 0x108, 1, 5, 1) != (u32)-17 ||
+                attribute(id, 0x108, 1, 2, 0) != (u32)-17 ||
+                attribute(id, 0x108, 1, 2, 3) != (u32)-17 ||
+                attribute(id, 0x108, 0x100000001ull, 0x100000002ull, 0x100000001ull)) return 70;
+            auto sync_mode = [&](u64 head, u64 selector) {
+                memory.gpr[11] = 677; memory.gpr[3] = 0x202; memory.gpr[4] = head;
+                memory.gpr[5] = selector; memory.gpr[6] = 0; memory.gpr[7] = 0;
+                lv2_syscall(&memory); return memory.gpr[3];
+            };
+            if (!strcmp(argv[1], "rsx_context_device_attribute")) { sync_mode(1, 2); return 2; }
+            if (sync_mode(0, 1) != 2 || sync_mode(1, 1) != 2 || sync_mode(2, 1) != 255) return 20;
+            memory.gpr[11] = 677; memory.gpr[3] = 2; memory.gpr[4] = 1;
+            memory.gpr[5] = !strcmp(argv[1], "rsx_context_alternate_timing") ? 1 : 0;
+            memory.gpr[6] = memory.gpr[7] = 0; lv2_syscall(&memory);
+            if (memory.gpr[3]) return 21;
+            if (!strcmp(argv[1], "rsx_context_sync_mode")) { attribute(id, 0x101, 1, 1); return 2; }
+            if (attribute(id, 0x101, 1, 2) || sync_mode(1, 1) != 2 ||
+                attribute(id, 0x101, 2, 2) != (u32)-17) return 22;
+            const u64 tile_range = (1ull << 32) | 0xF0000, tile_format = (0x200ull << 32) | 0x4001E000;
+            if (attribute(id, 0x300, 0, tile_range, tile_format) || !cellGcmGetTileInfo(0)->bound ||
+                cellGcmGetTileInfo(0)->offset || cellGcmGetTileInfo(0)->size != 0x100000 ||
+                cellGcmGetTileInfo(0)->pitch != 0x200 || cellGcmGetTileInfo(0)->format) return 23;
+            if (attribute(id, 0x300, 15, tile_range, tile_format) != (u32)-17 ||
+                attribute(id, 0x300, 0, tile_range, tile_format | 0x800) != (u32)-17 ||
+                !cellGcmGetTileInfo(0)->bound || cellGcmGetTileInfo(0)->size != 0x100000) return 24;
+            if (!strcmp(argv[1], "rsx_context_tile_compressed")) { attribute(id, 0x300, 0, tile_range, tile_format | (9ull << 26)); return 2; }
+            if (attribute(id, 0x300, 0, 0, 0) || cellGcmGetTileInfo(0)->bound) return 25;
+            const u64 main_tile_range = (0x80000002ull << 32) | 0x800F0000;
+            rsx_tile main_tile{};
+            if (attribute(id, 0x300, 0, main_tile_range, tile_format) ||
+                !rsx_tiling_find(1, 0x40, 16, &main_tile) || main_tile.size != 0x100000 || main_tile.pitch != 0x200 ||
+                attribute(id, 0x300, 0, 0, 0) || rsx_tiling_find(1, 0x40, 16, &main_tile)) return 26;
+            auto zcull = [&](u64 slot, u64 range, u64 offset, u64 status) {
+                memory.gpr[11] = 674; memory.gpr[3] = id; memory.gpr[4] = 0x301;
+                memory.gpr[5] = slot; memory.gpr[6] = range; memory.gpr[7] = offset; memory.gpr[8] = status;
+                lv2_syscall(&memory); return (u32)memory.gpr[3];
+            };
+            const u64 region_range = 0x2100400040ull, region_status = 0xFF80500400202000ull;
+            if (zcull(8, region_range, 0x20000, region_status) != (u32)-17 ||
+                zcull(0, region_range | 1, 0x20000, region_status) != (u32)-17 ||
+                zcull(0, region_range, 0x20000, region_status | 1) != (u32)-17) return 60;
+            semaphore_backend.set_zcull = !strcmp(argv[1], "rsx_context_zcull_backend") ? nullptr : synthetic_zcull;
+            rsx_set_backend(&semaphore_backend);
+            if (zcull(0, region_range, 0x20001, region_status) != (u32)-17 ||
+                zcull(0, region_range, 3ull * 1024 * 1024 << 32, region_status) != (u32)-17 ||
+                zcull(0, region_range, 0x20000, (region_status & ~(15ull << 44)) | (8ull << 44)) != (u32)-17 ||
+                zcull(0, region_range, 0x20000, (region_status & ~(0x3FFull << 34)) | (2ull << 34)) != (u32)-17 ||
+                synthetic_zcull_calls || rsx_zcull_get(0)->bound) return 61;
+            if (zcull(0, region_range, 0x20000, region_status) || synthetic_zcull_early || synthetic_zcull_calls != 1 ||
+                rsx_zcull_get(0) != cellGcmGetZcullInfo(0) || !rsx_zcull_get(0)->bound ||
+                rsx_zcull_get(0)->offset != 0x20000 || rsx_zcull_get(0)->width != 64 ||
+                rsx_zcull_get(0)->height != 64 || rsx_zcull_get(0)->sRef != 128 || rsx_zcull_get(0)->sMask != 255) return 62;
+            if (!strcmp(argv[1], "rsx_context_zcull_overlap")) { zcull(1, region_range, 0x30000, region_status); return 2; }
+            synthetic_zcull_old_bound = 1; synthetic_zcull_old_offset = 0x20000;
+            if (zcull(0, region_range, 0x20000, region_status & 0xFFFFFFFF00000000ull) || synthetic_zcull_early ||
+                rsx_zcull_get(0)->bound || synthetic_zcull_calls != 2 || rsx_zcull_get(8)) return 63;
+            synthetic_zcull_old_bound = 0; synthetic_zcull_old_offset = 0;
+            const u64 stencil_never = region_status & ~(15ull << 44);
+            if (zcull(7, region_range, (8192ull << 32) | 0x40000, stencil_never) ||
+                rsx_zcull_get(7)->sFunc || !rsx_zcull_get(7)->bound || synthetic_zcull_calls != 3) return 64;
+            synthetic_zcull_old_bound = 1; synthetic_zcull_old_offset = 0x40000;
+            if (zcull(7, region_range, (8192ull << 32) | 0x40000, stencil_never & 0xFFFFFFFF00000000ull) ||
+                rsx_zcull_get(7)->bound || synthetic_zcull_calls != 4) return 65;
+            synthetic_submits = 0; rsx_set_backend(nullptr);
+            if (attribute(id, 0x104, 0, (64ull << 32) | 64, 256ull << 32)) return 27;
+            auto* display = cellGcmGetDisplayBufferByFlipIndex(0);
+            if (!display || display->width != 64 || display->height != 64 || display->pitch != 256 || display->offset ||
+                !attribute(id, 0x104, 0, (65ull << 32) | 64, 256ull << 32) ||
+                !attribute(id, 0x104, 0, (64ull << 32) | 0xFFFFFFFFu, 256ull << 32) ||
+                display->width != 64 || display->height != 64) return 28;
+            rsx_set_backend(&semaphore_backend);
+            const u32 commands[] = {0x40064, 0x30, 0x40068, 1, 0x40064, 0x40, 0x4006C, 2};
+            for (u32 i = 0; i < 8; ++i) vm_write32(mapped + 0x1000 + i * 4, commands[i]);
+            vm_write32(reports + 0x30, 0); vm_write32(reports + 0x40, 0);
+            if (attribute(id, 1, 0x1000, 0x1020)) return 29;
+            cellGcm_rsx_process_fifo();
+            if (vm_read32(VM_RSX_CONTEXT_BASE + 0x44) != 0x1008 || vm_read32(reports + 0x40)) return 30;
+            vm_write32(reports + 0x30, 1); cellGcm_rsx_process_fifo();
+            if (vm_read32(VM_RSX_CONTEXT_BASE + 0x44) != 0x1020 || vm_read32(reports + 0x40) != 2 ||
+                attribute(id, 1, 0, 0)) return 31;
+            const u32 dma_commands[] = {0x40060, 0x56616661, 0x40064, 0x30, 0x40068, 1,
+                0x40060, 0x66616661, 0x40064, 0x30, 0x40068, 2, 0x40064, 0x40, 0x4006C, 3};
+            for (u32 i = 0; i < 16; ++i) vm_write32(mapped + 0x1000 + i * 4, dma_commands[i]);
+            if (!strcmp(argv[1], "rsx_context_semaphore_dma")) vm_write32(mapped + 0x1004, 0xDEADBEEF);
+            if (attribute(id, 1, 0x1000, 0x1040)) return 34;
+            cellGcm_rsx_process_fifo();
+            if (vm_read32(VM_RSX_CONTEXT_BASE + 0x44) != 0x1028 || vm_read32(reports + 0x40) != 2 ||
+                vm_read32(VM_RSX_DEVICE_BASE + 0x30) != 1) return 35;
+            vm_write32(reports + 0x30, 2); cellGcm_rsx_process_fifo();
+            if (vm_read32(VM_RSX_CONTEXT_BASE + 0x44) != 0x1040 || vm_read32(reports + 0x40) != 3 ||
+                vm_read32(VM_RSX_DEVICE_BASE + 0x40) || attribute(id, 1, 0, 0)) return 36;
+            vm_write32(mapped + 0x1000, 0x40050); vm_write32(mapped + 0x1004, 0x12345678);
+            vm_write32(mapped + 0x1008, 0x40050); vm_write32(mapped + 0x100C, 0x87654321);
+            if (attribute(id, 1, 0x1000, 0x1010)) return 51;
+            synthetic_reference_control = VM_RSX_CONTEXT_BASE + 0x40;
+            vm_write32(synthetic_reference_control + 8, 0xA5A5A5A5);
+            if (!strcmp(argv[1], "rsx_context_reference_backend")) semaphore_backend.submit = nullptr;
+            cellGcm_rsx_process_fifo(); cellGcm_rsx_process_fifo();
+            if (synthetic_reference_early || synthetic_reference_checks != 2 ||
+                vm_read32(synthetic_reference_control + 4) != 0x1010 || vm_read32(synthetic_reference_control + 8) != 0x87654321) return 52;
+            synthetic_reference_control = 0;
+            if (attribute(id, 1, 0, 0)) return 53;
+            if (!strcmp(argv[1], "rsx_context_device_release")) {
+                const u32 bad_release[] = {0x40060, 0x56616661, 0x40064, 0x30, 0x4006C, 0};
+                for (u32 i = 0; i < 6; ++i) vm_write32(mapped + 0x1000 + i * 4, bad_release[i]);
+                attribute(id, 1, 0x1000, 0x1018); cellGcm_rsx_process_fifo(); return 37;
+            }
+            if (!strcmp(argv[1], "rsx_context_main_surface")) {
+                vm_write32(mapped + 0x1000, 0x40194); vm_write32(mapped + 0x1004, 0xFEED0001);
+                attribute(id, 1, 0x1000, 0x1008); cellGcm_rsx_process_fifo(); return 50;
+            }
+            if (attribute(id, 0x104, 1, (64ull << 32) | 64, (256ull << 32) | 0x10000)) return 38;
+            const u32 original_flip[] = {0x4E944, 1, 0x40060, 0x56616661, 0x40064, 0x30, 0x4006C, 0,
+                0x40064, 0x30, 0x40068, 1, 2, 0x40064, 0x10, 0x4006C, UINT32_MAX, 0x4E924, 0x8000010F};
+            for (u32 i = 0; i < 19; ++i) vm_write32(mapped + 0x1000 + i * 4, original_flip[i]);
+            vm_write32(mapped, 0x40060); vm_write32(mapped + 4, 0x66616661);
+            vm_write32(mapped + 8, 0x40194); vm_write32(mapped + 12, 0xFEED0000); vm_write32(mapped + 16, 0x20000);
+            vm_write32(driver + 0x12C0, 0x52);
+            for (u32 i = 0; i < 16; i += 4) vm_write32(reports + 0x10 + i, 0xA5A5A5A5);
+            semaphore_backend.scanout = synthetic_scanout;
+            synthetic_scanout_reports = reports; synthetic_scanout_driver = driver;
+            u64 edge = 0;
+            const u64 epoch = ppu_timebase_now(), period = 1331330;
+            if (cellGcmVideoNext(epoch, &edge) || attribute(id, 1, 0x1000, 0x104C)) return 39;
+            const unsigned before_queue = synthetic_submits;
+            synthetic_queue_delay = true;
+            if (!strcmp(argv[1], "rsx_context_queue_backend")) semaphore_backend.submit = nullptr;
+            cellGcm_rsx_process_fifo();
+            const u64 queue_finished = ppu_timebase_now();
+            if (synthetic_submits != before_queue + 1 || vm_read32(VM_RSX_CONTEXT_BASE + 0x44) != 0x1028 ||
+                vm_read32(VM_RSX_DEVICE_BASE + 0x30) || vm_read32(reports + 0x10) != 0xA5A5A5A5 ||
+                vm_read32(driver + 0x1100) != 0x40000002 || synthetic_scanout_calls) return 40;
+            auto receive = [&](u64 flags) {
+                memory.gpr[11] = 130; memory.gpr[3] = queue; memory.gpr[4] = 0x31200; memory.gpr[5] = 1000;
+                lv2_syscall(&memory); return !memory.gpr[3] && memory.gpr[6] == flags;
+            };
+            if (!receive(0x40) || cellGcmVideoNext(epoch + period - 1, &edge)) return 41;
+            cellGcm_rsx_process_fifo();
+            if (vm_read32(VM_RSX_DEVICE_BASE + 0x30)) return 42;
+            if (!strcmp(argv[1], "rsx_context_queue_metadata")) attribute(id, 0x104, 1, (64ull << 32) | 64, (256ull << 32) | 0x10000);
+            u64 ticks = 0;
+            while (cellGcmVideoNext(ppu_timebase_now() + period, &edge)) {
+                cellGcmVideoTick(edge); ++ticks;
+                if (!receive(2) || (edge <= synthetic_queue_completed && vm_read32(VM_RSX_DEVICE_BASE + 0x30))) return 48;
+                if (vm_read32(VM_RSX_DEVICE_BASE + 0x30)) break;
+                if (ticks > 240) return 49;
+            }
+            if (edge <= synthetic_queue_completed || edge > queue_finished + period ||
+                vm_read64(driver + 0x1118) != edge || vm_read64(driver + 0x1128) != ticks ||
+                vm_read32(driver + 0x1114) != (u32)edge || vm_read32(driver + 0x1134) != (u32)(edge >> 32) ||
+                vm_read32(VM_RSX_DEVICE_BASE + 0x30) != 1) return 43;
+            ppu_gcm_pump(); if (gcm_callbacks) return 54;
+            if (!strcmp(argv[1], "rsx_context_scanout_backend")) semaphore_backend.scanout = nullptr;
+            cellGcm_rsx_process_fifo();
+            if (vm_read32(VM_RSX_CONTEXT_BASE + 0x44) != 0x1044 || synthetic_scanout_calls != 1 ||
+                vm_read32(reports + 0x10) != UINT32_MAX || (vm_read32(driver + 0x1100) & 0x80000000u) ||
+                cellGcm_original_frames_presented()) return 44;
+            synthetic_scanout_result = 1; cellGcm_rsx_process_fifo();
+            if (!receive(0x10) || synthetic_scanout_calls != 2 || synthetic_scanout_early ||
+                vm_read32(VM_RSX_CONTEXT_BASE + 0x44) != 0x104C || vm_read32(driver + 0x1108) != 1 ||
+                vm_read64(driver + 0x10F8) != edge || vm_read32(driver + 0x1100) != 0xC0000002 ||
+                cellGcm_original_frames_presented() != 1) return 45;
+            for (u32 i = 0; i < 16; i += 4) if (vm_read32(reports + 0x10 + i)) return 46;
+            if (attribute(id, 1, 0, 0)) return 47;
+            const u64 count_before_disable = vm_read64(driver + 0x1128);
+            const u64 time_before_disable = vm_read64(driver + 0x1118);
+            if (attribute(id, 0x108, 1, 4, 1) ||
+                !cellGcmVideoNext(epoch + period * (ticks + 2), &edge)) return 71;
+            cellGcmVideoTick(edge);
+            memory.gpr[11] = 130; memory.gpr[3] = queue; memory.gpr[4] = 0x31200; memory.gpr[5] = 1000;
+            lv2_syscall(&memory);
+            if ((u32)memory.gpr[3] != (u32)CELL_ETIMEDOUT ||
+                vm_read64(driver + 0x1128) != count_before_disable ||
+                vm_read64(driver + 0x1118) != time_before_disable) return 72;
+            if (attribute(id, 0x108, 1, 2, 1) || attribute(id, 0x108, 1, 2, 1) ||
+                !cellGcmVideoNext(epoch + period * (ticks + 3), &edge)) return 73;
+            cellGcmVideoTick(edge);
+            if (!receive(2) || vm_read64(driver + 0x1128) != count_before_disable + 1 ||
+                vm_read64(driver + 0x1118) != edge) return 74;
+            rsx_set_backend(nullptr); synthetic_submits = 0;
+            const u32 flip_status = driver + 0x10C0;
+            if (attribute(id, 0x10A, 0, 0, 0x80000000) || vm_read32(flip_status) != 0x80000000 ||
+                attribute(id, 0x10A, 0, 0x80000000, 0x123) || vm_read32(flip_status) != 0x80000123 ||
+                attribute(id, 0x10A, 2, 0, 0) != (u32)-17 || vm_read32(flip_status) != 0x80000123 ||
+                attribute(id, 0x10A, 0, 0x100000000ull, 0) != (u32)-17 || vm_read32(flip_status) != 0x80000123) return 19;
+            rsx_backend fifo_backend{}; fifo_backend.submit = synthetic_submit;
+            rsx_set_backend(&fifo_backend);
+            vm_write32(mapped, 0); vm_write32(mapped + 4, 0);
+            if (attribute(id, 1, 0, 8) || attribute(id, 1, 0, 0) ||
+                vm_read32(VM_RSX_CONTEXT_BASE + 0x40) || vm_read32(VM_RSX_CONTEXT_BASE + 0x44)) return 48;
+            synthetic_submits = 0;
+            if (attribute(id, 1, 4, 8) || vm_read32(VM_RSX_CONTEXT_BASE + 0x40) != 8 ||
+                vm_read32(VM_RSX_CONTEXT_BASE + 0x44) != 4 || synthetic_submits != 1 || synthetic_report_early) return 18;
+            if (!strcmp(argv[1], "rsx_context_fifo_pending")) {
+                if (attribute(id, 1, 0, 0)) return 49;
+                const u32 acquire[] = {0x40060, 0x66606660, 0x40064, 0x90, 0x40068, 0x12345678};
+                for (u32 i = 0; i < 6; ++i) vm_write32(mapped + i * 4, acquire[i]);
+                if (attribute(id, 1, 0, 24)) return 50;
+                attribute(id, 1, 0, 0); return 2;
+            }
+            rsx_set_backend(nullptr);
+            vm_shutdown(); std::puts("Verified RSX context backing, ABI, real interrupt delivery and shared control"); return 0;
+        }
+        vm_write32(0x31004, 0xA5A5A5A5);
+        if (allocate(0x31004, 0x31020, 0x100000) != (u32)CELL_ENOMEM || vm_read32(0x31004) != 0xA5A5A5A5 ||
+            vm_read32((u32)local + 0x1FFFFC) != 0xCAFEBABE) return 8;
+        vm_shutdown(); std::puts("Verified real RSX local allocation, capacity, backing, endian outputs and failed-call preservation");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "audio_host")) {
+        if (vm_init()) return 1;
+        if (vm_commit(0x30000, 0x10000)) return 4;
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        ps3_load_prx_modules();
+        ppu_context audio{};
+        audio.gpr[1] = 0x3FF00;
+        const u32 param = 0x31000, output = 0x31100, config = 0x31204;
+        for (unsigned cycle = 0; cycle < 2; ++cycle) {
+            if (cellAudioInit() || (u32)cellAudioInit() != (u32)CELL_AUDIO_ERROR_ALREADY_INIT) return 2;
+            vm_write64(param, 3); vm_write64(param + 8, 8); vm_write64(param + 16, 0);
+            vm_write64(param + 24, 0); vm_write32(output, 0xA5A5A5A5);
+            audio.gpr[4] = output; call(audio, "cellAudioPortOpen", param);
+            if ((u32)audio.gpr[3] != (u32)CELL_AUDIO_ERROR_PARAM || vm_read32(output) != 0xA5A5A5A5) return 5;
+            u32 first_buffer = 0;
+            for (u32 port = 0; port < 8; ++port) {
+                vm_write64(param, port & 1 ? 2 : 8);
+                audio.gpr[4] = output; call(audio, "cellAudioPortOpen", param);
+                if (audio.gpr[3] || vm_read32(output) != port) return 6;
+                vm_write32(config - 4, 0xA5A5A5A5); vm_write32(config + 32, 0xA5A5A5A5);
+                audio.gpr[4] = config; call(audio, "cellAudioGetPortConfig", port);
+                const u32 buffer = vm_read32(config + 28), bytes = vm_read32(config + 24), index = vm_read32(config);
+                if (audio.gpr[3] || vm_read32(config - 4) != 0xA5A5A5A5 || vm_read32(config + 32) != 0xA5A5A5A5 ||
+                    vm_read32(config + 4) != 1 || vm_read64(config + 8) != (port & 1 ? 2u : 8u) ||
+                    vm_read64(config + 16) != 8 || bytes != (port & 1 ? 16384u : 65536u) ||
+                    !ps3_native_guest_range_backed(buffer, bytes) || ps3_native_guest_range_backed(buffer + bytes, 4) ||
+                    !ps3_native_guest_range_backed(index, 8) || vm_read64(index)) return 7;
+                if (!port) first_buffer = buffer;
+            }
+            vm_write32(output, 0xA5A5A5A5);
+            audio.gpr[4] = output; call(audio, "cellAudioPortOpen", param);
+            if ((u32)audio.gpr[3] != (u32)CELL_AUDIO_ERROR_PORT_FULL || vm_read32(output) != 0xA5A5A5A5) return 8;
+            call(audio, "cellAudioPortStart", 0);
+            if (audio.gpr[3]) return 11;
+            audio.gpr[4] = config; call(audio, "cellAudioGetPortConfig", 0);
+            if (audio.gpr[3] || vm_read32(config + 4) != 2) return 12;
+            const u32 read_index = vm_read32(config);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+            while (!vm_read64(read_index) && std::chrono::steady_clock::now() < deadline)
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            if (!vm_read64(read_index) || vm_read64(read_index) >= 8) return 13;
+            call(audio, "cellAudioPortStop", 0);
+            if (audio.gpr[3]) return 14;
+            const u64 stopped_index = vm_read64(read_index);
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            if (vm_read64(read_index) != stopped_index) return 15;
+            for (u32 port = 0; port < 8; ++port) {
+                call(audio, "cellAudioPortClose", port);
+                if (audio.gpr[3]) return 9;
+            }
+            if (ps3_native_guest_range_backed(first_buffer, 4)) return 10;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            if (cellAudioQuit() || (u32)cellAudioQuit() != (u32)CELL_AUDIO_ERROR_NOT_INIT) return 3;
+        }
+        vm_shutdown();
+        std::puts("Verified real host audio consumption/start/stop and eight guest ports twice; no game PCM supplied");
+        return 0;
+    }
+    ppu_context ctx{};
+    ctx.gpr[1] = 0xD00FFFF0;
+    if (argc == 2 && (!strcmp(argv[1], "language") || !strcmp(argv[1], "language_other") || !strcmp(argv[1], "enter_button"))) {
+        if (vm_init()) return 1;
+        g_ppu_main_stack_addr = 0xD0100000; g_ppu_main_stack_size = 0x20000;
+        const u32 output = 0xD0101004;
+        for (u32 a = output - 4; a <= output + 4; a += 4) vm_write32(a, 0xA5A5A5A5);
+        ctx.gpr[4] = output;
+        const bool button = !strcmp(argv[1], "enter_button");
+        const u32 preference = button ? 0x112 : !strcmp(argv[1], "language_other") ? 0x116 : 0x111;
+        call(ctx, "cellSysutilGetSystemParamInt", preference);
+        const auto language = vm_read32(output);
+        if (ctx.gpr[3] || language > (button ? 1u : 19u) || vm_read32(output - 4) != 0xA5A5A5A5 ||
+            vm_read32(output + 4) != 0xA5A5A5A5) return 1;
+        std::printf("[language-value] %u\n", language);
+        for (const u64 bad : {0ull, 0xFFFFFFFEull, 0x1D0101004ull}) {
+            ctx.gpr[4] = bad; call(ctx, "cellSysutilGetSystemParamInt", preference);
+            if ((u32)ctx.gpr[3] != (u32)CELL_SYSUTIL_ERROR_VALUE || vm_read32(output) != language) return 2;
+        }
+        vm_shutdown(); return 0;
+    }
+    if (argc == 2 && (!strcmp(argv[1], "tty") || !strcmp(argv[1], "tty_channel"))) {
+        if (vm_init()) return 1;
+        lv2_init_syscalls();
+        g_ppu_main_stack_addr = 0xD0100000; g_ppu_main_stack_size = 0x20000;
+        const u32 data = 0xD0102000, count = 0xD0101000, size = 0x4011;
+        for (u32 i = 0; i < size; ++i) vm_base[data + i] = (uint8_t)(i % 251);
+        vm_write32(count - 4, 0xA5A5A5A5); vm_write32(count + 4, 0xA5A5A5A5);
+        ctx.gpr[11] = 403; ctx.gpr[3] = !strcmp(argv[1], "tty_channel") ? 2 : 0;
+        ctx.gpr[4] = data; ctx.gpr[5] = size; ctx.gpr[6] = count;
+        lv2_syscall(&ctx);
+        if (ctx.gpr[3] || vm_read32(count) != size || vm_read32(count - 4) != 0xA5A5A5A5 ||
+            vm_read32(count + 4) != 0xA5A5A5A5) return 1;
+        ctx.gpr[3] = 0; ctx.gpr[4] = 0x1D0102000ull; lv2_syscall(&ctx);
+        if ((u32)ctx.gpr[3] != (u32)CELL_EFAULT || vm_read32(count) != size) return 2;
+        ctx.gpr[3] = 0; ctx.gpr[4] = data; ctx.gpr[6] = 0xFFFFFFFE; lv2_syscall(&ctx);
+        if ((u32)ctx.gpr[3] != (u32)CELL_EFAULT || vm_read32(count) != size) return 3;
+        ctx.gpr[3] = 16; ctx.gpr[6] = count; lv2_syscall(&ctx);
+        if ((u32)ctx.gpr[3] != (u32)CELL_EINVAL) return 4;
+        ctx.gpr[3] = 0; ctx.gpr[4] = 0; ctx.gpr[5] = 0; lv2_syscall(&ctx);
+        if (ctx.gpr[3] || vm_read32(count)) return 5;
+        vm_shutdown();
+        return 0;
+    }
+    if (argc >= 2 && !strncmp(argv[1], "fs", 2)) {
+        if (!strcmp(argv[1], "fs_not_ready")) {
+            call(ctx, "cellSysmoduleLoadModule", 0xE);
+            return 1;
+        }
+        if (argc != 3 || vm_init() != 0) return 1;
+        lv2_init_syscalls();
+        g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+        ctx.gpr[1] = 0xD00FFFF0;
+        ppu_vfs_root = argv[2];
+        ppu_fs_register();
+        if (!strncmp(argv[1],"fs_dir",6)) {
+            const char* volume=!strcmp(argv[1],"fs_dir_flash3") ? "/dev_flash3" : "/dev_flash2";
+            auto raw=[&](u32 sc,u64 a,u64 b=0,u64 d=0) {
+                ctx.gpr[11]=sc; ctx.gpr[3]=a; ctx.gpr[4]=b; ctx.gpr[5]=d;
+                lv2_syscall(&ctx); return (u32)ctx.gpr[3];
+            };
+            strcpy((char*)vm_base+0x30300,!strcmp(argv[1],"fs_dir_mount_device") ? "unknown-device" : "CELL_FS_IOS:BUILTIN_FLASH");
+            strcpy((char*)vm_base+0x30400,"CELL_FS_FAT"); strcpy((char*)vm_base+0x30500,volume);
+            uint8_t attributes[32]{}; ppu_process_set_control(attributes,sizeof attributes);
+            if (raw(837,0x30300,0x30400,0x30500)!=(u32)CELL_EPERM) return 107;
+            attributes[0]=0x40; ppu_process_set_control(attributes,sizeof attributes);
+            ctx.gpr[6]=ctx.gpr[7]=ctx.gpr[8]=ctx.gpr[10]=0; ctx.gpr[9]=UINT64_MAX;
+            if (raw(837,UINT64_MAX,0x30400,0x30500)!=(u32)CELL_EFAULT || raw(837,0x30300,0x30400,0x30500)!=(u32)CELL_EBUSY) return 108;
+            strcpy((char*)vm_base+0x30000,!strcmp(argv[1],"fs_dir_escape") ? "/dev_flash2/escape" : volume);
+            vm_write32(0x31000,0xA5A5A5A5);
+            if (raw(805,0x30000,0x100031000ull)!=(u32)CELL_EFAULT || vm_read32(0x31000)!=0xA5A5A5A5) return 100;
+            if (raw(805,0x30000,0x31000)) return 101;
+            const u32 fd=vm_read32(0x31000);
+            if (raw(806,fd,0x32000,0)!=(u32)CELL_EFAULT || raw(806,fd,0x100032000ull,0x31010)!=(u32)CELL_EFAULT) return 102;
+            for (unsigned i=0;;++i) {
+                if (i>100 || raw(806,fd,0x32000,0x31010)) return 103;
+                const auto bytes=vm_read64(0x31010);
+                if (!bytes) break;
+                if (bytes!=258 || strlen((char*)vm_base+0x32002)!=vm_base[0x32001]) return 104;
+                printf("[directory-entry] %u %s\n",vm_base[0x32000],(char*)vm_base+0x32002);
+            }
+            if (raw(807,fd) || raw(807,fd)!=(u32)CELL_EBADF || raw(806,fd,0x32000,0x31010)!=(u32)CELL_EBADF) return 105;
+            strcpy((char*)vm_base+0x30000,(std::string(volume)+"/own.txt").c_str());
+            if (raw(805,0x30000,0x31000)!=(u32)CELL_ENOTDIR) return 106;
+            vm_shutdown(); return 0;
+        }
+        if (!strncmp(argv[1], "fs_data", 7)) {
+            ps3_load_prx_modules();
+            g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+            const bool broken = !strcmp(argv[1], "fs_data_broken");
+            const bool escape = !strcmp(argv[1], "fs_data_escape");
+            const bool present = !strcmp(argv[1], "fs_data_present") || !strcmp(argv[1], "fs_data_size");
+            std::strcpy((char*)vm_base + 0x30300, escape ? "../outside" : "TEST00001");
+            std::memset(vm_base + 0x30400, 0xA5, 20);
+            ctx.gpr[4] = 0x30300; ctx.gpr[5] = !strcmp(argv[1], "fs_data_present") ? 0 : 0x30404;
+            call(ctx, "cellGameDataCheck", 3);
+            const u32 expected = escape ? 0x8002CB07u : broken ? 0x8002CB05u : present ? 0 : 2;
+            if ((u32)ctx.gpr[3] != expected || vm_read32(0x30400) != 0xA5A5A5A5 ||
+                vm_read32(0x30410) != 0xA5A5A5A5) return 1;
+            if (!broken && !escape) {
+                if (ctx.gpr[5]) {
+                    if (vm_read32(0x30408) != (present ? UINT32_MAX : 0) || vm_read32(0x3040C) != 3) return 2;
+                    std::printf("[data-space-kb] %u\n", vm_read32(0x30404));
+                }
+                ctx.gpr[4] = 0x30300; ctx.gpr[5] = 0;
+                call(ctx, "cellGameDataCheck", 3);
+                if ((u32)ctx.gpr[3] != 0x8002CB23u) return 3;
+            }
+            if (!strcmp(argv[1], "fs_data_permit")) {
+                ctx.gpr[4] = 0x30600; call(ctx, "cellGameContentPermit", 0x30500);
+                return ctx.gpr[3] || vm_read8(0x30500) || vm_read8(0x30600) ? 4 : 0;
+            }
+            if (!strncmp(argv[1], "fs_data_install", 15)) {
+                std::memset(vm_base + 0x30700, 0, 212);
+                std::strcpy((char*)vm_base + 0x30700, "Own instalação");
+                std::strcpy((char*)vm_base + 0x30780, "TEST00001");
+                std::strcpy((char*)vm_base + 0x3078C, "01.23");
+                ctx.gpr[4] = 0x30500; ctx.gpr[5] = 0x30600;
+                call(ctx, "cellGameCreateGameData", 0x30700);
+                if (ctx.gpr[3] || std::strncmp((char*)vm_base + 0x30500, "/dev_hdd0/.native-install/", 25)) return 5;
+                if (!strcmp(argv[1], "fs_data_install_unload")) {
+                    call(ctx, "cellSysmoduleLoadModule", 0x3E);
+                    call(ctx, "cellSysmoduleUnloadModule", 0x3E);
+                    return 9;
+                }
+                if (!strcmp(argv[1], "fs_data_install_stage")) return 0;
+                call(ctx, "cellSysmoduleLoadModule", 0xE);
+                const std::string filename = std::string((char*)vm_base + 0x30600) +
+                    (!strcmp(argv[1], "fs_data_install_escape") ? "/escape.bin" : "/ação.bin");
+                std::strcpy((char*)vm_base + 0x30A00, filename.c_str());
+                ctx.gpr[4] = 0x202; ctx.gpr[5] = 0x100030900ull; ctx.gpr[6] = ctx.gpr[7] = 0;
+                call(ctx, "cellFsOpen", 0x30A00);
+                if ((u32)ctx.gpr[3] != (u32)CELL_EFAULT) return 10;
+                ctx.gpr[4] = !strcmp(argv[1], "fs_data_install_escape") ? 0x202 : 0xC2;
+                ctx.gpr[5] = 0x30900; call(ctx, "cellFsOpen", 0x30A00);
+                if (ctx.gpr[3]) return 11;
+                const u32 data_fd = vm_read32(0x30900);
+                uint8_t payload[20]; for (unsigned i = 0; i < 20; ++i) payload[i] = (uint8_t)i;
+                std::memcpy(vm_base + 0x30B00, payload, 20);
+                ctx.gpr[4] = 0x30B00; ctx.gpr[5] = 20; ctx.gpr[6] = 0x30B00;
+                call(ctx, "cellFsWrite", data_fd);
+                if (ctx.gpr[3] || vm_read64(0x30B00) != 20) return 12;
+                call(ctx, "cellFsFsync", data_fd); if (ctx.gpr[3]) return 25;
+                ctx.gpr[4] = 0x30C00; call(ctx, "cellFsFstat", data_fd);
+                if (ctx.gpr[3] || vm_read64(0x30C24) != 20 || vm_read64(0x30C2C) != 4096) return 13;
+                ctx.gpr[4] = 0; ctx.gpr[5] = 0; ctx.gpr[6] = 0x30910; call(ctx, "cellFsLseek", data_fd);
+                if (ctx.gpr[3] || vm_read64(0x30910)) return 14;
+                ctx.gpr[4] = 0x30B00; ctx.gpr[5] = 20; ctx.gpr[6] = 0x30910; call(ctx, "cellFsRead", data_fd);
+                if (ctx.gpr[3] || vm_read64(0x30910) != 20 || std::memcmp(vm_base + 0x30B00, payload, 20)) return 15;
+                ctx.gpr[4] = 0xC2; ctx.gpr[5] = 0x30920; ctx.gpr[6] = ctx.gpr[7] = 0;
+                call(ctx, "cellFsOpen", 0x30A00);
+                if ((u32)ctx.gpr[3] != (u32)CELL_EEXIST) return 16;
+                call(ctx, "cellFsClose", data_fd); if (ctx.gpr[3]) return 17;
+                ctx.gpr[4] = 0x402; ctx.gpr[5] = 0x30900; ctx.gpr[6] = ctx.gpr[7] = 0;
+                call(ctx, "cellFsOpen", 0x30A00); if (ctx.gpr[3]) return 18;
+                const u32 append_fd = vm_read32(0x30900);
+                vm_write8(0x30B00, 0xEE); ctx.gpr[4] = 0x30B00; ctx.gpr[5] = 1; ctx.gpr[6] = 0x30910;
+                call(ctx, "cellFsWrite", append_fd); if (ctx.gpr[3] || vm_read64(0x30910) != 1) return 19;
+                call(ctx, "cellFsClose", append_fd); if (ctx.gpr[3]) return 20;
+                ctx.gpr[4] = 0; ctx.gpr[5] = 0x30900; ctx.gpr[6] = ctx.gpr[7] = 0;
+                call(ctx, "cellFsOpen", 0x30A00); if (ctx.gpr[3]) return 21;
+                const u32 read_fd = vm_read32(0x30900);
+                call(ctx, "cellFsFsync", read_fd);
+                if ((u32)ctx.gpr[3] != (u32)CELL_EBADF) return 26;
+                ctx.gpr[4] = 0x30B00; ctx.gpr[5] = 21; ctx.gpr[6] = 0x30910;
+                call(ctx, "cellFsRead", read_fd);
+                if (ctx.gpr[3] || vm_read64(0x30910) != 21 || std::memcmp(vm_base + 0x30B00, payload, 20) || vm_read8(0x30B14) != 0xEE) return 22;
+                call(ctx, "cellFsClose", read_fd); if (ctx.gpr[3]) return 23;
+                call(ctx, "cellFsFsync", read_fd);
+                if ((u32)ctx.gpr[3] != (u32)CELL_EBADF) return 27;
+                ctx.gpr[4] = 0x30C00; call(ctx, "cellFsStat", 0x30A00);
+                if (ctx.gpr[3] || vm_read64(0x30C24) != 21) return 24;
+                std::strcpy((char*)vm_base + 0x30800, "Updated title"); ctx.gpr[4] = 0x30800;
+                call(ctx, "cellGameSetParamString", 1); if (ctx.gpr[3]) return 7;
+                std::strcpy((char*)vm_base + 0x30800, "Título local"); ctx.gpr[4] = 0x30800;
+                call(ctx, "cellGameSetParamString", 19); if (ctx.gpr[3]) return 8;
+                if (!strcmp(argv[1], "fs_data_install_race")) {
+                    namespace fs = std::filesystem;
+#ifdef _WIN32
+                    fs::path hdd(_wgetenv(L"PS3_HDD0_ROOT"));
+#else
+                    fs::path hdd(std::getenv("PS3_HDD0_ROOT"));
+#endif
+                    fs::create_directories(hdd / "game/TEST00001");
+                }
+                ctx.gpr[4] = 0x30600; call(ctx, "cellGameContentPermit", 0x30500);
+                if (ctx.gpr[3] || std::strcmp((char*)vm_base + 0x30500, "/dev_hdd0/game/TEST00001") ||
+                    std::strcmp((char*)vm_base + 0x30600, "/dev_hdd0/game/TEST00001/USRDIR")) return 6;
+            }
+            vm_shutdown(); return 0;
+        }
+        if (!strcmp(argv[1], "fs_boot") || !strcmp(argv[1], "fs_boot_broken")) {
+            ps3_load_prx_modules();
+            ctx.gpr[4] = 0x30010; ctx.gpr[5] = 0x30020; ctx.gpr[6] = 0x30040;
+            call(ctx, "cellGameBootCheck", 0x30000);
+            if (!strcmp(argv[1], "fs_boot_broken")) { vm_shutdown(); return (int64_t)ctx.gpr[3] < 0 ? 0 : 94; }
+            if (ctx.gpr[3] || vm_read32(0x30000) != 1 || vm_read32(0x30010) != 0 ||
+                std::strcmp((char*)vm_base + 0x30040, "TEST00001") ||
+                vm_read32(0x30024) != UINT32_MAX) return 52;
+            std::printf("[boot-space-kb] %u\n", vm_read32(0x30020));
+            call(ctx, "cellSysmoduleLoadModule", 0x3E);
+            call(ctx, "cellSysmoduleUnloadModule", 0x3E);
+            if (ctx.gpr[3]) return 285;
+            call(ctx, "cellSysmoduleIsLoaded", 0x3E);
+            if ((u32)ctx.gpr[3] != 0x80012003u) return 286;
+            call(ctx, "cellSysmoduleLoadModule", 0x3E);
+            ctx.gpr[4] = 0x30010; ctx.gpr[5] = 0x30020; ctx.gpr[6] = 0x30040;
+            call(ctx, "cellGameBootCheck", 0x30000);
+            if (ctx.gpr[3]) return 287;
+            ctx.gpr[4] = 0x30300; ctx.gpr[5] = 32;
+            call(ctx, "cellGameGetParamString", 100);
+            if (ctx.gpr[3] || std::strcmp((char*)vm_base + 0x30300, "TEST00001")) return 54;
+            ctx.gpr[4] = 0x30200;
+            call(ctx, "cellGameContentPermit", 0x30100);
+            if (ctx.gpr[3] || std::strcmp((char*)vm_base + 0x30100, "/dev_bdvd/PS3_GAME") ||
+                std::strcmp((char*)vm_base + 0x30200, "/dev_bdvd/PS3_GAME/USRDIR")) return 53;
+            vm_shutdown(); return 0;
+        }
+        call(ctx, "cellSysmoduleIsLoaded", 0xE);
+        if ((int64_t)ctx.gpr[3] >= 0) return 18;
+        call(ctx, "cellSysmoduleLoadModule", 0xE);
+        if (ctx.gpr[3]) return 19;
+        call(ctx, "cellSysmoduleIsLoaded", 0xE);
+        if (ctx.gpr[3]) return 20;
+        if (!strcmp(argv[1], "fs_relative")) {
+            for (const char* relative : {"PS3_GAME/own.txt", "./PS3_GAME/own.txt", "../outside.txt", "", "C:\\host-file", "CON"}) {
+                std::strcpy((char*)vm_base + 0x30000, relative);
+                for (bool raw : {false, true}) {
+                    vm_write32(0x31000, 0xA5A5A5A5);
+                    ctx.gpr[4] = 0; ctx.gpr[5] = 0x31000; ctx.gpr[6] = ctx.gpr[7] = ctx.gpr[8] = 0;
+                    if (raw) { ctx.gpr[11] = 801; ctx.gpr[3] = 0x30000; lv2_syscall(&ctx); }
+                    else call(ctx, "cellFsOpen", 0x30000);
+                    if ((u32)ctx.gpr[3] != (u32)CELL_ENOENT || vm_read32(0x31000) != 0xA5A5A5A5) return 95;
+                    std::memset(vm_base + 0x32100, 0xA5, 52); ctx.gpr[4] = 0x32100;
+                    if (raw) { ctx.gpr[11] = 808; ctx.gpr[3] = 0x30000; lv2_syscall(&ctx); }
+                    else call(ctx, "cellFsStat", 0x30000);
+                    if ((u32)ctx.gpr[3] != (u32)CELL_ENOENT) return 96;
+                    for (unsigned i = 0; i < 52; ++i) if (vm_base[0x32100 + i] != 0xA5) return 97;
+                }
+            }
+            vm_shutdown(); return 0;
+        }
+        std::string path = !strcmp(argv[1], "fs_traversal") ? "/dev_bdvd/../outside.txt" :
+                           !strcmp(argv[1], "fs_edat") ? "/dev_bdvd/PS3_GAME/protected.edat" : "/dev_bdvd/PS3_GAME/own.txt";
+        std::memcpy(vm_base + 0x30000, path.c_str(), path.size() + 1);
+        const bool raw_fs = !std::strcmp(argv[1], "fs_syscall");
+        auto file_call = [&](const char* name, u64 argument) {
+            if (!raw_fs) { call(ctx, name, argument); return; }
+            const u32 number = !std::strcmp(name, "cellFsRead") ? 802 :
+                !std::strcmp(name, "cellFsClose") ? 804 : !std::strcmp(name, "cellFsStat") ? 808 :
+                !std::strcmp(name, "cellFsFstat") ? 809 : 818;
+            ctx.gpr[11] = number; ctx.gpr[3] = argument; lv2_syscall(&ctx);
+        };
+        ctx.gpr[4] = !strcmp(argv[1], "fs_write") ? 1 : 0;
+        ctx.gpr[5] = 0x31000;
+        if (!std::strcmp(argv[1], "fs")) {
+            ctx.gpr[11] = 801; ctx.gpr[3] = 0x30000; ctx.gpr[6] = ctx.gpr[7] = ctx.gpr[8] = 0;
+            lv2_syscall(&ctx);
+        } else call(ctx, "cellFsOpen", 0x30000);
+        if (strcmp(argv[1], "fs") != 0 && !raw_fs) return 1;
+        if (ctx.gpr[3]) return 21;
+        auto fd = vm_read32(0x31000);
+        std::memset(vm_base + 0x32100, 0xA5, 60);
+        ctx.gpr[4] = 0x32104; file_call("cellFsFstat", fd);
+        if (ctx.gpr[3] || vm_read64(0x32128) != 13 || vm_read64(0x32130) != 2048 ||
+            vm_read32(0x32104) != 0x8124 || vm_read32(0x32108) != UINT32_MAX ||
+            vm_read32(0x3210C) != UINT32_MAX || vm_read32(0x32100) != 0xA5A5A5A5 ||
+            vm_read32(0x32138) != 0xA5A5A5A5) return 27;
+        std::printf("[fstat-mtime] %llu\n", (unsigned long long)vm_read64(0x32118));
+        for (const u64 invalid : {0ull, 0xFFFFFFFEull, 0x100032104ull}) {
+            ctx.gpr[4] = invalid; file_call("cellFsFstat", fd);
+            if ((u32)ctx.gpr[3] != (u32)CELL_EFAULT || vm_read64(0x32128) != 13) return 28;
+        }
+        ctx.gpr[4] = 0x32000; ctx.gpr[5] = 64; ctx.gpr[6] = 0x31010;
+        file_call("cellFsRead", fd);
+        if (ctx.gpr[3] || vm_read64(0x31010) != 13 || std::memcmp(vm_base + 0x32000, "own-fixture\0!", 13)) return 22;
+        ctx.gpr[4] = 0x32104; file_call("cellFsFstat", fd);
+        if (ctx.gpr[3]) return 29;
+        ctx.gpr[4] = 0; ctx.gpr[5] = 1; ctx.gpr[6] = 0x31020; file_call("cellFsLseek", fd);
+        if (ctx.gpr[3] || vm_read64(0x31020) != 13) return 30;
+        file_call("cellFsClose", fd);
+        if (ctx.gpr[3]) return 23;
+        ctx.gpr[4] = 0x32104; file_call("cellFsFstat", fd);
+        if ((u32)ctx.gpr[3] != (u32)CELL_EBADF) return 31;
+        file_call("cellFsClose", fd);
+        if ((int64_t)ctx.gpr[3] >= 0) return 24;
+        vm_shutdown();
+        std::puts("Verified typed HLE FS activation, real reads/counts and closed-handle error");
+        return 0;
+    }
+    if (argc == 2 && strncmp(argv[1], "mutex_", 6) && strncmp(argv[1], "rw_", 3) && std::string(argv[1]) != "gcm_prepared_multiple" && std::string(argv[1]) != "gcm_prepared_backend_missing") {
+        if (!strcmp(argv[1], "callback_missing")) {
+            if (vm_init()) return 1;
+            vm_write32(0x38000, 0x12380); vm_write32(0x38004, 0);
+            ppu_guest_call(0x38000, 0,0,0,0,0,0,0,0);
+        }
+        if (!strcmp(argv[1], "callback_ct_missing")) ppu_guest_call_ct(0x12380, 0, 0,0,0,0,0,0,0,0);
+        if (!strcmp(argv[1], "hle")) ps3_hle_call(0xDEADBEEFu, &ctx);
+        if (!strcmp(argv[1], "ppu")) ppu_unlifted_stub(0x12340, &ctx);
+        if (!strcmp(argv[1], "syscall")) { ctx.gpr[11] = 0xFFFF; lv2_syscall(&ctx); }
+        if (!strcmp(argv[1], "unaudited_syscall")) { ctx.gpr[11] = 110; lv2_syscall(&ctx); }
+        if (!strcmp(argv[1], "indirect_null")) { ctx.ctr = 0; ps3_indirect_call(&ctx); }
+        if (!strcmp(argv[1], "storage_budget")) ps3_native_install_charge(1024ull * 1024 * 1024 + 1);
+        if (!strcmp(argv[1], "ppu_null_read")) { if (vm_init()) return 1; volatile auto value = vm_read32(0); (void)value; }
+        if (!strcmp(argv[1], "audio_probe") || !strcmp(argv[1], "audio_option")) {
+            if (vm_init()) return 1;
+            own_audio_output = -1;
+            ctx.gpr[4] = 0; ctx.gpr[5] = 4; ctx.gpr[6] = !strcmp(argv[1], "audio_option") ? 1 : 0;
+            call(ctx, "cellAudioOutGetSoundAvailability", 0);
+        }
+        if (!strcmp(argv[1], "sdk_missing")) {
+            if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+            g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+            lv2_init_syscalls();
+            ctx.gpr[11] = 348; ctx.gpr[3] = 0x10000; ctx.gpr[4] = 0x200; ctx.gpr[5] = 0x30000;
+            lv2_syscall(&ctx);
+            if (ctx.gpr[3]) return 1;
+            const auto output = vm_read32(0x30000);
+            ctx.gpr[11] = 1; lv2_syscall(&ctx);
+            ctx.gpr[11] = 25; ctx.gpr[4] = output; lv2_syscall(&ctx);
+        }
+        if (!strcmp(argv[1], "rtc_calendar_invalid")) {
+            if (vm_init()) return 1;
+            ppu_sysprx_register();
+            ctx.gpr[4] = 0; ctx.gpr[5] = 1;
+            call(ctx, "cellRtcGetDayOfWeek", 2026);
+        }
+        if (!strcmp(argv[1], "indirect")) { ctx.ctr = 0x12340; ps3_indirect_call(&ctx); }
+        if (!strcmp(argv[1], "spu")) { static spu_context spu{}; spu_interp_run(&spu, 0x100); }
+        if (!strcmp(argv[1], "spu_indirect")) { static spu_context spu{}; spu.pc = 0x12340; spu_indirect_branch(&spu); }
+        if (!strcmp(argv[1], "spurs_poll")) {
+            static spu_context spu{}; spu.policy_mode = 1; spu.pc = SPURS_PM_SELECT_WORKLOAD_LS;
+            spu_indirect_branch(&spu);
+        }
+        const uint8_t unprepared[64] = {1, 2, 3, 4};
+        if (!strcmp(argv[1], "spu_missing")) spu_workload_dispatch(unprepared, sizeof(unprepared), 0);
+        if (!strcmp(argv[1], "spu_missing_async")) spu_workload_dispatch_async(unprepared, sizeof(unprepared), 0);
+        if (!strcmp(argv[1], "spu_missing_job")) spu_workload_dispatch_job(unprepared, sizeof(unprepared), 0, 0);
+        if (!strcmp(argv[1], "sysutil_no_dispatcher")) call(ctx, "cellSysutilCheckCallback", 0);
+        if (!strcmp(argv[1], "provider_not_registered")) call(ctx, "cellSysmoduleLoadModule", 0x18);
+        if (!strcmp(argv[1], "gcm_unaudited")) call(ctx, "cellGcmSetZcull", 0);
+        if (!strcmp(argv[1], "gcm_debug_level")) call(ctx, "cellGcmSetDebugOutputLevel", 3);
+        if (!strcmp(argv[1], "gcm_timestamp_index")) call(ctx, "cellGcmGetTimeStamp", 2048);
+        if (!strcmp(argv[1], "tile_compressed")) { ctx.gpr[8] = 10; call(ctx, "cellGcmSetTileInfo", 0); }
+        if (!strcmp(argv[1], "io_unbacked")) {
+            ctx.gpr[4] = 0x100000; ctx.gpr[5] = 0x20000;
+            call(ctx, "cellGcmMapMainMemory", 0x40000000);
+        }
+        if (!strcmp(argv[1], "thread_flags")) { ctx.gpr[8] = 2; call(ctx, "sys_ppu_thread_create", 0); }
+        if (!strcmp(argv[1], "thread_exit_unowned")) {
+            if (vm_init()) return 1;
+            ppu_sysprx_register();
+            ctx.gpr[1] = 0xD00FFFF0; call(ctx, "sys_ppu_thread_exit", 0);
+        }
+        if (!strcmp(argv[1], "audited_not_registered")) {
+            if (vm_init()) return 1;
+            ctx.gpr[1] = 0xD00FFFF0; call(ctx, "sys_ppu_thread_exit", 0);
+        }
+        if (!strcmp(argv[1], "raw_spu_unreviewed")) { ctx.gpr[11] = 160; lv2_syscall(&ctx); }
+        if (!strcmp(argv[1], "spu_image_protected")) {
+            ctx.gpr[5] = 0; call(ctx, "sys_spu_image_import", 0);
+        }
+        if (!strcmp(argv[1], "once_invalid")) call(ctx, "sys_ppu_thread_once", 0x40000000);
+        if (!strcmp(argv[1], "memory_unbacked")) {
+            ctx.gpr[4] = 0; ctx.gpr[5] = 16; call(ctx, "_sys_memset", 0x40000000);
+        }
+        if (!strcmp(argv[1], "memory_overlap") || !strcmp(argv[1], "string_unterminated")) {
+            if (vm_init() || vm_commit(0x30000, 0x10000)) return 1;
+            g_ppu_main_stack_addr = 0x30000; g_ppu_main_stack_size = 0x10000;
+            lv2_init_syscalls();
+            ctx.gpr[11] = 348; ctx.gpr[3] = 0x10000; ctx.gpr[4] = 0x200; ctx.gpr[5] = 0x30000;
+            lv2_syscall(&ctx);
+            if (ctx.gpr[3]) return 1;
+            auto address = vm_read32(0x30000);
+            if (!strcmp(argv[1], "string_unterminated")) {
+                std::memset(vm_base + address, 0xA5, 0x10000);
+                ctx.gpr[4] = address; call(ctx, "_sys_strcpy", address + 16);
+            }
+            ctx.gpr[4] = address; ctx.gpr[5] = 16; call(ctx, "_sys_memcpy", address + 1);
+        }
+        if (!strcmp(argv[1], "spurs_missing_policy")) {
+            // Internal negative control; this does not enable the guest SPURS initializer.
+            if (vm_init()) return 1;
+            auto spurs = (CellSpurs*)(uintptr_t)0x40000;
+            if (cellSpursInitialize(spurs, 1, 100, 1000, 0)) return 1;
+            std::memset(vm_base + 0x42000, 0x5A, 64);
+            std::memset(vm_base + 0x42100, 1, 8);
+            if (cellSpursAddWorkload(spurs, (u32*)(uintptr_t)0x42200,
+                (void*)(uintptr_t)0x42000, 64, 0, (u8*)(uintptr_t)0x42100, 1, 1)) return 1;
+            std::this_thread::sleep_for(std::chrono::seconds(2));
+        }
+        return 1; // Every unsupported path must terminate before reaching here.
+    }
+    if (vm_init() != 0) return 1;
+    ctx.gpr[1] = 0xD00FFFF0;
+    ppu_sysprx_register();
+    lv2_init_syscalls();
+    // Own synthetic image data, independently of the actual main stack mapping.
+    sys_memory_set_image_query([](uint64_t a, uint64_t end) -> uint64_t {
+        return a < 0x40000 && end > 0x20000 ? 0x40000 : a;
+    });
+    ctx.gpr[11] = 1; lv2_syscall(&ctx);
+#ifdef _WIN32
+    const auto process_id = (uint32_t)_getpid();
+#else
+    const auto process_id = (uint32_t)getpid();
+#endif
+    if (ctx.gpr[3] != process_id || !process_id) return 181;
+    lv2_syscall(&ctx);
+    if (ctx.gpr[3] != process_id) return 182;
+    call(ctx, "sceNpTerm", 0);
+    if ((int64_t)ctx.gpr[3] != (int32_t)0x8002aa01u) return 44;
+    ctx.gpr[4] = 0x40000;
+    call(ctx, "sceNpInit", 0x1000);
+    if ((int64_t)ctx.gpr[3] != (int32_t)0x8002aa0Fu) return 45;
+    ctx.gpr[4] = 0;
+    call(ctx, "sceNpInit", 0x20000);
+    if ((int64_t)ctx.gpr[3] != (int32_t)0x8002aa03u) return 46;
+    ctx.gpr[4] = 0x40000;
+    call(ctx, "sceNpInit", 0x20000);
+    if (ctx.gpr[3]) return 47;
+    call(ctx, "sceNpInit", 0x20000);
+    if ((int64_t)ctx.gpr[3] != (int32_t)0x8002aa02u) return 48;
+    call(ctx, "sceNpManagerGetStatus", 0x25000);
+    if (ctx.gpr[3] || (int32_t)vm_read32(0x25000) != -1) return 49;
+    call(ctx, "sceNpTerm", 0);
+    if (ctx.gpr[3]) return 50;
+    call(ctx, "sceNpManagerGetStatus", 0x25000);
+    if ((int64_t)ctx.gpr[3] != (int32_t)0x8002aa01u) return 51;
+    call(ctx, "cellSysmoduleLoadModule", 0x15);
+    if (ctx.gpr[3]) return 36;
+    ps3_hle_register(ps3_compute_nid("sys_net_initialize_network_ex"),
+                    "sys_net_initialize_network_ex", (void*)sys_net_initialize_network_ex);
+    call(ctx, "cellSysmoduleLoadModule", 0);
+    if (ctx.gpr[3]) return 246;
+    call(ctx, "cellSysmoduleIsLoaded", 0);
+    if (ctx.gpr[3]) return 247;
+    ctx.gpr[4] = 0x12340; ctx.gpr[5] = 0x24000;
+    call(ctx, "cellSysutilRegisterCallback", 0);
+    if (ctx.gpr[3]) return 37;
+    g_ps3_guest_caller = callback;
+    cellSysutilQueueEvent(0, 0xABCD, 0x4321);
+    call(ctx, "cellSysutilCheckCallback", 0);
+    if (ctx.gpr[3] || callbacks != 1) return 38;
+    call(ctx, "cellSysutilUnregisterCallback", 0);
+    cellSysutilQueueEvent(0, 0xABCD, 0x4321);
+    call(ctx, "cellSysutilCheckCallback", 0);
+    if (ctx.gpr[3] || callbacks != 1) return 39;
+    call(ctx, "cellSysutilRegisterCallback", 4);
+    if ((int64_t)ctx.gpr[3] >= 0) return 40;
+    // Original guest attribute layout, exact size, BE fields, signed errors and non-NUL prefix.
+    call(ctx, "cellSysmoduleLoadModule", 0xA);
+    if (ctx.gpr[3]) return 30;
+    std::memset(vm_base + 0x33000, 0xA5, 520);
+    ctx.gpr[4] = 2; ctx.gpr[5] = 0x450001; ctx.gpr[6] = 5;
+    ctx.gpr[7] = 100; ctx.gpr[8] = 1001; ctx.gpr[9] = 1;
+    call(ctx, "_cellSpursAttributeInitialize", 0x33000);
+    if (ctx.gpr[3] || vm_read32(0x33000) != 2 || vm_read32(0x33004) != 0x450001 ||
+        vm_read32(0x33008) != 5 || vm_read32(0x3300C) != 100 || vm_read32(0x33010) != 1001 ||
+        vm_read8(0x33014) != 1 || vm_read8(0x331FF) || vm_read32(0x33200) != 0xA5A5A5A5) return 31;
+    std::memcpy(vm_base + 0x34000, "123456789012345", 15);
+    ctx.gpr[4] = 0x34000; ctx.gpr[5] = 15;
+    call(ctx, "cellSpursAttributeSetNamePrefix", 0x33000);
+    if (ctx.gpr[3] || std::memcmp(vm_base + 0x33015, vm_base + 0x34000, 15) || vm_read32(0x33024) != 15) return 32;
+    ctx.gpr[5] = 16;
+    call(ctx, "cellSpursAttributeSetNamePrefix", 0x33000);
+    if ((int64_t)ctx.gpr[3] >= 0 || vm_read32(0x33024) != 15) return 33;
+    call(ctx, "_cellSpursAttributeInitialize", 0x33001);
+    if ((int64_t)ctx.gpr[3] >= 0 || vm_read32(0x33000) != 2) return 34;
+    call(ctx, "_cellSpursAttributeInitialize", 0);
+    if ((int64_t)ctx.gpr[3] >= 0) return 35;
+    struct LockLineCase { uint32_t address; uint64_t flags; uint32_t result; };
+    const LockLineCase lock_lines[] = {
+        {0x10000, 2, 0}, {0x10000000, 3, 0}, {0x20000000, 1, 0},
+        {0x10000, 0, 0x80010002}, {0x10000, 4, 0x80010002},
+        {0x10000, 0x100000002ull, 0x80010002},
+        {0xD0000000, 2, 0x80010009}, {0xF0000000, 1, 0x80010009},
+        {0xF0000000, 2, 0}, {0x90000000, 2, 0x80010002},
+    };
+    for (const auto& check : lock_lines) {
+        ctx.gpr[11] = 14; ctx.gpr[3] = check.address; ctx.gpr[4] = check.flags;
+        lv2_syscall(&ctx);
+        if ((uint32_t)ctx.gpr[3] != check.result) return 141;
+    }
+    ctx.gpr[11] = 147; lv2_syscall(&ctx);
+    if (ctx.gpr[3] != 79800000) return 11;
+    auto wall_before = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    ctx.gpr[11] = 145; ctx.gpr[3] = 0x26000; ctx.gpr[4] = 0x26008; lv2_syscall(&ctx);
+    auto wall_after = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    if (ctx.gpr[3] != 0 || vm_read64(0x26000) < (uint64_t)wall_before ||
+        vm_read64(0x26000) > (uint64_t)wall_after || vm_read64(0x26008) >= 1000000000) return 12;
+    call(ctx, "cellSysmoduleLoadModule", 9);
+    if (ctx.gpr[3]) return 41;
+    call(ctx, "cellSysmoduleInitialize", 0xDEADBEEF);
+    if (ctx.gpr[3]) return 236;
+    call(ctx, "cellSysmoduleInitialize", 0);
+    if (ctx.gpr[3]) return 237;
+    call(ctx, "cellSysmoduleIsLoaded", 9);
+    if (ctx.gpr[3]) return 238;
+    call(ctx, "cellRtcGetCurrentTick", 0x26010);
+    auto rtc_seconds = vm_read64(0x26010) / 1000000 - 62135596800ull;
+    if (ctx.gpr[3] || rtc_seconds < (uint64_t)wall_before || rtc_seconds > (uint64_t)wall_after + 1) return 42;
+    call(ctx, "cellRtcGetCurrentTick", 0);
+    if ((int64_t)ctx.gpr[3] >= 0) return 43;
+    const u32 dates[][4] = {{1,1,1,1}, {1970,1,1,4}, {1900,3,1,4}, {2000,2,29,2}, {2026,11,15,0}};
+    for (const auto& date : dates) {
+        ctx.gpr[4] = date[1]; ctx.gpr[5] = date[2];
+        call(ctx, "cellRtcGetDayOfWeek", date[0]);
+        if (ctx.gpr[3] != date[3]) return 235;
+    }
+    for (unsigned a = 0x27000; a < 0x27014; a += 4) vm_write32(a, 0xA5A5A5A5);
+    ctx.gpr[11] = 144; ctx.gpr[3] = 0x27004; ctx.gpr[4] = 0x2700C; lv2_syscall(&ctx);
+    auto zone = (int32_t)vm_read32(0x27004), dst = (int32_t)vm_read32(0x2700C);
+    if (ctx.gpr[3] != 0 || zone < -1440 || zone > 1440 || dst < -180 || dst > 180 ||
+        vm_read32(0x27000) != 0xA5A5A5A5 || vm_read32(0x27008) != 0xA5A5A5A5 || vm_read32(0x27010) != 0xA5A5A5A5) return 13;
+    ctx.gpr[3] = 0; ctx.gpr[4] = 0x2700C; lv2_syscall(&ctx);
+    if (ctx.gpr[3] == 0) return 14;
+    g_ppu_main_stack_addr = 0xD0100000; g_ppu_main_stack_size = 0x20000;
+    const u32 mutex_out = 0xD0101000, mutex_attr = mutex_out + 16;
+    std::memset(vm_base + mutex_attr, 0, 40);
+    vm_write32(mutex_attr, 1); vm_write32(mutex_attr + 4, 0x10);
+    vm_write32(mutex_attr + 8, 0x200); vm_write32(mutex_attr + 12, 0x2000);
+    if (argc > 1 && !strcmp(argv[1], "mutex_shared")) vm_write32(mutex_attr + 8, 0x100);
+    if (argc > 1 && !strcmp(argv[1], "mutex_adaptive")) vm_write32(mutex_attr + 12, 0x1000);
+    std::memcpy(vm_base + mutex_attr + 32, "ownmutex", 8);
+    vm_write32(mutex_out - 4, 0xA5A5A5A5); vm_write32(mutex_out + 4, 0xA5A5A5A5);
+    ctx.gpr[11] = 100; ctx.gpr[3] = mutex_out; ctx.gpr[4] = mutex_attr;
+    lv2_syscall(&ctx);
+    const u32 mutex_id = vm_read32(mutex_out);
+    if (ctx.gpr[3] || !mutex_id || vm_read32(mutex_out - 4) != 0xA5A5A5A5 ||
+        vm_read32(mutex_out + 4) != 0xA5A5A5A5) return 237;
+    ctx.thread_id = 17;
+    call(ctx, "sceNpTrophyTerm", 0);
+    if ((u32)ctx.gpr[3] != 0x80022902u) return 295;
+    ctx.gpr[4] = ctx.gpr[5] = 0; ctx.gpr[6] = 1;
+    call(ctx, "sceNpTrophyInit", 0);
+    if ((u32)ctx.gpr[3] != 0x80022903u) return 296;
+    ctx.gpr[6] = 0; call(ctx, "sceNpTrophyInit", 0);
+    if (ctx.gpr[3]) return 297;
+    call(ctx, "sceNpTrophyInit", 0);
+    if ((u32)ctx.gpr[3] != 0x80022901u) return 298;
+    call(ctx, "sceNpTrophyTerm", 0);
+    if (ctx.gpr[3]) return 299;
+    ctx.gpr[4] = 0; ctx.gpr[5] = 4; ctx.gpr[6] = 0;
+    call(ctx, "cellAudioOutGetSoundAvailability", 0);
+    if (ctx.gpr[3] != 2) return 288;
+    own_audio_output = 0;
+    call(ctx, "cellAudioOutGetSoundAvailability", 0);
+    if (ctx.gpr[3]) return 289;
+    own_audio_output = 1;
+    for (u32 coding : {1u, 2u}) {
+        ctx.gpr[4] = coding; call(ctx, "cellAudioOutGetSoundAvailability", 0);
+        if (ctx.gpr[3]) return 290;
+    }
+    ctx.gpr[4] = 0; call(ctx, "cellAudioOutGetSoundAvailability", 1);
+    if (ctx.gpr[3]) return 291;
+    std::memset(vm_base + 0xD0101200, 0, 16); vm_write8(0xD0101200, 2);
+    ctx.gpr[4] = 0xD0101200; ctx.gpr[5] = ctx.gpr[6] = 0;
+    call(ctx, "cellAudioOutConfigure", 0);
+    if (ctx.gpr[3]) return 292;
+    own_audio_output = 0; call(ctx, "cellAudioOutConfigure", 0);
+    if ((u32)ctx.gpr[3] != 0x8002B244u) return 293;
+    own_audio_output = 1;
+    ctx.gpr[4] = 0x1D0101200ull; call(ctx, "cellAudioOutConfigure", 0);
+    if ((u32)ctx.gpr[3] != 0x8002B242u) return 294;
+    for (const u32 operation : {102u, 103u}) {
+        ctx.gpr[11] = operation; ctx.gpr[3] = mutex_id; ctx.gpr[4] = 0;
+        lv2_syscall(&ctx); if (ctx.gpr[3]) return 242;
+    }
+    ctx.gpr[11] = 101; ctx.gpr[3] = mutex_id; lv2_syscall(&ctx);
+    if ((u32)ctx.gpr[3] != (u32)CELL_EBUSY) return 243;
+    std::thread mutex_other([&] {
+        ppu_context other{}; other.thread_id = 18;
+        other.gpr[11] = 103; other.gpr[3] = mutex_id; lv2_syscall(&other);
+        if ((u32)other.gpr[3] != (u32)CELL_EBUSY) std::abort();
+        other.gpr[11] = 104; other.gpr[3] = mutex_id; lv2_syscall(&other);
+        if ((u32)other.gpr[3] != (u32)CELL_EPERM) std::abort();
+    });
+    mutex_other.join();
+    for (unsigned depth = 0; depth < 2; ++depth) {
+        ctx.gpr[11] = 104; ctx.gpr[3] = mutex_id; lv2_syscall(&ctx);
+        if (ctx.gpr[3]) return 244;
+    }
+    ctx.gpr[3] = mutex_id; lv2_syscall(&ctx);
+    if ((u32)ctx.gpr[3] != (u32)CELL_EPERM) return 245;
+    std::thread mutex_next([&] {
+        ppu_context other{}; other.thread_id = 18;
+        other.gpr[11] = 103; other.gpr[3] = mutex_id; lv2_syscall(&other);
+        if (other.gpr[3]) std::abort();
+        other.gpr[11] = 104; other.gpr[3] = mutex_id; lv2_syscall(&other);
+        if (other.gpr[3]) std::abort();
+    });
+    mutex_next.join();
+    const u32 cond_attr = mutex_attr + 48, cond_out = mutex_out + 96;
+    std::memset(vm_base + cond_attr, 0, 24); vm_write32(cond_attr, 0x200);
+    auto kernel_cond = [&](u32 number, u64 a, u64 b = 0, u64 c = 0) {
+        ctx.gpr[11] = number; ctx.gpr[3] = a; ctx.gpr[4] = b; ctx.gpr[5] = c;
+        lv2_syscall(&ctx); return (u32)ctx.gpr[3];
+    };
+    vm_write32(cond_out - 4, 0xA5A5A5A5); vm_write32(cond_out + 4, 0xA5A5A5A5);
+    for (u64 invalid : {0ull, 0xFFFFFFFEull, 0x1D0101060ull})
+        if (kernel_cond(105, invalid, mutex_id, cond_attr) != (u32)CELL_EFAULT) return 268;
+    if (kernel_cond(105, cond_out, 0, cond_attr) != (u32)CELL_ESRCH ||
+        kernel_cond(105, cond_out, mutex_id, cond_attr)) return 269;
+    const u32 cond_id = vm_read32(cond_out);
+    if (!cond_id || vm_read32(cond_out - 4) != 0xA5A5A5A5 ||
+        vm_read32(cond_out + 4) != 0xA5A5A5A5 ||
+        kernel_cond(101, mutex_id) != (u32)CELL_EPERM ||
+        kernel_cond(106, cond_id) || kernel_cond(106, cond_id) != (u32)CELL_ESRCH) return 270;
+    ctx.gpr[11] = 101; ctx.gpr[3] = mutex_id; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 238;
+    ctx.gpr[3] = mutex_id; lv2_syscall(&ctx);
+    if ((u32)ctx.gpr[3] != (u32)CELL_ESRCH) return 239;
+    vm_write32(mutex_out, 0xA5A5A5A5);
+    for (const u64 invalid_out : {0ull, 0xFFFFFFFEull, 0x1D0101000ull}) {
+        ctx.gpr[11] = 100; ctx.gpr[3] = invalid_out; ctx.gpr[4] = mutex_attr;
+        lv2_syscall(&ctx);
+        if ((u32)ctx.gpr[3] != (u32)CELL_EFAULT || vm_read32(mutex_out) != 0xA5A5A5A5) return 240;
+    }
+    vm_write32(mutex_attr, 0);
+    ctx.gpr[3] = mutex_out; lv2_syscall(&ctx);
+    if ((u32)ctx.gpr[3] != (u32)CELL_EINVAL || vm_read32(mutex_out) != 0xA5A5A5A5) return 241;
+    vm_write32(mutex_attr, 2); vm_write32(mutex_attr + 4, 0x20);
+    ctx.gpr[3] = mutex_out; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 248;
+    const u32 nonrecursive_id = vm_read32(mutex_out);
+    ctx.gpr[11] = 102; ctx.gpr[3] = nonrecursive_id; ctx.gpr[4] = 0; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 249;
+    for (const u32 operation : {102u, 103u}) {
+        ctx.gpr[11] = operation; ctx.gpr[3] = nonrecursive_id; lv2_syscall(&ctx);
+        if ((u32)ctx.gpr[3] != (u32)CELL_EDEADLK) return 250;
+    }
+    ctx.gpr[11] = 104; ctx.gpr[3] = nonrecursive_id; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 251;
+    ctx.gpr[11] = 101; ctx.gpr[3] = nonrecursive_id; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 252;
+    auto create_mutexes = [&](unsigned index) {
+        ppu_context local{}; local.thread_id = 31 + index;
+        const u32 output = 0xD0101300 + index * 128;
+        for (unsigned i = 0; i < 32; ++i) {
+            local.gpr[11] = 100; local.gpr[3] = output; local.gpr[4] = mutex_attr;
+            lv2_syscall(&local);
+            const u32 id = vm_read32(output);
+            if (local.gpr[3] || !id) std::abort();
+            for (const u32 operation : {102u, 104u, 101u}) {
+                local.gpr[11] = operation; local.gpr[3] = id; local.gpr[4] = 0;
+                lv2_syscall(&local); if (local.gpr[3]) std::abort();
+            }
+        }
+    };
+    std::thread creator_first(create_mutexes, 0), creator_second(create_mutexes, 1);
+    creator_first.join(); creator_second.join();
+    auto rw = [&](u32 number, u64 a, u64 b = 0) {
+        ctx.gpr[11] = number; ctx.gpr[3] = a; ctx.gpr[4] = b;
+        lv2_syscall(&ctx); return (u32)ctx.gpr[3];
+    };
+    std::memset(vm_base + mutex_attr, 0, 32);
+    vm_write32(mutex_attr, 2); vm_write32(mutex_attr + 4, 0x200);
+    if (rw(120, 0, mutex_attr) != (u32)CELL_EFAULT ||
+        rw(120, 0x1D0101000ull, mutex_attr) != (u32)CELL_EFAULT) return 253;
+    vm_write32(mutex_attr, 0);
+    if (rw(120, mutex_out, mutex_attr) != (u32)CELL_EINVAL) return 254;
+    vm_write32(mutex_attr, 2);
+    if (rw(120, mutex_out, mutex_attr)) return 255;
+    const u32 rw_id = vm_read32(mutex_out);
+    if (!rw_id || rw(122, rw_id) || rw(123, rw_id) || rw(148, rw_id) != (u32)CELL_EBUSY ||
+        rw(121, rw_id) != (u32)CELL_EBUSY) return 256;
+    std::thread reader_release([&] {
+        ppu_context other{}; other.thread_id = 18;
+        for (unsigned i = 0; i < 2; ++i) {
+            other.gpr[11] = 124; other.gpr[3] = rw_id; lv2_syscall(&other);
+            if (other.gpr[3]) std::abort();
+        }
+    });
+    reader_release.join();
+    if (rw(124, rw_id) != (u32)CELL_EPERM || rw(125, rw_id) ||
+        rw(148, rw_id) != (u32)CELL_EDEADLK || rw(123, rw_id) != (u32)CELL_EBUSY) return 257;
+    std::thread other_writer([&] {
+        ppu_context other{}; other.thread_id = 18;
+        other.gpr[11] = 127; other.gpr[3] = rw_id; lv2_syscall(&other);
+        if ((u32)other.gpr[3] != (u32)CELL_EPERM) std::abort();
+        if (argc > 1 && !strcmp(argv[1], "rw_contended")) {
+            other.gpr[11] = 122; other.gpr[3] = rw_id; lv2_syscall(&other);
+        }
+    });
+    other_writer.join();
+    if (rw(127, rw_id) || rw(121, rw_id) || rw(122, rw_id) != (u32)CELL_ESRCH) return 258;
+    ctx.gpr[11] = 49; ctx.gpr[3] = 0x28000; lv2_syscall(&ctx);
+    if (ctx.gpr[3] != 0 || vm_read32(0x28000) != 0xD0100000 || vm_read32(0x28004) != 0x20000) return 15;
+    ctx.gpr[3] = 0; lv2_syscall(&ctx);
+    if (ctx.gpr[3] == 0) return 16;
+    ctx.gpr[3] = 0xFFFFFFFC; lv2_syscall(&ctx);
+    if (ctx.gpr[3] == 0) return 17;
+    ctx.gpr[11] = 352; ctx.gpr[3] = 0x25000; lv2_syscall(&ctx);
+    auto available = vm_read32(0x25004);
+    ctx.gpr[11] = 348; ctx.gpr[3] = 0x10000; ctx.gpr[4] = 0x200; ctx.gpr[5] = 0x25010; lv2_syscall(&ctx);
+    if (ctx.gpr[3] != 0) return 6;
+    auto allocation = vm_read32(0x25010);
+    if (!allocation || vm_read32(allocation) != 0 || vm_read32(allocation + 0xFFFC) != 0) return 7;
+    ctx.gpr[11] = 352; ctx.gpr[3] = 0x25000; lv2_syscall(&ctx);
+    if (vm_read32(0x25004) != available - 0x10000) return 8;
+    const u32 local_output = allocation + 0x100;
+    vm_write8(local_output - 1, 0xA5); vm_write8(local_output + 16, 0x5A);
+    // Bracket the same CRT clock used by cellRtc; time() can have a different
+    // second-boundary resolution on Windows.
+    auto local_epoch = []() -> std::time_t {
+#ifdef _WIN32
+        _timeb sample{};
+        if (_ftime_s(&sample)) std::abort();
+        return sample.time;
+#else
+        return std::time(nullptr);
+#endif
+    };
+    const auto local_before = local_epoch();
+    call(ctx, "cellRtcGetCurrentClockLocalTime", local_output);
+    const auto local_after = local_epoch();
+    auto matches_local = [&](std::time_t epoch) {
+        std::tm date{};
+#ifdef _WIN32
+        if (localtime_s(&date, &epoch)) return false;
+#else
+        if (!localtime_r(&epoch, &date)) return false;
+#endif
+        return vm_read16(local_output) == date.tm_year + 1900 && vm_read16(local_output + 2) == date.tm_mon + 1 &&
+            vm_read16(local_output + 4) == date.tm_mday && vm_read16(local_output + 6) == date.tm_hour &&
+            vm_read16(local_output + 8) == date.tm_min && vm_read16(local_output + 10) == date.tm_sec;
+    };
+    const bool local_before_matches = matches_local(local_before);
+    const bool local_after_matches = matches_local(local_after);
+    if (ctx.gpr[3] || (!local_before_matches && !local_after_matches) || vm_read32(local_output + 12) >= 1000000 ||
+        vm_read8(local_output - 1) != 0xA5 || vm_read8(local_output + 16) != 0x5A) {
+        std::fprintf(stderr, "[rtc-localtime] rc=%llu actual=%04u-%02u-%02uT%02u:%02u:%02u.%06u matches=%d/%d guards=%02x/%02x\n",
+            static_cast<unsigned long long>(ctx.gpr[3]), vm_read16(local_output), vm_read16(local_output + 2),
+            vm_read16(local_output + 4), vm_read16(local_output + 6), vm_read16(local_output + 8),
+            vm_read16(local_output + 10), vm_read32(local_output + 12), local_before_matches, local_after_matches,
+            vm_read8(local_output - 1), vm_read8(local_output + 16));
+        return 233;
+    }
+    for (u64 invalid : {0ull, 0xFFFFFFF8ull, 0x100000000ull + local_output}) {
+        call(ctx, "cellRtcGetCurrentClockLocalTime", invalid);
+        if ((u32)ctx.gpr[3] != 0x80010602 || vm_read8(local_output - 1) != 0xA5 || vm_read8(local_output + 16) != 0x5A) return 234;
+    }
+    ctx.gpr[11] = 349; ctx.gpr[3] = allocation; lv2_syscall(&ctx);
+    if (ctx.gpr[3] != 0) return 9;
+    ctx.gpr[11] = 352; ctx.gpr[3] = 0x25000; lv2_syscall(&ctx);
+    if (vm_read32(0x25004) != available) return 10;
+    ctx.gpr[11] = 330; ctx.gpr[3] = 0x10000000; ctx.gpr[4] = 0x40F;
+    ctx.gpr[5] = 0; ctx.gpr[6] = 0x35000; lv2_syscall(&ctx);
+    auto reserved_a = vm_read32(0x35000);
+    if (ctx.gpr[3] || !reserved_a || (reserved_a & 0xFFFFFFFu)) return 55;
+    ctx.gpr[3] = 0x10000000; ctx.gpr[5] = 0x20000000; ctx.gpr[6] = 0x35004; lv2_syscall(&ctx);
+    auto reserved_b = vm_read32(0x35004);
+    if (ctx.gpr[3] || !reserved_b || (reserved_b & 0x1FFFFFFFu) ||
+        (reserved_a < reserved_b + 0x10000000u && reserved_b < reserved_a + 0x10000000u)) return 56;
+    ctx.gpr[11] = 352; ctx.gpr[3] = 0x25000; lv2_syscall(&ctx);
+    auto mapper_before = vm_read32(0x25004);
+    ctx.gpr[4] = 0x400; ctx.gpr[5] = 0x35100;
+    call(ctx, "sys_mmapper_allocate_memory", 0x100000);
+    auto shared_id = vm_read32(0x35100);
+    if (ctx.gpr[3] || !shared_id) return 81;
+    ctx.gpr[11] = 352; ctx.gpr[3] = 0x25000; lv2_syscall(&ctx);
+    if (vm_read32(0x25004) != mapper_before - 0x100000) return 82;
+    ctx.gpr[4] = shared_id; ctx.gpr[5] = 0xF;
+    call(ctx, "sys_mmapper_map_memory", reserved_a);
+    if (ctx.gpr[3] || vm_read32(reserved_a) || vm_read32(reserved_a + 0xFFFFC)) return 83;
+    vm_write32(reserved_a, 0xAABBCCDD);
+    if (vm_read32(reserved_a) != 0xAABBCCDD) return 84;
+    const u32 rsx_address = reserved_a + 0x200, rsx_secondary = rsx_address + 16;
+    auto device_map = [&](u64 a, u64 b, u32 device) {
+        ctx.gpr[11] = 675; ctx.gpr[3] = a; ctx.gpr[4] = b; ctx.gpr[5] = device;
+        lv2_syscall(&ctx); return (u32)ctx.gpr[3];
+    };
+    if (ps3_native_guest_range_backed(VM_RSX_DEVICE_BASE, 4)) return 270;
+    vm_write64(rsx_address, 0xA5A5A5A5A5A5A5A5ull); vm_write64(rsx_secondary, 0x123456789ABCDEF0ull);
+    if (device_map(rsx_address, rsx_secondary, 9) != (u32)CELL_EINVAL ||
+        vm_read64(rsx_address) != 0xA5A5A5A5A5A5A5A5ull) return 271;
+    for (u64 bad : {0ull, 0xFFFFFFFEull, 0x100000000ull + rsx_address})
+        if (device_map(bad, rsx_secondary, 8) != (u32)CELL_EFAULT) return 272;
+    if (device_map(rsx_address, 0xFFFFFFFEull, 8) != (u32)CELL_EFAULT ||
+        device_map(rsx_address, rsx_secondary, 8) || vm_read64(rsx_address) != VM_RSX_DEVICE_BASE ||
+        vm_read64(rsx_secondary) != 0x123456789ABCDEF0ull ||
+        !ps3_native_guest_range_backed(VM_RSX_DEVICE_BASE, VM_RSX_DEVICE_SIZE) ||
+        ps3_native_guest_range_backed(VM_RSX_DEVICE_BASE, VM_RSX_DEVICE_SIZE + 1)) return 273;
+    vm_write32(VM_RSX_DEVICE_BASE + VM_RSX_DEVICE_SIZE - 4, 0xCAFEBABE);
+    if (device_map(rsx_address, 0, 8) || vm_read64(rsx_address) != VM_RSX_DEVICE_BASE ||
+        vm_read32(VM_RSX_DEVICE_BASE + VM_RSX_DEVICE_SIZE - 4) != 0xCAFEBABE) return 274;
+    const auto semaphore_attr = reserved_a + 0x4000, semaphore_output = reserved_a + 0x4100;
+    std::memset(vm_base + semaphore_attr, 0, 32);
+    vm_write32(semaphore_attr, 2); vm_write32(semaphore_attr + 4, 0x200);
+    vm_write32(semaphore_output, 0xA5A5A5A5);
+    ctx.gpr[11] = 90; ctx.gpr[3] = semaphore_output; ctx.gpr[4] = semaphore_attr;
+    ctx.gpr[5] = 2; ctx.gpr[6] = 1; lv2_syscall(&ctx);
+    if ((uint32_t)ctx.gpr[3] != 0x80010002 || vm_read32(semaphore_output) != 0xA5A5A5A5) return 142;
+    ctx.gpr[3] = semaphore_output; ctx.gpr[5] = 0; vm_write32(semaphore_attr, 3); lv2_syscall(&ctx);
+    if ((uint32_t)ctx.gpr[3] != 0x80010002 || vm_read32(semaphore_output) != 0xA5A5A5A5) return 143;
+    ctx.gpr[3] = semaphore_output; vm_write32(semaphore_attr, 2); lv2_syscall(&ctx);
+    const auto semaphore_id = vm_read32(semaphore_output);
+    if (ctx.gpr[3] || !semaphore_id || semaphore_id == 0xA5A5A5A5) return 144;
+    ctx.gpr[11] = 91; ctx.gpr[3] = semaphore_id; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 145;
+    ctx.gpr[3] = semaphore_id; lv2_syscall(&ctx);
+    if ((uint32_t)ctx.gpr[3] != 0x80010005) return 146;
+    const auto image_source = reserved_a + 0x6000, image_output = reserved_a + 0x6200;
+    std::memset(vm_base + image_source, 0, 256);
+    std::memcpy(vm_base + image_source, "\177ELF\1\2\1", 7);
+    vm_write32(image_source + 16, 0x00020017); vm_write32(image_source + 20, 1);
+    vm_write32(image_source + 24, 0x100); vm_write32(image_source + 28, 52);
+    vm_write32(image_source + 40, 0x00340020); vm_write32(image_source + 44, 0x00010000);
+    vm_write32(image_source + 52, 1); vm_write32(image_source + 56, 128);
+    vm_write32(image_source + 60, 0x100); vm_write32(image_source + 68, 4);
+    vm_write32(image_source + 72, 8); vm_write32(image_source + 76, 5);
+    vm_write32(image_source + 80, 16); vm_write32(image_source + 128, 0x2000);
+    std::memset(vm_base + image_output, 0xA5, 16);
+    ctx.gpr[4] = image_source; ctx.gpr[5] = 1;
+    vm_write32(image_source + 68, 9);
+    call(ctx, "sys_spu_image_import", image_output);
+    if ((uint32_t)ctx.gpr[3] != 0x80010007 || vm_read32(image_output) != 0xA5A5A5A5) return 149;
+    vm_write32(image_source + 68, 4); vm_write32(image_source + 56, 0xFFFFFFFC);
+    call(ctx, "sys_spu_image_import", image_output);
+    if ((uint32_t)ctx.gpr[3] != 0x80010007 || vm_read32(image_output) != 0xA5A5A5A5) return 150;
+    vm_write32(image_source + 56, 128);
+    call(ctx, "sys_spu_image_import", image_output);
+    const auto image_segments = vm_read32(image_output + 8);
+    if (ctx.gpr[3] || vm_read32(image_output) != 0 || vm_read32(image_output + 4) != 0x100 ||
+        vm_read32(image_output + 12) != 2 || !image_segments || vm_read32(image_segments) != 1 ||
+        vm_read32(image_segments + 4) != 0x100 || vm_read32(image_segments + 8) != 4 ||
+        vm_read32(image_segments + 16) != image_source + 128 || vm_read32(image_segments + 20) ||
+        vm_read32(image_segments + 24) != 2 || vm_read32(image_segments + 28) != 0x104 ||
+        vm_read32(image_segments + 32) != 4 || vm_read32(image_segments + 40)) return 151;
+    ctx.gpr[4] = 0x400; ctx.gpr[5] = 0x35104;
+    vm_write32(0x35104, 0xA5A5A5A5);
+    call(ctx, "sys_mmapper_allocate_memory", 0x123);
+    if ((int64_t)ctx.gpr[3] >= 0 || vm_read32(0x35104) != 0xA5A5A5A5) return 85;
+    call(ctx, "sys_mmapper_allocate_memory", 0x40000000);
+    if ((int64_t)ctx.gpr[3] >= 0 || vm_read32(0x35104) != 0xA5A5A5A5) return 86;
+    ctx.gpr[11] = 330; ctx.gpr[4] = 0;
+    vm_write32(0x35008, 0xA5A5A5A5); ctx.gpr[3] = 0x1000; ctx.gpr[6] = 0x35008; lv2_syscall(&ctx);
+    if ((int64_t)ctx.gpr[3] >= 0 || vm_read32(0x35008) != 0xA5A5A5A5) return 57;
+    ctx.thread_id = 17;
+    ctx.gpr[4] = 0x20000; ctx.gpr[5] = 0x100000; ctx.gpr[6] = 0x200000;
+    call(ctx, "_cellGcmInitBody", 0x36000);
+    auto gcm_context = vm_read32(0x36000);
+    if (ctx.gpr[3] || !gcm_context || vm_read32(gcm_context) != 0x200000 ||
+        vm_read32(gcm_context + 4) != 0x21FFFC || vm_read32(gcm_context + 8) != 0x200000 ||
+        vm_read32(vm_read32(gcm_context + 12)) != VM_HLE_INJECT_BASE + 0x2F00u) return 58;
+    vm_write32(0x36004, 0xA5A5A5A5);
+    ctx.gpr[4] = 0x20000; ctx.gpr[5] = 0x100000; ctx.gpr[6] = 0x200000;
+    call(ctx, "_cellGcmInitBody", 0x36004);
+    if ((int64_t)ctx.gpr[3] != (int32_t)CELL_GCM_ERROR_FAILURE || vm_read32(0x36004) != 0xA5A5A5A5) return 59;
+    call(ctx, "cellGcmGetConfiguration", 0x36100);
+    if (ctx.gpr[3] || vm_read32(0x36100) != 0xC0000000 || vm_read32(0x36104) != 0x200000 ||
+        vm_read32(0x3610C) != 0x100000) return 60;
+    ctx.gpr[4] = 0x36120; call(ctx, "cellGcmAddressToOffset", 0x200040);
+    if (ctx.gpr[3] || vm_read32(0x36120) != 0x40) return 61;
+    ctx.gpr[4] = 0x36120; call(ctx, "cellGcmAddressToOffset", 0xC0000100);
+    if (ctx.gpr[3] || vm_read32(0x36120) != 0x100) return 62;
+    ctx.gpr[4] = 0x36120; call(ctx, "cellGcmAddressToOffset", 0x12000000);
+    if ((int64_t)ctx.gpr[3] >= 0 || vm_read32(0x36120) != 0x100) return 63;
+    call(ctx, "cellGcmGetControlRegister", 0);
+    if (ctx.gpr[3] != VM_HLE_INJECT_BASE + 0x2000u) return 64;
+    call(ctx, "cellGcmGetLabelAddress", 3);
+    vm_write32(ctx.gpr[3], 0x12345678);
+    if (vm_read32(VM_HLE_INJECT_BASE + 0x30u) != 0x12345678) return 65;
+    call(ctx, "cellVideoOutGetNumberOfDevice", 0); if (ctx.gpr[3] != 1) return 66;
+    call(ctx, "cellVideoOutGetNumberOfDevice", 1); if (ctx.gpr[3] != 0) return 67;
+    ctx.gpr[4] = 0; ctx.gpr[5] = 0x36200; call(ctx, "cellVideoOutGetState", 0);
+    if (ctx.gpr[3] || vm_read8(0x36200) || vm_read8(0x36208) != 2 || vm_read8(0x3620B) != 2) return 68;
+    ctx.gpr[4] = 0x36300; call(ctx, "cellVideoOutGetResolution", 2);
+    if (ctx.gpr[3] || vm_read16(0x36300) != 1280 || vm_read16(0x36302) != 720) return 69;
+    ctx.gpr[4] = 1; ctx.gpr[5] = 0x36200; call(ctx, "cellVideoOutGetState", 0);
+    if ((int64_t)ctx.gpr[3] >= 0) return 70;
+    ctx.gpr[4] = 0; ctx.gpr[5] = 0x36400;
+    call(ctx, "cellVideoOutGetDeviceInfo", 0);
+    if ((int64_t)ctx.gpr[3] >= 0) return 71;
+    synthetic_video_ready = 1; // ABI fixture only; real GPU validation is a separate test.
+    std::memset(vm_base + 0x36400, 0xA5, 464);
+    call(ctx, "cellVideoOutGetDeviceInfo", 0);
+    if (ctx.gpr[3] || vm_read8(0x36404) != 1 || vm_read8(0x36405) != 1 ||
+        vm_read8(0x36420) != 2 || vm_read32(0x365C8) != 0xA5A5A5A5) return 72;
+    ctx.gpr[4] = 1; ctx.gpr[5] = 0; ctx.gpr[6] = 0;
+    call(ctx, "cellVideoOutGetResolutionAvailability", 0); if (ctx.gpr[3]) return 73;
+    ctx.gpr[4] = 2; call(ctx, "cellVideoOutGetResolutionAvailability", 0); if (ctx.gpr[3] != 1) return 74;
+    std::memset(vm_base + 0x36600, 0, 16);
+    vm_write8(0x36600, 2); vm_write8(0x36602, 2); vm_write32(0x3660C, 5120);
+    ctx.gpr[4] = 0x36600; call(ctx, "cellVideoOutConfigure", 0); if (ctx.gpr[3]) return 75;
+    ctx.gpr[4] = 0x36620; call(ctx, "cellVideoOutGetConfiguration", 0);
+    if (ctx.gpr[3] || std::memcmp(vm_base + 0x36600, vm_base + 0x36620, 16)) return 76;
+    call(ctx, "cellGcmGetTiledPitchSize", 0x1400); if (ctx.gpr[3] != 0x1400) return 77;
+    call(ctx, "cellGcmGetTiledPitchSize", 0x10001); if (ctx.gpr[3]) return 78;
+    vm_write32(0x37000, 0x12340); vm_write32(0x37004, 0);
+    call(ctx, "cellGcmSetVBlankHandler", 0x37000);
+    cellGcmTickVBlank(); ppu_gcm_pump();
+    if (gcm_callbacks != 1) return 79;
+    call(ctx, "cellGcmSetVBlankHandler", 0);
+    cellGcmTickVBlank(); ppu_gcm_pump();
+    if (gcm_callbacks != 1) return 80;
+    ctx.gpr[4] = 0x100000; ctx.gpr[5] = 0x36700;
+    call(ctx, "cellGcmMapMainMemory", reserved_a);
+    if (ctx.gpr[3] || !vm_read32(0x36700)) return 87;
+    auto mapped_io = vm_read32(0x36700);
+    ctx.gpr[4] = 0x36704; call(ctx, "cellGcmAddressToOffset", reserved_a + 16);
+    if (ctx.gpr[3] || vm_read32(0x36704) != mapped_io + 16) return 88;
+    ctx.gpr[4] = 1; ctx.gpr[5] = 0x100000; ctx.gpr[6] = 0x20000;
+    ctx.gpr[7] = 0x200; ctx.gpr[8] = 0; ctx.gpr[9] = 0; ctx.gpr[10] = 1;
+    call(ctx, "cellGcmSetTileInfo", 1);
+    rsx_tile tile{};
+    if (ctx.gpr[3] || rsx_tiling_find(1, 0x100000, 16, &tile)) return 89;
+    call(ctx, "cellGcmBindTile", 1);
+    if (ctx.gpr[3] || !rsx_tiling_find(1, 0x100000, 16, &tile) || tile.pitch != 0x200 || tile.bank != 1) return 90;
+    call(ctx, "cellGcmUnbindTile", 1);
+    if (ctx.gpr[3] || rsx_tiling_find(1, 0x100000, 16, &tile)) return 91;
+    ctx.gpr[4] = 0x10000; ctx.gpr[5] = 5120; ctx.gpr[6] = 1280; ctx.gpr[7] = 720;
+    call(ctx, "cellGcmSetDisplayBuffer", 0);
+    if (ctx.gpr[3] || !cellGcmOffsetIsDisplay(0x10000)) return 92;
+    call(ctx, "cellGcmSetVBlankHandler", 0x37000);
+    cellGcmTickVBlank();
+    auto sleep_start = std::chrono::steady_clock::now();
+    ctx.gpr[11] = 141; ctx.gpr[3] = 2000; lv2_syscall(&ctx);
+    auto slept = std::chrono::steady_clock::now() - sleep_start;
+    if (ctx.gpr[3] || gcm_callbacks != 2 || slept < std::chrono::microseconds(2000)) {
+        std::fprintf(stderr, "usleep elapsed=%lldus callbacks=%u\n",
+            (long long)std::chrono::duration_cast<std::chrono::microseconds>(slept).count(), gcm_callbacks);
+        return 93;
+    }
+    call(ctx, "cellGcmSetVBlankHandler", 0);
+    call(ctx, "sys_ppu_thread_get_id", 0x24000);
+    if (vm_read64(0x24000) != 17) return 5;
+    call(ctx, "_sys_process_atexitspawn", 0x21000);
+    call(ctx, "_sys_process_atexitspawn", 0x22000);
+    call(ctx, "_sys_process_at_Exitspawn", 0x23000);
+    if (ps3_process_spawn_callback(0) != 0x21000 || ps3_process_spawn_callback(1) != 0x23000) return 2;
+    vm_write32(0x21000, 2);
+    vm_write32(0x21004, 0x20);
+    ctx.gpr[4] = 0x21000;
+    call(ctx, "sys_lwmutex_create", 0x20000);
+    if (vm_read32(0x20008) != 0x22 || vm_read32(0x20000) != 0) return 3;
+    unsigned value = 0;
+    auto worker = [&](unsigned id) {
+        ppu_context local{}; local.thread_id = id; local.gpr[1] = 0xD0200000 + id * 0x10000;
+        for (unsigned i = 0; i < 1000; ++i) {
+            call(local, "sys_lwmutex_lock", 0x20000);
+            unsigned previous = value;
+            std::this_thread::yield();
+            value = previous + 1;
+            call(local, "sys_lwmutex_unlock", 0x20000);
+        }
+    };
+    std::thread first(worker, 1), second(worker, 2);
+    first.join(); second.join();
+    call(ctx, "sys_lwmutex_lock", 0x20000);
+    call(ctx, "sys_lwmutex_destroy", 0x20000);
+    if ((u32)ctx.gpr[3] != (u32)CELL_EBUSY) return 277;
+    call(ctx, "sys_lwmutex_unlock", 0x20000);
+    call(ctx, "sys_lwmutex_destroy", 0x20000);
+    if (ctx.gpr[3] || vm_read32(0x20000) != 0xFFFFFFFEu) return 278;
+    call(ctx, "sys_lwmutex_lock", 0x20000);
+    if ((u32)ctx.gpr[3] != (u32)CELL_ESRCH) return 279;
+    call(ctx, "sys_lwmutex_destroy", 0x20000);
+    if ((u32)ctx.gpr[3] != (u32)CELL_ESRCH) return 280;
+    ctx.gpr[4] = 0x21000; call(ctx, "sys_lwmutex_create", 0x20000);
+    if (ctx.gpr[3] || vm_read32(0x20000)) return 281;
+    call(ctx, "sys_time_get_system_time", 0);
+    auto before = ctx.gpr[3];
+    call(ctx, "sys_time_get_system_time", 0);
+    if (ctx.gpr[3] < before || value != 2000 || vm_read32(0x20000) != 0) return 4;
+    ctx.gpr[13] = 0xE001234;
+    g_active_ctx = &ctx;
+    vm_write32(0x38000, 0x12380); vm_write32(0x38004, 0x12340000);
+    ppu_register_function(0x12380, native_guest_callback);
+    auto callback_result = ppu_guest_call(0x38000, 10,2,0,0,0,0,0,0);
+    if (callback_result != 12 || g_active_ctx != &ctx || callback_tls != ctx.gpr[13] ||
+        callback_tid != 17 || callback_toc != 0x12340000) return 95;
+    callback_result = ppu_guest_call_ct(0x12380, 0x12340000, 10,3,0,0,0,0,0,0);
+    if (callback_result != 13 || g_active_ctx != &ctx || callback_tls != ctx.gpr[13] || callback_tid != 17) return 96;
+    g_active_ctx = nullptr;
+    ppu_install_thread_trampoline();
+    ctx.thread_id = ppu_thread_register_main_priority(2000);
+    ctx.gpr[11] = 48; ctx.gpr[3] = ctx.thread_id; ctx.gpr[4] = 0x39020; lv2_syscall(&ctx);
+    if (ctx.gpr[3] || vm_read32(0x39020) != 2000) return 106;
+    vm_write32(0x39020, 0xA5A5A5A5); ctx.gpr[3] = 9999; lv2_syscall(&ctx);
+    if ((int64_t)ctx.gpr[3] >= 0 || vm_read32(0x39020) != 0xA5A5A5A5) return 107;
+    vm_write32(0x39100, 0x12400); vm_write32(0x39104, 0);
+    std::memcpy(vm_base + 0x39300, "own worker", 11);
+    ppu_register_function(0x12400, native_guest_thread);
+    vm_write32(0xD0101120, 0x12420); vm_write32(0xD0101124, 0xABCD0000);
+    ppu_register_function(0x12420, native_thread_atexit);
+    call(ctx, "sys_ppu_thread_register_atexit", 0x139120000ull);
+    if ((u32)ctx.gpr[3] != (u32)CELL_EFAULT) return 271;
+    call(ctx, "sys_ppu_thread_register_atexit", 0xD0101120);
+    if (ctx.gpr[3]) return 272;
+    call(ctx, "sys_ppu_thread_register_atexit", 0xD0101120);
+    if ((u32)ctx.gpr[3] != (u32)CELL_EPERM) return 273;
+    ctx.gpr[4] = 0x39100; ctx.gpr[5] = 0x39200; ctx.gpr[6] = 1001;
+    ctx.gpr[7] = 0x10000; ctx.gpr[8] = 1; ctx.gpr[9] = 0x39300;
+    call(ctx, "sys_ppu_thread_create", 0x39000);
+    auto worker_id = vm_read64(0x39000);
+    if (ctx.gpr[3] || !worker_id || worker_id == ctx.thread_id) return 97;
+    ctx.gpr[11] = 44; ctx.gpr[3] = worker_id; ctx.gpr[4] = 0x39010; lv2_syscall(&ctx);
+    if (ctx.gpr[3] || vm_read64(0x39010) != 0x1122334455667788ull ||
+        vm_read32(0x39200) != 0xC0FFEE || continued_after_exit.load()) return 98;
+    if (thread_atexit_calls.load() != 1 || thread_frame_destructors.load()!=1) return 274;
+    call(ctx, "sys_ppu_thread_unregister_atexit", 0xD0101120);
+    if (ctx.gpr[3]) return 275;
+    call(ctx, "sys_ppu_thread_unregister_atexit", 0xD0101120);
+    if ((u32)ctx.gpr[3] != (u32)CELL_ESRCH) return 276;
+    for (unsigned i = 0; i < 8; ++i) {
+        vm_write32(0xD0101140 + i * 8, 0x12420);
+        vm_write32(0xD0101144 + i * 8, 0xABCD0000);
+        call(ctx, "sys_ppu_thread_register_atexit", 0xD0101140 + i * 8);
+        if (ctx.gpr[3]) return 282;
+    }
+    call(ctx, "sys_ppu_thread_register_atexit", 0xD0101120);
+    if ((u32)ctx.gpr[3] != (u32)CELL_ENOMEM) return 283;
+    for (unsigned i = 0; i < 8; ++i) {
+        call(ctx, "sys_ppu_thread_unregister_atexit", 0xD0101140 + i * 8);
+        if (ctx.gpr[3]) return 284;
+    }
+    ctx.gpr[11] = 169; ctx.gpr[3] = 6; ctx.gpr[4] = 6; lv2_syscall(&ctx);
+    if ((int64_t)ctx.gpr[3] >= 0) return 99;
+    ctx.gpr[3] = 6; ctx.gpr[4] = 1; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 100;
+    // Internal pool test only: guest raw-SPU creation/start remain outside the execution allowlist.
+    ctx.gpr[11] = 160; ctx.gpr[3] = 0x39400; ctx.gpr[4] = 0;
+    if (!lv2_try_syscall(&ctx) || ctx.gpr[3]) return 101;
+    auto raw_id = vm_read32(0x39400);
+    ctx.gpr[11] = 169; ctx.gpr[3] = 6; ctx.gpr[4] = 0; lv2_syscall(&ctx);
+    if ((int64_t)ctx.gpr[3] >= 0) return 102;
+    ctx.gpr[11] = 160; ctx.gpr[3] = 0x39404; vm_write32(0x39404, 0xA5A5A5A5);
+    if (!lv2_try_syscall(&ctx) || (int64_t)ctx.gpr[3] >= 0 || vm_read32(0x39404) != 0xA5A5A5A5) return 103;
+    ctx.gpr[11] = 161; ctx.gpr[3] = raw_id; if (!lv2_try_syscall(&ctx) || ctx.gpr[3]) return 104;
+    ctx.gpr[11] = 169; ctx.gpr[3] = 6; ctx.gpr[4] = 0; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 105;
+    const auto condition_mutex = reserved_a + 0x9000, condition = reserved_a + 0x9040;
+    const auto condition_attr = reserved_a + 0x9060, condition_mutex_attr = reserved_a + 0x9080;
+    vm_write32(condition_mutex_attr, 1); vm_write32(condition_mutex_attr + 4, 0x10);
+    std::memcpy(vm_base + condition_attr, "own-cond", 8);
+    ctx.gpr[4] = condition_mutex_attr; call(ctx, "sys_lwmutex_create", condition_mutex);
+    ctx.gpr[4] = condition_mutex; ctx.gpr[5] = condition_attr; call(ctx, "sys_lwcond_create", condition);
+    const auto condition_id = vm_read32(condition + 4);
+    if (ctx.gpr[3] || vm_read32(condition) != condition_mutex || !condition_id) return 174;
+    ctx.gpr[4] = 200; call(ctx, "sys_lwcond_wait", condition);
+    if ((uint32_t)ctx.gpr[3] != CELL_EPERM) return 175;
+    ctx.gpr[4] = 0; call(ctx, "sys_lwmutex_lock", condition_mutex); call(ctx, "sys_lwmutex_lock", condition_mutex);
+    const auto condition_start = std::chrono::steady_clock::now();
+    ctx.gpr[4] = 300; call(ctx, "sys_lwcond_wait", condition);
+    if ((uint32_t)ctx.gpr[3] != CELL_ETIMEDOUT ||
+        std::chrono::steady_clock::now() - condition_start < std::chrono::microseconds(300) ||
+        vm_read32(condition_mutex) != ctx.thread_id || vm_read32(condition_mutex + 12) != 2) return 176;
+    call(ctx, "sys_lwmutex_unlock", condition_mutex); call(ctx, "sys_lwmutex_unlock", condition_mutex);
+    std::atomic<bool> condition_entered{false}, condition_finished{false}, condition_failed{false};
+    std::thread condition_thread([&] {
+        ppu_context local{}; local.thread_id = 18; local.gpr[1] = 0xD030FFF0;
+        local.gpr[4] = 0; call(local, "sys_lwmutex_lock", condition_mutex);
+        condition_entered.store(true);
+        local.gpr[4] = 0; call(local, "sys_lwcond_wait", condition);
+        condition_failed.store(local.gpr[3] || vm_read32(condition_mutex) != 18);
+        call(local, "sys_lwmutex_unlock", condition_mutex);
+        condition_finished.store(true);
+    });
+    while (!condition_entered.load()) std::this_thread::yield();
+    ctx.gpr[4] = 0; call(ctx, "sys_lwmutex_lock", condition_mutex);
+    call(ctx, "sys_lwcond_destroy", condition);
+    const bool refused_destroy = (uint32_t)ctx.gpr[3] == CELL_EBUSY;
+    call(ctx, "sys_lwcond_signal", condition);
+    const bool signal_succeeded = ctx.gpr[3] == 0, waiter_blocked = !condition_finished.load();
+    call(ctx, "sys_lwmutex_unlock", condition_mutex);
+    condition_thread.join();
+    if (!refused_destroy || !signal_succeeded || !waiter_blocked || condition_failed.load()) return 177;
+    call(ctx, "sys_lwcond_signal_all", condition);
+    if (ctx.gpr[3]) return 178;
+    call(ctx, "sys_lwcond_destroy", condition);
+    if (ctx.gpr[3] || vm_read32(condition + 4) != 0xFFFFFFFE) return 179;
+    call(ctx, "sys_lwcond_destroy", condition);
+    if ((uint32_t)ctx.gpr[3] != CELL_ESRCH) return 180;
+    const auto group_attr = reserved_a + 0x7000, group_output = reserved_a + 0x7100;
+    ps3_hle_register(ps3_compute_nid("cellPadInit"), "cellPadInit", (void*)cellPadInit);
+    ps3_hle_register(ps3_compute_nid("cellPadEnd"), "cellPadEnd", (void*)cellPadEnd);
+    call(ctx, "cellPadEnd", 0);
+    if ((u32)ctx.gpr[3] != 0x80121104) return 217;
+    const u32 pad_info = group_attr + 0x200;
+    call(ctx, "cellPadGetInfo2", pad_info);
+    if ((u32)ctx.gpr[3] != (u32)CELL_PAD_ERROR_NOT_OPENED) return 242;
+    call(ctx, "cellPadInit", 0);
+    if ((u32)ctx.gpr[3] != 0x80121102) return 218;
+    call(ctx, "cellPadInit", 128);
+    if ((u32)ctx.gpr[3] != 0x80121102) return 219;
+    call(ctx, "cellPadInit", 4);
+    if (ctx.gpr[3]) return 220;
+    vm_write32(pad_info - 4, 0xA5A5A5A5); vm_write32(pad_info + sizeof(CellPadInfo2), 0xA5A5A5A5);
+    call(ctx, "cellPadGetInfo2", pad_info);
+    if (ctx.gpr[3] || vm_read32(pad_info) != 4 || vm_read32(pad_info + 4) > 4 ||
+        vm_read32(pad_info - 4) != 0xA5A5A5A5 || vm_read32(pad_info + sizeof(CellPadInfo2)) != 0xA5A5A5A5) return 243;
+    u32 connected_pads = 0;
+    for (u32 port = 0; port < 7; ++port) {
+        const u32 status = vm_read32(pad_info + 12 + port * 4), caps = vm_read32(pad_info + 68 + port * 4);
+        if (status & CELL_PAD_STATUS_CONNECTED) {
+            ++connected_pads;
+            if (port >= 4 || !(caps & CELL_PAD_CAPABILITY_PS3_CONFORMITY) ||
+                (caps & (CELL_PAD_CAPABILITY_PRESS_MODE | CELL_PAD_CAPABILITY_SENSOR_MODE))) return 244;
+        } else if (caps) return 245;
+    }
+    if (connected_pads != vm_read32(pad_info + 4)) return 246;
+    for (u64 bad : {0ull, 0xFFFFFFFEull, 0x100000000ull + pad_info}) {
+        call(ctx, "cellPadGetInfo2", bad);
+        if ((u32)ctx.gpr[3] != (u32)CELL_PAD_ERROR_INVALID_PARAMETER) return 247;
+    }
+    call(ctx, "cellPadInit", 4);
+    if ((u32)ctx.gpr[3] != 0x80121103) return 221;
+    call(ctx, "cellPadEnd", 0);
+    if (ctx.gpr[3]) return 222;
+    vm_write32(group_attr, 0); vm_write32(group_attr + 4, 0); vm_write32(group_attr + 8, 0x18);
+    auto create_group = [&](uint32_t count) {
+        ctx.gpr[11] = 170; ctx.gpr[3] = group_output; ctx.gpr[4] = count;
+        ctx.gpr[5] = 127; ctx.gpr[6] = group_attr; lv2_syscall(&ctx);
+        return (uint32_t)ctx.gpr[3];
+    };
+    vm_write32(group_output, 0xA5A5A5A5); vm_write32(group_attr, 129);
+    if (create_group(5) != 0x80010002 || vm_read32(group_output) != 0xA5A5A5A5) return 154;
+    vm_write32(group_attr, 0);
+    if (create_group(5) || !vm_read32(group_output) || vm_read32(group_output) == 0xA5A5A5A5) return 155;
+    const auto first_spu_group = vm_read32(group_output);
+    vm_write32(group_output, 0xA5A5A5A5);
+    if (create_group(2) != 0x8001000A || vm_read32(group_output) != 0xA5A5A5A5) return 156;
+    vm_write32(group_attr + 8, 0);
+    ctx.gpr[11] = 352; ctx.gpr[3] = 0x25000; lv2_syscall(&ctx);
+    const auto available_before_context = vm_read32(0x25004);
+    if (create_group(1) || vm_read32(group_output) == first_spu_group) return 157;
+    const auto event_spu_group = vm_read32(group_output);
+    ctx.gpr[11] = 352; ctx.gpr[3] = 0x25000; lv2_syscall(&ctx);
+    if (ctx.gpr[3] || vm_read32(0x25004) != available_before_context - 0x40000) return 216;
+    ctx.gpr[11] = 173; ctx.gpr[3] = 9999; lv2_syscall(&ctx);
+    if ((u32)ctx.gpr[3] != CELL_ESRCH) return 195;
+    ctx.gpr[11] = 173; ctx.gpr[3] = first_spu_group; lv2_syscall(&ctx);
+    if ((u32)ctx.gpr[3] != CELL_ESTAT) return 196;
+    ctx.gpr[11] = 169; ctx.gpr[3] = 6; ctx.gpr[4] = 1; lv2_syscall(&ctx);
+    if ((uint32_t)ctx.gpr[3] != 0x8001000A) return 158;
+    const auto thread_attr = reserved_a + 0x7200, thread_args = reserved_a + 0x7300, thread_output = reserved_a + 0x7400;
+    vm_write32(thread_output + 16, 0xA5A5A5A5); vm_write32(thread_output + 20, 0xA5A5A5A5);
+    ctx.gpr[11] = 178; ctx.gpr[3] = 9999; ctx.gpr[4] = thread_output + 16; ctx.gpr[5] = thread_output + 20; lv2_syscall(&ctx);
+    if ((u32)ctx.gpr[3] != CELL_ESRCH || vm_read32(thread_output + 16) != 0xA5A5A5A5 || vm_read32(thread_output + 20) != 0xA5A5A5A5) return 212;
+    ctx.gpr[11] = 178; ctx.gpr[3] = first_spu_group; lv2_syscall(&ctx);
+    if ((u32)ctx.gpr[3] != CELL_ESTAT || vm_read32(thread_output + 16) != 0xA5A5A5A5 || vm_read32(thread_output + 20) != 0xA5A5A5A5) return 213;
+    vm_write32(thread_attr, 0); vm_write32(thread_attr + 4, 0); vm_write32(thread_attr + 8, 0);
+    for (uint32_t i = 0; i < 4; ++i) vm_write64(thread_args + i * 8, 0x1122334400000042ull + i);
+    auto initialize_spu = [&](uint32_t index) {
+        ctx.gpr[11] = 172; ctx.gpr[3] = thread_output; ctx.gpr[4] = first_spu_group;
+        ctx.gpr[5] = index; ctx.gpr[6] = image_output; ctx.gpr[7] = thread_attr; ctx.gpr[8] = thread_args;
+        lv2_syscall(&ctx); return (uint32_t)ctx.gpr[3];
+    };
+    vm_write32(thread_output, 0xA5A5A5A5);
+    if (initialize_spu(0) != 0x80010002 || vm_read32(thread_output) != 0xA5A5A5A5) return 161;
+    vm_write32(image_source + 68, 16); vm_write32(image_source + 72, 32);
+    ctx.gpr[4] = image_source; ctx.gpr[5] = 1; call(ctx, "sys_spu_image_import", image_output);
+    if (ctx.gpr[3] || initialize_spu(0)) return 162;
+    static spu_context deployed_spu{};
+    spu_lifted_thread_desc deployed_desc{};
+    deployed_desc.tid = 0x1234; deployed_desc.group_id = first_spu_group;
+    deployed_desc.entry = 0x100; deployed_desc.img_ea = image_output; deployed_desc.image_id = 901;
+    deployed_desc.args[0] = 0x1122334455667788ull;
+    const auto deploy_segments = vm_read32(image_output + 8);
+    vm_write32(deploy_segments + 40, 0x1234ABCD);
+    spu_lifted_thread_setup(&deployed_spu, &deployed_desc);
+    if (deployed_spu.pc != 0x100 || deployed_spu.image_id != 901 || deployed_spu.gpr[1]._u32[0] ||
+        deployed_spu.gpr[3]._u32[0] != 0x11223344 || deployed_spu.gpr[3]._u32[1] != 0x55667788 ||
+        std::memcmp(deployed_spu.ls + 0x100, vm_base + image_source + 128, 16)) return 197;
+    for (u32 i = 0; i < 16; i += 4)
+        if (spu_ls_read32(&deployed_spu, 0x110 + i) != 0x1234ABCD) return 198;
+    vm_write32(deploy_segments + 40, 0);
+    const auto prepared_spu = vm_read32(thread_output);
+    if (!prepared_spu || prepared_spu == 0xA5A5A5A5 || spu_thread_get_group_id(prepared_spu) != first_spu_group) return 163;
+    vm_write32(thread_output, 0xA5A5A5A5);
+    if (initialize_spu(0) != 0x8001000A || vm_read32(thread_output) != 0xA5A5A5A5 ||
+        initialize_spu(256) != 0x80010002 || vm_read32(thread_output) != 0xA5A5A5A5) return 164;
+    vm_write32(thread_attr + 8, 2);
+    if (initialize_spu(1) || vm_read32(thread_output) == prepared_spu) return 165;
+    ctx.gpr[3] = thread_output; ctx.gpr[4] = event_spu_group; ctx.gpr[5] = 0; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 168;
+    const auto event_spu_thread = vm_read32(thread_output);
+    const auto once_opd = reserved_a + 0x2000, once_control = once_opd + 0x20;
+    vm_write32(once_opd, 0x12480); vm_write32(once_opd + 4, 0);
+    vm_write32(once_control, 0);
+    ppu_register_function(0x12480, native_once_initializer);
+    g_ps3_guest_caller = nullptr;
+    if (!sys_ppu_thread_once(once_control, once_opd) || vm_read32(once_control)) return 108;
+    g_ps3_guest_caller = synchronous_guest;
+    std::atomic<bool> second_started{false}, second_finished{false}, once_bad{false};
+    auto once_worker = [&](bool second) {
+        ppu_context local{}; local.thread_id = second ? 102 : 101;
+        local.gpr[1] = second ? 0xD032FFF0 : 0xD031FFF0;
+        local.gpr[1] = second ? 0xD040FFF0 : 0xD030FFF0;
+        g_active_ctx = &local;
+        if (second) second_started.store(true);
+        local.gpr[4] = once_opd; call(local, "sys_ppu_thread_once", once_control);
+        if (vm_read32(once_control) != 1 || vm_read32(0x39600) != 0xC001C0DE) once_bad.store(true);
+        if (second) second_finished.store(true);
+        g_active_ctx = nullptr;
+    };
+    std::thread once_first(once_worker, false);
+    while (!once_entered.load()) std::this_thread::yield();
+    if (vm_read32(once_control) != 0) once_bad.store(true);
+    std::thread once_second(once_worker, true);
+    while (!second_started.load()) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    bool returned_early = second_finished.load();
+    once_release.store(true);
+    once_first.join(); once_second.join();
+    if (returned_early || once_bad.load() || once_callback_bad.load() ||
+        !once_callback_stack.load() || ps3_native_guest_range_backed(once_callback_stack.load(), 24) || once_calls != 1 ||
+        sys_ppu_thread_once(once_control, once_opd) || once_calls != 1) return 109;
+    const auto event_attr = reserved_a + 0x2100, event_output = event_attr + 0x20;
+    vm_write32(event_attr, 1); vm_write32(event_attr + 4, 1);
+    vm_write64(event_attr + 8, 0x4F574E5445535400ull);
+    auto create_queue = [&](uint64_t key, int size) {
+        ctx.gpr[11] = 128; ctx.gpr[3] = event_output; ctx.gpr[4] = event_attr;
+        ctx.gpr[5] = key; ctx.gpr[6] = size; lv2_syscall(&ctx);
+        return (int64_t)ctx.gpr[3];
+    };
+    vm_write32(event_output, 0xA5A5A5A5);
+    if (create_queue(0, 0) >= 0 || vm_read32(event_output) != 0xA5A5A5A5 ||
+        create_queue(0, 128) >= 0) return 110;
+    vm_write32(event_attr, 99);
+    if (create_queue(0, 127) >= 0 || vm_read32(event_output) != 0xA5A5A5A5) return 111;
+    vm_write32(event_attr, 1);
+    if (create_queue(0x12345678, 127) || !vm_read32(event_output)) return 112;
+    auto first_queue = vm_read32(event_output);
+    vm_write32(event_output, 0xA5A5A5A5);
+    if (create_queue(0x12345678, 127) >= 0 || vm_read32(event_output) != 0xA5A5A5A5) return 113;
+    if (create_queue(0, 1) || vm_read32(event_output) == first_queue) return 114;
+    const auto one_slot_queue = vm_read32(event_output);
+    ctx.gpr[11] = 134; ctx.gpr[3] = event_output; ctx.gpr[4] = 1;
+    ctx.gpr[5] = 0xFFFFFFFF0000DEADull; lv2_syscall(&ctx);
+    if (ctx.gpr[3] || !vm_read32(event_output)) return 116;
+    const auto event_port = vm_read32(event_output);
+    ctx.gpr[11] = 136; ctx.gpr[3] = event_port; ctx.gpr[4] = 0; lv2_syscall(&ctx);
+    if ((int64_t)ctx.gpr[3] >= 0) return 117;
+    ctx.gpr[3] = event_port; ctx.gpr[4] = first_queue; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 118;
+    ctx.gpr[3] = event_port; lv2_syscall(&ctx);
+    if ((int64_t)ctx.gpr[3] >= 0) return 119;
+    ctx.gpr[11] = 134; ctx.gpr[3] = event_output; ctx.gpr[4] = 1; ctx.gpr[5] = 0; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 183;
+    const auto anonymous_port = vm_read32(event_output);
+    auto send_port = [&](uint32_t port) {
+        ctx.gpr[11] = 138; ctx.gpr[3] = port; ctx.gpr[4] = 0x1111222233334444ull;
+        ctx.gpr[5] = 0x5555666677778888ull; ctx.gpr[6] = 0x9999AAAABBBBCCCCull; lv2_syscall(&ctx);
+        return (uint32_t)ctx.gpr[3];
+    };
+    if (send_port(anonymous_port) != CELL_ENOTCONN) return 184;
+    ctx.gpr[11] = 136; ctx.gpr[3] = anonymous_port; ctx.gpr[4] = one_slot_queue; lv2_syscall(&ctx);
+    if (ctx.gpr[3] || send_port(anonymous_port) || send_port(anonymous_port) != CELL_EBUSY) return 185;
+    ctx.gpr[11] = 130; ctx.gpr[3] = one_slot_queue; ctx.gpr[4] = 0; ctx.gpr[5] = 2000; lv2_syscall(&ctx);
+    if (ctx.gpr[3] || ctx.gpr[4] != (((uint64_t)process_id << 32) | anonymous_port) ||
+        ctx.gpr[5] != 0x1111222233334444ull || ctx.gpr[6] != 0x5555666677778888ull ||
+        ctx.gpr[7] != 0x9999AAAABBBBCCCCull) return 186;
+    if (send_port(event_port)) return 187;
+    ctx.gpr[11] = 130; ctx.gpr[3] = first_queue; ctx.gpr[4] = 0; ctx.gpr[5] = 2000; lv2_syscall(&ctx);
+    if (ctx.gpr[3] || ctx.gpr[4] != 0xFFFFFFFF0000DEADull) return 188;
+    if (create_queue(0, 1)) return 189;
+    const auto unmatched_queue = vm_read32(event_output);
+    if (send_port(unmatched_queue) != CELL_ESRCH) return 190;
+    ctx.gpr[11] = 130; ctx.gpr[3] = unmatched_queue; ctx.gpr[4] = 0; ctx.gpr[5] = 200; lv2_syscall(&ctx);
+    if ((uint32_t)ctx.gpr[3] != CELL_ETIMEDOUT) return 191;
+    // A raw receive returns four registers and never writes its dummy buffer.
+    std::memset(vm_base + event_output + 8, 0xA5, 32);
+    const auto event_clock = std::chrono::steady_clock::now();
+    ctx.gpr[11] = 130; ctx.gpr[3] = first_queue; ctx.gpr[4] = event_output + 8;
+    ctx.gpr[5] = 200; lv2_syscall(&ctx);
+    if ((uint32_t)ctx.gpr[3] != 0x8001000B ||
+        std::chrono::steady_clock::now() - event_clock < std::chrono::microseconds(200)) return 147;
+    std::atomic<bool> receive_entered{false}, receive_finished{false};
+    ppu_context receiver{};
+    receiver.gpr[11] = 130; receiver.gpr[3] = first_queue; receiver.gpr[4] = event_output + 8;
+    receiver.thread_id = 18;
+    std::thread receive_thread([&] {
+        receive_entered.store(true); lv2_syscall(&receiver); receive_finished.store(true);
+    });
+    while (!receive_entered.load()) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const bool premature_receive = receive_finished.load();
+    const auto pushed = sys_event_queue_push_by_id(first_queue, 0x123456789ABCDEF0ull, 2, 3, 4);
+    receive_thread.join();
+    if (pushed || premature_receive || receiver.gpr[3] || receiver.gpr[4] != 0x123456789ABCDEF0ull ||
+        receiver.gpr[5] != 2 || receiver.gpr[6] != 3 || receiver.gpr[7] != 4 ||
+        vm_read64(event_output + 8) != 0xA5A5A5A5A5A5A5A5ull) return 148;
+    const auto port_output = reserved_a + 0x8400;
+    auto connect_spu_group = [&](uint32_t group, uint32_t queue, uint64_t mask) {
+        ctx.gpr[11] = 251; ctx.gpr[3] = group; ctx.gpr[4] = queue;
+        ctx.gpr[5] = mask; ctx.gpr[6] = port_output; lv2_syscall(&ctx);
+        return (uint32_t)ctx.gpr[3];
+    };
+    vm_write32(port_output, 0xA5A5A5A5);
+    if (connect_spu_group(first_spu_group, first_queue, 2) != CELL_ESTAT ||
+        connect_spu_group(event_spu_group, 9999, 2) != CELL_ESRCH ||
+        connect_spu_group(event_spu_group, first_queue, 0) != CELL_EINVAL ||
+        vm_read32(port_output) != 0xA5A5A5A5) return 169;
+    if (connect_spu_group(event_spu_group, first_queue, 1ull << 63) ||
+        vm_read8(port_output) != 63 || vm_read8(port_output + 1) != 0xA5) return 170;
+    vm_write32(port_output, 0xA5A5A5A5);
+    if (connect_spu_group(event_spu_group, first_queue, 1ull << 63) != CELL_EISCONN ||
+        vm_read32(port_output) != 0xA5A5A5A5 ||
+        connect_spu_group(event_spu_group, first_queue, (1ull << 63) | 2) || vm_read8(port_output) != 1) return 171;
+    static spu_context event_spu{};
+    spu_context_init(&event_spu, event_spu_thread);
+    event_spu.spu_id = event_spu_thread; event_spu.spu_group_id = event_spu_group;
+    spu_channel_write(&event_spu.ch_out_mbox, 0xCAFEBABE);
+    if (!g_spu_user_event_hook || !g_spu_user_event_hook(&event_spu, 0x3F001234) ||
+        event_spu.ch_out_mbox.count || event_spu.ch_in_mbox.count != 1 || event_spu.ch_in_mbox.value) return 172;
+    ctx.gpr[11] = 130; ctx.gpr[3] = first_queue; ctx.gpr[4] = 0; ctx.gpr[5] = 2000; lv2_syscall(&ctx);
+    if (ctx.gpr[3] || ctx.gpr[4] != 0xFFFFFFFF53505501ull || ctx.gpr[5] != event_spu_thread ||
+        ctx.gpr[6] != 0x3F00001234ull || ctx.gpr[7] != 0xCAFEBABE) return 173;
+    auto connect_lifecycle = [&](uint32_t group, uint32_t queue, uint32_t type) {
+        ctx.gpr[11] = 185; ctx.gpr[3] = group; ctx.gpr[4] = queue; ctx.gpr[5] = type; lv2_syscall(&ctx);
+        return (uint32_t)ctx.gpr[3];
+    };
+    if (connect_lifecycle(9999, first_queue, 2) != CELL_ESRCH ||
+        connect_lifecycle(event_spu_group, first_queue, 3) != CELL_EINVAL ||
+        connect_lifecycle(event_spu_group, first_queue, 4) != CELL_EINVAL ||
+        connect_lifecycle(event_spu_group, 9999, 2) != CELL_ESRCH) return 192;
+    if (connect_lifecycle(event_spu_group, first_queue, 2) ||
+        connect_lifecycle(event_spu_group, 9999, 2) != CELL_EBUSY ||
+        connect_lifecycle(event_spu_group, unmatched_queue, 1)) return 193;
+    ctx.gpr[11] = 186; ctx.gpr[3] = event_spu_group; ctx.gpr[4] = 2; lv2_syscall(&ctx);
+    if (ctx.gpr[3] || connect_lifecycle(event_spu_group, first_queue, 2) ||
+        connect_lifecycle(event_spu_group, unmatched_queue, 1) != CELL_EBUSY) return 194;
+    ctx.gpr[11] = 130; ctx.gpr[3] = unmatched_queue; ctx.gpr[4] = 0; ctx.gpr[5] = 200; lv2_syscall(&ctx);
+    if ((uint32_t)ctx.gpr[3] != CELL_ETIMEDOUT) return 195;
+    const u32 thread_words[] = {(0x00du << 21) | (29u << 7) | 7u,
+        (0x10du << 21) | (28u << 7) | 7u, 0x102u, 0x40200000u};
+    for (u32 i = 0; i < 4; ++i) vm_write32(image_source + 128 + i * 4, thread_words[i]);
+    spu_begin_image(901); thread_spu_recomp_register(); spu_begin_image(0);
+    spu_workload_register_img(spu_workload_fingerprint(vm_base + image_source, 144), thread_spu_func_00000100, 901, "own thread exit");
+    const spu_overlay_code_segment thread_code{0x100, 16, vm_base + image_source + 128};
+    if (!spu_overlay_register_initial_image(901, &thread_code, 1)) return 203;
+    ctx.gpr[11] = 173; ctx.gpr[3] = event_spu_group; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 204;
+    ctx.gpr[11] = 130; ctx.gpr[3] = unmatched_queue; ctx.gpr[4] = 0; ctx.gpr[5] = 1000; lv2_syscall(&ctx);
+    if (ctx.gpr[3] || ctx.gpr[4] != 0xFFFFFFFF53505500ull || ctx.gpr[5] != event_spu_group || ctx.gpr[6] || ctx.gpr[7]) return 205;
+    std::atomic<bool> join_entered{false}, join_finished{false};
+    u32 join_result = UINT32_MAX;
+    const auto join_cause = reserved_a + 0x9500, join_status = join_cause + 4;
+    vm_write32(join_cause, 0xA5A5A5A5); vm_write32(join_status, 0xA5A5A5A5);
+    std::thread group_joiner([&] {
+        ppu_context local{}; local.thread_id = 120; local.gpr[1] = 0xD033FFF0;
+        local.gpr[11] = 178; local.gpr[3] = event_spu_group;
+        local.gpr[4] = join_cause; local.gpr[5] = join_status;
+        join_entered.store(true); lv2_syscall(&local);
+        join_result = (u32)local.gpr[3]; join_finished.store(true);
+    });
+    while (!join_entered.load()) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const bool joined_early = join_finished.load() || vm_read32(join_cause) != 0xA5A5A5A5 || vm_read32(join_status) != 0xA5A5A5A5;
+    // Internal mailbox delivery; guest syscall 190 retains its separate audit gate.
+    ctx.gpr[11] = 190; ctx.gpr[3] = event_spu_thread; ctx.gpr[4] = 42;
+    if (!lv2_try_syscall(&ctx) || ctx.gpr[3]) std::abort();
+    group_joiner.join();
+    if (joined_early || join_result || vm_read32(join_cause) != 2 || vm_read32(join_status) != 0) return 211;
+    const auto thread_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    do {
+        // Internal completion check; guest syscall 165 remains gated pending its full state audit.
+        ctx.gpr[11] = 165; ctx.gpr[3] = event_spu_thread; ctx.gpr[4] = thread_output;
+        if (!lv2_try_syscall(&ctx)) return 206;
+        if ((u32)ctx.gpr[3] != CELL_ESTAT) break;
+        std::this_thread::yield();
+    } while (std::chrono::steady_clock::now() < thread_deadline);
+    if (ctx.gpr[3] || vm_read32(thread_output) != 42) return 207;
+    ctx.gpr[11] = 173; ctx.gpr[3] = event_spu_group; lv2_syscall(&ctx);
+    if (ctx.gpr[3]) return 214;
+    ctx.gpr[11] = 130; ctx.gpr[3] = unmatched_queue; ctx.gpr[4] = 0; ctx.gpr[5] = 1000; lv2_syscall(&ctx);
+    if (ctx.gpr[3] || ctx.gpr[4] != 0xFFFFFFFF53505500ull || ctx.gpr[5] != event_spu_group) return 215;
+    ctx.gpr[11] = 190; ctx.gpr[3] = event_spu_thread; ctx.gpr[4] = 17;
+    if (!lv2_try_syscall(&ctx) || ctx.gpr[3]) return 216;
+    ctx.gpr[11] = 178; ctx.gpr[3] = event_spu_group; ctx.gpr[4] = join_cause; ctx.gpr[5] = join_status; lv2_syscall(&ctx);
+    if (ctx.gpr[3] || vm_read32(join_cause) != 2 || vm_read32(join_status)) return 217;
+    ctx.gpr[11] = 165; ctx.gpr[3] = event_spu_thread; ctx.gpr[4] = thread_output;
+    if (!lv2_try_syscall(&ctx) || ctx.gpr[3] || vm_read32(thread_output) != 17) return 218;
+    const auto command_start = vm_read32(gcm_context + 8);
+    const auto control = (u32)(uintptr_t)cellGcmGetControlRegister();
+    const auto previous_put = vm_read32(control), previous_flips = cellGcm_flip_request_count();
+    rsx_backend report_backend{}; report_backend.report = synthetic_report; report_backend.submit = synthetic_submit;
+    auto* previous_backend = rsx_get_backend(); rsx_set_backend(&report_backend);
+    ps3_hle_register(ps3_compute_nid("cellGcmSetFlipImmediate"), "cellGcmSetFlipImmediate", (void*)cellGcmSetFlipImmediate);
+    if (ps3_compute_nid("cellGcmSetDebugOutputLevel") != 0x51C9D62Bu) return 240;
+    for (u32 level = 0; level <= 2; ++level) call(ctx, "cellGcmSetDebugOutputLevel", level);
+    if (ps3_compute_nid("cellGcmGetFlipStatus") != 0x72A577CEu ||
+        ps3_compute_nid("cellGcmResetFlipStatus") != 0xB2E761D4u) return 241;
+    call(ctx, "cellGcmResetFlipStatus", 0);
+    call(ctx, "cellGcmGetFlipStatus", 0);
+    if (ctx.gpr[3] != CELL_GCM_FLIP_STATUS_WAITING) return 248;
+    cellGcmTickFlip();
+    call(ctx, "cellGcmGetFlipStatus", 0);
+    if (ctx.gpr[3] != CELL_GCM_FLIP_STATUS_WAITING || cellGcm_flip_request_count() != previous_flips) return 249;
+    call(ctx, "cellGcmSetFlipImmediate", 0);
+    if ((u32)ctx.gpr[3] != 0x802100FF || cellGcm_flip_request_count() != previous_flips) return 223;
+    call(ctx, "cellGcmSetFlipImmediate", 8);
+    if ((u32)ctx.gpr[3] != 0x802100FF || cellGcm_flip_request_count() != previous_flips) return 224;
+    ctx.gpr[4] = 7; call(ctx, "cellGcmSetPrepareFlip", gcm_context);
+    if ((int64_t)ctx.gpr[3] >= 0 || vm_read32(gcm_context + 8) != command_start) return 120;
+    ctx.gpr[4] = 0; call(ctx, "cellGcmSetPrepareFlip", gcm_context);
+    if (argc > 1 && std::string(argv[1]) == "gcm_prepared_multiple") {
+        ctx.gpr[4] = 0; call(ctx, "cellGcmSetPrepareFlip", gcm_context); return 225;
+    }
+    if (ctx.gpr[3] != 1 || vm_read32(command_start) != 0x0004E944 || vm_read32(command_start + 4) ||
+        vm_read32(gcm_context + 8) != command_start + 8 ||
+        vm_read32(control) != previous_put + 8 || cellGcm_flip_request_count() != previous_flips ||
+        cellGcm_take_flip_pending()) return 121;
+    call(ctx, "cellGcmSetFlipImmediate", 0);
+    if ((u32)ctx.gpr[3] != 0x802100FF) return 226;
+    call(ctx, "cellGcmSetFlipImmediate", 1);
+    if (ctx.gpr[3] || cellGcm_take_flip_pending()) return 227;
+    cellGcmTickFlip();
+    if (cellGcm_flip_request_count() != previous_flips + 1 || cellGcm_take_flip_pending()) return 122;
+    if (argc > 1 && std::string(argv[1]) == "gcm_prepared_backend_missing") report_backend.submit = nullptr;
+    cellGcm_rsx_process_fifo();
+    if (synthetic_submits != 1 || cellGcm_flip_request_count() != previous_flips + 1 || !cellGcm_take_flip_pending() ||
+        cellGcm_take_flip_pending()) return 123;
+    cellGcmTickFlip(); ppu_gcm_pump();
+    if (cellGcmGetFlipStatus()) return 228;
+    for (u32 ordinal = 2; ordinal <= 8; ++ordinal) {
+        ctx.gpr[4] = 0; call(ctx, "cellGcmSetPrepareFlip", gcm_context);
+        const u32 index = ordinal & 7;
+        if (ctx.gpr[3] != index || cellGcm_take_flip_pending()) return 229;
+        cellGcm_rsx_process_fifo();
+        if (cellGcm_take_flip_pending() || cellGcm_flip_request_count() != previous_flips + ordinal - 1) return 230;
+        call(ctx, "cellGcmSetFlipImmediate", index);
+        if (ctx.gpr[3] || !cellGcm_take_flip_pending() || cellGcm_flip_request_count() != previous_flips + ordinal) return 231;
+        cellGcmTickFlip(); ppu_gcm_pump();
+        if (cellGcmGetFlipStatus()) return 232;
+    }
+    auto report_method = [&](u32 method, u32 argument) {
+        const auto cursor = vm_read32(gcm_context + 8);
+        vm_write32(cursor, (1u << 18) | method); vm_write32(cursor + 4, argument);
+        vm_write32(gcm_context + 8, cursor + 8); vm_write32(control, cursor + 8 - 0x200000);
+        cellGcm_rsx_process_fifo();
+    };
+    report_method(0x17C8, 1); report_method(0x17CC, 1);
+    report_method(0x1800, (1u << 24) | (7 * 16));
+    call(ctx, "cellGcmGetTimeStamp", 7);
+    if (ctx.gpr[3] != 0x12345678ABCDEF01ull || cellGcmGetReportDataAddress(7)->value != 0x89ABCDEF) return 208;
+    synthetic_report_target = reserved_a + 0x9000;
+    std::memset(vm_base + synthetic_report_target - 1, 0xA5, 18);
+    report_method(0x1A8, 0xBAD68000);
+    report_method(0x1800, (1u << 24) | (mapped_io + 0x9000));
+    if (synthetic_report_early || synthetic_report_calls != 4 || vm_read64(synthetic_report_target) != 0x12345678ABCDEF01ull ||
+        vm_read32(synthetic_report_target + 8) != 0x89ABCDEF || vm_read32(synthetic_report_target + 12) ||
+        vm_read8(synthetic_report_target - 1) != 0xA5 || vm_read8(synthetic_report_target + 16) != 0xA5) return 209;
+    report_method(0x1A8, 0x66626660); rsx_set_backend(previous_backend);
+    ctx.gpr[4] = 0x21000; ctx.gpr[5] = 0x22000; ctx.gpr[6] = 0x23000;
+    call(ctx, "_sys_spu_printf_initialize", 0x20000);
+    if (ctx.gpr[3] || ps3_spu_printf_callback(0) != 0x20000 ||
+        ps3_spu_printf_callback(1) != 0x21000 || ps3_spu_printf_callback(2) != 0x22000 ||
+        ps3_spu_printf_callback(3) != 0x23000 || ps3_spu_printf_callback(4)) return 124;
+    call(ctx, "_sys_spu_printf_finalize", 0);
+    if (ctx.gpr[3] || ps3_spu_printf_callback(0) || ps3_spu_printf_callback(1) ||
+        ps3_spu_printf_callback(2) || ps3_spu_printf_callback(3)) return 125;
+    call(ctx, "_sys_spu_printf_attach_group", first_spu_group);
+    if ((uint32_t)ctx.gpr[3] != 0x8001000F) return 166;
+    const auto printf_opd = reserved_a + 0x8000;
+    vm_write32(printf_opd, 0x12380); vm_write32(printf_opd + 4, 0x12340000);
+    ctx.gpr[4] = printf_opd; ctx.gpr[5] = printf_opd; ctx.gpr[6] = printf_opd;
+    call(ctx, "_sys_spu_printf_initialize", printf_opd);
+    const auto original_toc = ctx.gpr[2], original_stack = ctx.gpr[1], original_tls = ctx.gpr[13];
+    for (const char* name : {"_sys_spu_printf_attach_group", "_sys_spu_printf_detach_group",
+         "_sys_spu_printf_attach_thread", "_sys_spu_printf_detach_thread"}) {
+        ctx.gpr[4] = 0; call(ctx, name, first_spu_group);
+        if (ctx.gpr[3] != first_spu_group || ctx.gpr[1] != original_stack || ctx.gpr[2] != original_toc ||
+            ctx.gpr[13] != original_tls || callback_tls != original_tls || callback_tid != ctx.thread_id ||
+            callback_toc != 0x12340000 || g_active_ctx) return 167;
+    }
+    call(ctx, "_sys_spu_printf_finalize", 0);
+    vm_write32(0x33028, 0x40);
+    call(ctx, "cellSpursAttributeEnableSpuPrintfIfAvailable", 0x33000);
+    if (ctx.gpr[3] || vm_read32(0x33028) != 0x10000040) return 126;
+    call(ctx, "cellSpursAttributeEnableSpuPrintfIfAvailable", 0x33001);
+    if ((int64_t)ctx.gpr[3] >= 0 || vm_read32(0x33028) != 0x10000040) return 127;
+    ctx.gpr[4] = 0x18; call(ctx, "cellSpursAttributeSetSpuThreadGroupType", 0x33000);
+    if (ctx.gpr[3] || vm_read32(0x33028) != 0x30000040) return 128;
+    ctx.gpr[4] = 99; call(ctx, "cellSpursAttributeSetSpuThreadGroupType", 0x33000);
+    if ((int64_t)ctx.gpr[3] >= 0 || vm_read32(0x33028) != 0x30000040) return 129;
+    ctx.gpr[4] = 0; call(ctx, "cellSpursAttributeSetSpuThreadGroupType", 0x33000);
+    if (ctx.gpr[3] || vm_read32(0x33028) != 0x10000040) return 130;
+    vm_write32(0x33028, 0x40000040);
+    ctx.gpr[4] = 0x18; call(ctx, "cellSpursAttributeSetSpuThreadGroupType", 0x33000);
+    if ((int64_t)ctx.gpr[3] >= 0 || vm_read32(0x33028) != 0x40000040) return 131;
+    const auto bulk = reserved_a + 0x3078, bulk_source = reserved_a + 0x3200;
+    call(ctx, "cellGcmGetTimeStamp", 2047);
+    if (ctx.gpr[3]) return 199;
+    auto* report = cellGcmGetReportDataAddress(2047);
+    if (!report) return 200;
+    report->timestamp = 0x12345678ABCDEF01ull;
+    call(ctx, "cellGcmGetTimeStamp", 2047);
+    if (ctx.gpr[3] != 0x12345678ABCDEF01ull || report->timestamp != ctx.gpr[3]) return 201;
+    call(ctx, "cellGcmGetTimeStamp", 2047);
+    if (ctx.gpr[3] != 0x12345678ABCDEF01ull) return 202;
+    std::memcpy(vm_base + bulk_source, "own-absent-module", 18);
+    ctx.gpr[4] = 0; ctx.gpr[5] = 0; call(ctx, "sys_prx_get_module_id_by_name", bulk_source);
+    if ((s32)ctx.gpr[3] != (s32)0x8001112E) return 180;
+    vm_write32(bulk, 0xCAFEBABE);
+    ctx.gpr[4] = 0; ctx.gpr[5] = bulk; call(ctx, "sys_prx_get_module_id_by_name", bulk_source);
+    if ((s32)ctx.gpr[3] != (s32)0x80010002 || vm_read32(bulk) != 0xCAFEBABE) return 181;
+    ctx.gpr[4] = 1; ctx.gpr[5] = 0; call(ctx, "sys_prx_get_module_id_by_name", bulk_source);
+    if ((s32)ctx.gpr[3] != (s32)0x80010002) return 182;
+    ctx.gpr[4] = 0; call(ctx, "sys_prx_get_module_id_by_name", 0);
+    if ((s32)ctx.gpr[3] != (s32)0x80010002) return 183;
+    std::memcpy(vm_base + bulk_source, "own-string", 11);
+    vm_write8(bulk - 1, 0x12); vm_write8(bulk + 11, 0x34);
+    ctx.gpr[4] = bulk_source; call(ctx, "_sys_strcpy", bulk);
+    if (ctx.gpr[3] != bulk || std::memcmp(vm_base + bulk, "own-string", 11) ||
+        vm_read8(bulk - 1) != 0x12 || vm_read8(bulk + 11) != 0x34) return 152;
+    std::memcpy(vm_base + bulk_source, "-tail", 6); vm_write8(bulk + 16, 0x56);
+    ctx.gpr[4] = bulk_source; call(ctx, "_sys_strcat", bulk);
+    if (ctx.gpr[3] != bulk || std::memcmp(vm_base + bulk, "own-string-tail", 16) ||
+        vm_read8(bulk - 1) != 0x12 || vm_read8(bulk + 16) != 0x56) return 153;
+    std::memcpy(vm_base + bulk_source, "XYZ", 3); vm_write8(bulk + 18, 0x78);
+    ctx.gpr[4] = bulk_source; ctx.gpr[5] = 2; call(ctx, "_sys_strncat", bulk);
+    if (ctx.gpr[3] != bulk || std::memcmp(vm_base + bulk, "own-string-tailXY", 18) ||
+        vm_read8(bulk + 18) != 0x78) return 159;
+    call(ctx, "_sys_strlen", bulk);
+    if (ctx.gpr[3] != 17) return 160;
+    vm_write8(bulk - 1, 0x12); vm_write8(bulk + 32, 0x34);
+    static ppu_context reserved_ppu{};
+    reserved_ppu.reserve_addr = (bulk & ~127u) + 128 + 80;
+    ppu_resv_register(&reserved_ppu);
+    static spu_context reserved_spu{};
+    reserved_spu.resv_ea = bulk & ~127u; reserved_spu.resv_valid = 1;
+    spu_lockline_lock(); spu_coh_reserve(&reserved_spu, bulk); spu_lockline_unlock();
+    ctx.gpr[4] = 0xA5; ctx.gpr[5] = 32; call(ctx, "_sys_memset", bulk);
+    if (ctx.gpr[3] != bulk || vm_read8(bulk - 1) != 0x12 || vm_read8(bulk + 32) != 0x34 ||
+        reserved_ppu.reserve_addr <= UINT32_MAX || reserved_spu.resv_valid || !(reserved_spu.event_status & SPU_EVENT_LR)) return 132;
+    for (unsigned i = 0; i < 32; ++i) if (vm_read8(bulk + i) != 0xA5) return 133;
+    g_active_ctx = &reserved_ppu;
+    if (ppu_stwcx32((bulk & ~127u) + 128 + 80, 0, 1)) return 134;
+    g_active_ctx = nullptr;
+    spu_coh_unregister(&reserved_spu);
+    std::memset(vm_base + bulk_source, 0x5A, 32);
+    ctx.gpr[4] = bulk_source; ctx.gpr[5] = 32; call(ctx, "_sys_memcpy", bulk);
+    if (ctx.gpr[3] != bulk || std::memcmp(vm_base + bulk, vm_base + bulk_source, 32) ||
+        vm_read8(bulk - 1) != 0x12 || vm_read8(bulk + 32) != 0x34) return 135;
+    reserved_ppu.reserve_addr = bulk & ~127u;
+    reserved_spu.resv_ea = bulk & ~127u; reserved_spu.resv_valid = 1; reserved_spu.event_status = 0;
+    spu_lockline_lock(); spu_coh_reserve(&reserved_spu, bulk); spu_lockline_unlock();
+    const u8 own_host_payload[16] = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16};
+    ppu_write_coherent(bulk, own_host_payload, sizeof own_host_payload);
+    if (std::memcmp(vm_base + bulk, own_host_payload, sizeof own_host_payload) ||
+        reserved_ppu.reserve_addr <= UINT32_MAX || reserved_spu.resv_valid || !(reserved_spu.event_status & SPU_EVENT_LR)) return 210;
+    spu_coh_unregister(&reserved_spu);
+    vm_shutdown();
+    std::puts("Verified first-callback retention, real mutual exclusion and monotonic clock");
+    return 0;
+}

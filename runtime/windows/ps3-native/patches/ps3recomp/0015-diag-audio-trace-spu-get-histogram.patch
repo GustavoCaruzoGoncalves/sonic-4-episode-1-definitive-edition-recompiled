@@ -1,0 +1,39 @@
+diff --git a/runtime/spu/spu_dma.h b/runtime/spu/spu_dma.h
+index f04d8f6..4d956ba 100644
+--- a/runtime/spu/spu_dma.h
++++ b/runtime/spu/spu_dma.h
+@@ -1361,9 +1361,19 @@ static inline int mfc_submit(mfc_engine* mfc, spu_context* spu, uint32_t cmd)
+           int slot = -1;
+           for (int i = 0; i < nids; i++) if (ids[i] == id) slot = i;
+           if (slot < 0 && nids < 8) { slot = nids; ids[nids++] = id; }
++          /* Per-MB GET histogram: a music voice reads ADX from the stream
++           * ring, which a largest-transfer sample cannot show. */
++          static uint32_t hkey[8][24], hn[8][24], hb[8][24], hcnt[8];
+           if (slot >= 0) {
+               if ((cmd & 0xF0) == 0x20 && size > maxput[slot]) maxput[slot] = size;
+               if ((cmd & 0xF0) == 0x40 && size > maxget[slot]) { maxget[slot] = size; getea[slot] = (uint32_t)ea; }
++              if ((cmd & 0xF0) == 0x40) {
++                  const uint32_t key = (uint32_t)ea >> 20;
++                  uint32_t k = 0;
++                  while (k < hcnt[slot] && hkey[slot][k] != key) k++;
++                  if (k == hcnt[slot] && k < 24) { hkey[slot][k] = key; hn[slot][k] = 0; hb[slot][k] = 0; hcnt[slot]++; }
++                  if (k < 24) { hn[slot][k]++; hb[slot][k] += size; }
++              }
+           }
+           extern unsigned long long ps3_ms_now(void);
+           const unsigned long long now = ps3_ms_now();
+@@ -1376,6 +1386,14 @@ static inline int mfc_submit(mfc_engine* mfc, spu_context* spu, uint32_t cmd)
+                       fprintf(stderr, " id=0x%X put=0x%X get=0x%X@%08X",
+                               ids[i], maxput[i], maxget[i], getea[i]);
+               fprintf(stderr, "\n");
++              for (int i = 0; i < nids; i++) {
++                  if (!hcnt[i]) continue;
++                  fprintf(stderr, "[spu-gethist] id=0x%X", ids[i]);
++                  for (uint32_t k = 0; k < hcnt[i]; k++)
++                      fprintf(stderr, " %03X:%u/%u", hkey[i][k], hn[i][k], hb[i][k]);
++                  fprintf(stderr, "\n");
++                  hcnt[i] = 0;
++              }
+               memset(maxput, 0, sizeof maxput);
+               memset(maxget, 0, sizeof maxget);
+           }

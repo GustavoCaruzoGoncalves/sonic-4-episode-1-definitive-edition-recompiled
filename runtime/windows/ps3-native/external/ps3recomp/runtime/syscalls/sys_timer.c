@@ -1,0 +1,894 @@
+#ifdef PS3_NATIVE_STRICT
+#include "native_scheduler.h"
+#else
+#define ppu_scheduler_block_current() ((void)0)
+#endif
+/*
+ * ps3recomp - Timer and time syscalls (implementation)
+ */
+
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE /* tm_gmtoff on glibc */
+#endif
+#include "sys_timer.h"
+#include "sys_ppu_thread.h"   /* ppu_thread_note_block */
+#include <time.h>
+#include <errno.h>
+#include "sys_event.h"
+#include "../memory/vm.h"
+#include <stdlib.h>   /* getenv -- an implicit decl returns int, truncating the pointer */
+#include <string.h>
+#include <stdlib.h>
+#include "ps3emu/log_first.h"
+#ifdef __APPLE__
+#include <mach/mach_time.h>
+#endif
+#ifndef _WIN32
+#include <sched.h>    /* sched_yield: the opt-in short-usleep yield */
+#endif
+#include "ps3emu/thread_name.h"
+
+/* ---------------------------------------------------------------------------
+ * Globals
+ * -----------------------------------------------------------------------*/
+sys_timer_info g_sys_timers[SYS_TIMER_MAX];
+
+#ifdef _WIN32
+static LARGE_INTEGER s_qpc_freq;
+static LARGE_INTEGER s_timebase_origin;
+static INIT_ONCE s_qpc_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK qpc_initialize(PINIT_ONCE once, PVOID parameter, PVOID* context)
+{
+    (void)once; (void)parameter; (void)context;
+    QueryPerformanceFrequency(&s_qpc_freq);
+    QueryPerformanceCounter(&s_timebase_origin);
+    return TRUE;
+}
+
+static void ensure_qpc_init(void)
+{
+    InitOnceExecuteOnce(&s_qpc_once, qpc_initialize, NULL, NULL);
+}
+
+int64_t lv2_usec_deadline(uint64_t usec)
+{
+    LARGE_INTEGER now;
+    ensure_qpc_init();
+    QueryPerformanceCounter(&now);
+    return now.QuadPart +
+        (int64_t)((usec * (uint64_t)s_qpc_freq.QuadPart) / 1000000ULL);
+}
+
+int lv2_deadline_passed(int64_t deadline)
+{
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    return now.QuadPart >= deadline;
+}
+#endif
+
+/* ---------------------------------------------------------------------------
+ * PPU timebase (mftb/mftbu) -- THE guest clock.
+ *
+ * One global monotonic counter scaled to the PS3 timebase (79.8 MHz),
+ * counted from host boot. The old lifter emission was a per-call-site
+ * static that advanced 16667 ticks PER READ -- not a clock at all: every
+ * guest timing loop (media pacers, throttles, profilers) computed garbage
+ * from it, and each call site had a PRIVATE counter that only moved when
+ * polled. Overflow-safe split multiply (rem < qpf, so
+ * rem * 79.8e6 < ~8e14 << 2^63).
+ * -----------------------------------------------------------------------*/
+uint64_t ppu_timebase_now(void)
+{
+#ifdef _WIN32
+    /* Counted from HOST boot, as the PS3 timebase counts from console boot
+     * and as the POSIX path below does. A per-process anchor made every
+     * launch start at 0, so the upper word read 0 for the first ~54 s and
+     * clock-derived seeds repeated run to run. */
+    ensure_qpc_init();
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    uint64_t d = (uint64_t)(now.QuadPart - s_timebase_origin.QuadPart);
+    uint64_t q = (uint64_t)s_qpc_freq.QuadPart;
+    return (d / q) * PS3_TIMEBASE_FREQ + (d % q) * PS3_TIMEBASE_FREQ / q;
+#else
+    const uint64_t ns = host_monotonic_ns();
+    return (ns / 1000000000ull) * PS3_TIMEBASE_FREQ +
+           (ns % 1000000000ull) * PS3_TIMEBASE_FREQ / 1000000000ull;
+#endif
+}
+
+/* Microseconds of guest system time (sys_time_get_system_time). On Windows
+ * it counts from the first read, elsewhere it is the host monotonic clock.
+ * cellGcmGetLastFlipTime stamps flips with it too: titles pace frames as
+ * period - (system time - last flip time), so the two must share clock and
+ * unit (the flip stamp used to be absolute QPC nanoseconds, which made that
+ * difference meaningless and every such limiter sleep its whole period). */
+uint64_t ps3_system_time_us(void)
+{
+#ifdef _WIN32
+    /* Time since host boot (#788), as on POSIX: anchoring at the first call
+     * gave every launch the same small values and so the same RNG seeds. */
+    ensure_qpc_init();
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    uint64_t d = (uint64_t)now.QuadPart;
+    uint64_t q = (uint64_t)s_qpc_freq.QuadPart;
+    return (d / q) * 1000000ull + (d % q) * 1000000ull / q;
+#else
+    return host_monotonic_ns() / 1000ull;
+#endif
+}
+
+#ifndef _WIN32
+uint64_t host_monotonic_ns(void)
+{
+#ifdef __APPLE__
+    static uint32_t numer, denom;
+    if (!denom) {                       /* benign race: same values either way */
+        mach_timebase_info_data_t tb;
+        mach_timebase_info(&tb);
+        numer = tb.numer; denom = tb.denom;
+    }
+    const uint64_t t = mach_absolute_time();
+    /* Split so t * numer cannot overflow (numer is 125 on Apple silicon). */
+    return (t / denom) * numer + (t % denom) * numer / denom;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+#endif
+}
+#endif
+
+static void write_be32(uint32_t addr, uint32_t val)
+{
+    uint32_t* p = (uint32_t*)vm_to_host(addr);
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ || defined(_WIN32)
+    val = ((val >> 24) & 0xFF) | ((val >> 8) & 0xFF00) |
+          ((val <<  8) & 0xFF0000) | ((val << 24) & 0xFF000000u);
+#endif
+    *p = val;
+}
+
+static void write_be64(uint32_t addr, uint64_t val)
+{
+    uint64_t* p = (uint64_t*)vm_to_host(addr);
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ || defined(_WIN32)
+    val = ((val >> 56) & 0xFFULL) |
+          ((val >> 40) & 0xFF00ULL) |
+          ((val >> 24) & 0xFF0000ULL) |
+          ((val >>  8) & 0xFF000000ULL) |
+          ((val <<  8) & 0xFF00000000ULL) |
+          ((val << 24) & 0xFF0000000000ULL) |
+          ((val << 40) & 0xFF000000000000ULL) |
+          ((val << 56) & 0xFF00000000000000ULL);
+#endif
+    *p = val;
+}
+
+/* ---------------------------------------------------------------------------
+ * sys_timer_usleep
+ *
+ * r3 = microseconds
+ * -----------------------------------------------------------------------*/
+int64_t sys_timer_usleep(ppu_context* ctx)
+{
+    uint64_t usec = LV2_ARG_U64(ctx, 0);
+    if (usec > INT64_MAX / 10u) return (int64_t)(int32_t)CELL_EINVAL;
+    ppu_thread_note_block(ctx->thread_id);   /* PS3_PRIO_START */
+    { extern unsigned long long ps3_qpc_us(void);
+      static int n=0; if (PS3_LOG_FIRST(n, 60))
+        fprintf(stderr, "[WAIT] t=%lluus timer_usleep(%llu us) lr=0x%08llX cia=0x%08llX\n", ps3_qpc_us(),
+        (unsigned long long)usec, (unsigned long long)ctx->lr, (unsigned long long)ctx->cia); }
+    /* PS3_POLLTOP=<seconds>: name the usleep poll sites.
+     *
+     * A title that is "hung" is usually not blocked on anything -- every thread
+     * is spinning on sys_timer_usleep waiting for a flag, and [BLOCKSUM] only
+     * says "syscall 141, 12s". This histograms the callers over a window and
+     * prints the top ones, so the answer is a guest address rather than a
+     * count. Keyed on ctx->lr: a host-stack backtrace through lifted code has
+     * no unwind tables and invents chains (see the Guitar Hero III writeup),
+     * and lr is the only guest chain that survives.
+     *
+     * Deliberately unlocked: the counts are a diagnostic, and a lost increment
+     * under a race cannot change which site is at the top of a 30k-per-second
+     * poll. */
+    { static long s_pt = -1;
+      if (s_pt < 0) { const char* e = getenv("PS3_POLLTOP");
+                      s_pt = e ? (long)strtoul(e, 0, 10) : 0;
+                      if (s_pt < 0) s_pt = 0; }
+      if (s_pt > 0) {
+        enum { PT_MAX = 128 };
+        static uint32_t pt_lr[PT_MAX]; static uint32_t pt_n[PT_MAX];
+        static uint64_t pt_us[PT_MAX]; static int pt_used = 0;
+        static uint32_t pt_tid[PT_MAX];
+        static unsigned long long pt_win = 0;
+        uint32_t lr = (uint32_t)ctx->lr;
+        int i = 0;
+        for (; i < pt_used; i++) if (pt_lr[i] == lr) break;
+        if (i == pt_used && pt_used < PT_MAX) {
+            pt_lr[pt_used] = lr;
+            /* The thread matters as much as the site: "who is waiting" is the
+             * half that says whether a poll is the engine idling or the main
+             * thread stuck. */
+            pt_tid[pt_used] = (uint32_t)ctx->thread_id;
+            pt_used++;
+        }
+        if (i < PT_MAX) { pt_n[i]++; pt_us[i] += usec; }
+        { extern unsigned long long ps3_qpc_us(void);
+          unsigned long long now = ps3_qpc_us();
+          if (!pt_win) pt_win = now;
+          else if (now - pt_win >= (unsigned long long)s_pt * 1000000ull) {
+            fprintf(stderr, "--- usleep poll sites (last %lds) ---\n", s_pt);
+            for (int k = 0; k < 8; k++) {
+              int best = -1;
+              for (int j = 0; j < pt_used; j++)
+                if (pt_n[j] && (best < 0 || pt_n[j] > pt_n[best])) best = j;
+              if (best < 0) break;
+              fprintf(stderr, "  %8u calls  %6llums slept  tid=%-3u lr=0x%08X\n",
+                      pt_n[best], (unsigned long long)(pt_us[best] / 1000),
+                      pt_tid[best], pt_lr[best]);
+              pt_n[best] = 0;
+            }
+            fflush(stderr);
+            for (int j = 0; j < pt_used; j++) { pt_n[j] = 0; pt_us[j] = 0; }
+            pt_win = now;
+          } } } }
+
+    /* PS3_WAIT_OBJ=<lr-hex>: when a usleep spin is reached from this return
+     * address, dump the registers and the object they point at. A poll loop
+     * tells you WHERE it is spinning; this tells you WHAT it is spinning on,
+     * which is the part you actually need to find who never releases it. */
+    { static long s_wo = -1;
+      if (s_wo < 0) { const char* e = getenv("PS3_WAIT_OBJ");
+                      s_wo = e ? (long)strtoul(e, 0, 16) : 0; }
+      if (s_wo && (uint32_t)ctx->lr == (uint32_t)s_wo) {
+        static int _n = 0;
+        if (PS3_LOG_FIRST(_n, 8)) {
+          /* Dump the words at EVERY plausible object register, not just r29.
+           * Which register holds the object is per-title -- r29 was right for
+           * the title this was written for and is a spin COUNTER in Guitar
+           * Hero III, where the object is in r30/r31. Printing one guess makes
+           * the tool silently report the wrong memory as "the thing it waits
+           * on", which is worse than printing nothing. */
+          fprintf(stderr, "[wait-obj] lr=0x%08X sleep=%lluus", (uint32_t)ctx->lr,
+                  (unsigned long long)usec);
+          static const int regs[] = { 28, 29, 30, 31, 3 };
+          for (unsigned ri = 0; ri < sizeof regs / sizeof regs[0]; ri++) {
+            const int r = regs[ri];
+            const uint32_t o = (uint32_t)ctx->gpr[r];
+            fprintf(stderr, "  r%d=0x%08X", r, o);
+            /* Only deref something that looks like a guest pointer: a small
+             * integer is a count, and dumping "memory at 4" is noise. */
+            if (vm_base && o >= 0x10000u) {
+              fprintf(stderr, "[");
+              for (int w = 0; w < 4; w++) {
+                const uint8_t* q = vm_base + o + (unsigned)w * 4u;
+                uint32_t v = ((uint32_t)q[0] << 24) | ((uint32_t)q[1] << 16) |
+                             ((uint32_t)q[2] << 8)  | (uint32_t)q[3];
+                fprintf(stderr, "%s%08X", w ? " " : "", v);
+              }
+              fprintf(stderr, "]");
+            }
+          }
+          fprintf(stderr, "\n"); fflush(stderr);
+        } } }
+
+    /* POLLSITE: resolve the host chain of the 1ms poller (LBP bringup) to
+     * guest functions -- names the stage that is starving. */
+    { static int _ps = -1; if (_ps < 0) _ps = getenv("POLLSITE") ? 12 : 0;
+      if (_ps > 0 && usec == 1000) { _ps--;
+        extern void ppu_log_host_chain(const char*);
+        ppu_log_host_chain("usleep1ms"); } }
+
+    if (usec) ppu_scheduler_block_current();
+#ifdef _WIN32
+    /* Use high-resolution sleep via waitable timer for better precision */
+    ensure_qpc_init();
+    LARGE_INTEGER sleep_start;
+    QueryPerformanceCounter(&sleep_start);
+    const uint64_t freq = (uint64_t)s_qpc_freq.QuadPart;
+    const uint64_t max_ticks = INT64_MAX - (uint64_t)sleep_start.QuadPart;
+    if (!freq || freq > UINT64_MAX / 1000000u || usec / 1000000u > max_ticks / freq)
+        return (int64_t)(int32_t)CELL_EINVAL;
+    const uint64_t whole_ticks = (usec / 1000000u) * freq;
+    const uint64_t tail_ticks = ((usec % 1000000u) * freq + 999999u) / 1000000u;
+    if (tail_ticks > max_ticks - whole_ticks) return (int64_t)(int32_t)CELL_EINVAL;
+    const int64_t deadline = sleep_start.QuadPart + whole_ticks + tail_ticks;
+    if (usec >= 1000) {
+        HANDLE timer = CreateWaitableTimerW(NULL, TRUE, NULL);
+        if (timer) {
+            LARGE_INTEGER due;
+            due.QuadPart = -((LONGLONG)usec * 10); /* 100ns units, negative = relative */
+            if (!SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE)) {
+                CloseHandle(timer); return (int64_t)(int32_t)CELL_EAGAIN;
+            }
+            DWORD waited = WaitForSingleObject(timer, INFINITE);
+            CloseHandle(timer);
+            if (waited != WAIT_OBJECT_0) return (int64_t)(int32_t)CELL_EAGAIN;
+        } else {
+            Sleep((DWORD)(usec / 1000 > 0xFFFFFFFEull ? 0xFFFFFFFEu : usec / 1000));
+        }
+    }
+    if (usec) {
+        /* Relative Windows timers can wake before the requested QPC duration.
+         * Enforce the remaining tail without delaying a sibling guest thread. */
+        LARGE_INTEGER now;
+        for (;;) {
+            QueryPerformanceCounter(&now);
+            if (now.QuadPart >= deadline) break;
+            SwitchToThread();
+        }
+    }
+#else
+    if (usec > 0) {
+        struct timespec ts;
+        ts.tv_sec  = (time_t)(usec / 1000000);
+        ts.tv_nsec = (long)((usec % 1000000) * 1000);
+        while (nanosleep(&ts, &ts) != 0) {
+            if (errno != EINTR) return (int64_t)(int32_t)CELL_EAGAIN;
+        }
+    }
+#endif
+
+    return CELL_OK;
+}
+
+/* ---------------------------------------------------------------------------
+ * sys_timer_sleep
+ *
+ * r3 = seconds
+ * -----------------------------------------------------------------------*/
+int64_t sys_timer_sleep(ppu_context* ctx)
+{
+    uint32_t sec = LV2_ARG_U32(ctx, 0);
+    ppu_thread_note_block(ctx->thread_id);   /* PS3_PRIO_START */
+
+#ifdef _WIN32
+    if (sec) ppu_scheduler_block_current();
+    Sleep(sec * 1000);
+#else
+    if (sec) ppu_scheduler_block_current();
+    sleep(sec);
+#endif
+
+    return CELL_OK;
+}
+
+/* ---------------------------------------------------------------------------
+ * sys_time_get_current_time
+ *
+ * r3 = pointer to receive seconds (u64*)
+ * r4 = pointer to receive nanoseconds (u64*)
+ * -----------------------------------------------------------------------*/
+/* LV2 144: r3/r4 point to signed BE32 minute offsets. The first is the
+ * standard UTC offset; the second is the current seasonal adjustment.
+ * Derive the adjustment instead of assuming every DST shift is 60 minutes. */
+int64_t sys_time_get_timezone(ppu_context* ctx)
+{
+    uint32_t zone_addr = LV2_ARG_PTR(ctx, 0);
+    uint32_t dst_addr = LV2_ARG_PTR(ctx, 1);
+    if (!zone_addr || !dst_addr || zone_addr > UINT32_MAX - 3 || dst_addr > UINT32_MAX - 3)
+        return (int32_t)CELL_EFAULT;
+
+    int32_t standard_minutes, daylight_minutes;
+#ifdef _WIN32
+    /* Ask the system, not the C runtime: _get_timezone and _get_dstbias do not exist in the msvcrt.dll that a
+     * MinGW-w64 toolchain with the msvcrt runtime links against. Bias is minutes west of UTC. */
+    TIME_ZONE_INFORMATION tz;
+    DWORD zone_id = GetTimeZoneInformation(&tz);
+    if (zone_id == TIME_ZONE_ID_INVALID)
+        return (int32_t)CELL_EAGAIN;
+    standard_minutes = -(int32_t)(tz.Bias + tz.StandardBias);
+    daylight_minutes = zone_id == TIME_ZONE_ID_DAYLIGHT ? -(int32_t)(tz.DaylightBias - tz.StandardBias) : 0;
+#else
+    time_t now = time(NULL);
+    struct tm local;
+    if (!localtime_r(&now, &local)) return (int32_t)CELL_EAGAIN;
+    daylight_minutes = 0;
+    if (local.tm_isdst > 0) {
+        struct tm standard = local;
+        standard.tm_isdst = 0;
+        time_t standard_epoch = mktime(&standard);
+        if (standard_epoch == (time_t)-1) return (int32_t)CELL_EAGAIN;
+        daylight_minutes = (int32_t)(difftime(standard_epoch, now) / 60);
+    }
+    standard_minutes = (int32_t)(local.tm_gmtoff / 60) - daylight_minutes;
+#endif
+    write_be32(zone_addr, (uint32_t)standard_minutes);
+    write_be32(dst_addr, (uint32_t)daylight_minutes);
+    return CELL_OK;
+}
+
+int64_t sys_time_get_current_time(ppu_context* ctx)
+{
+    uint32_t sec_addr  = LV2_ARG_PTR(ctx, 0);
+    uint32_t nsec_addr = LV2_ARG_PTR(ctx, 1);
+
+    uint64_t sec, nsec;
+
+    /* Wall time is UTC since the Unix epoch; QPC is only for elapsed time. */
+    struct timespec ts;
+    if (timespec_get(&ts, TIME_UTC) != TIME_UTC) return (int64_t)(int32_t)CELL_EIO;
+    sec = (uint64_t)ts.tv_sec;
+    nsec = (uint64_t)ts.tv_nsec;
+
+    if (sec_addr != 0) {
+        write_be64(sec_addr, sec);
+    }
+    if (nsec_addr != 0) {
+        write_be64(nsec_addr, nsec);
+    }
+
+    return CELL_OK;
+}
+
+/* ---------------------------------------------------------------------------
+ * sys_time_get_timebase_frequency
+ *
+ * Returns the PS3 timebase frequency in r3.
+ * -----------------------------------------------------------------------*/
+int64_t sys_time_get_timebase_frequency(ppu_context* ctx)
+{
+    (void)ctx;
+    return (int64_t)PS3_TIMEBASE_FREQ;
+}
+
+/* ---------------------------------------------------------------------------
+ * Periodic timer thread
+ * -----------------------------------------------------------------------*/
+
+/* Forward declaration */
+static void timer_send_event(sys_timer_info* t);
+
+/* Microseconds on a monotonic host clock: the timer's expiration times. */
+static uint64_t timer_now_us(void)
+{
+#ifdef _WIN32
+    static LARGE_INTEGER f;
+    if (!f.QuadPart) QueryPerformanceFrequency(&f);
+    LARGE_INTEGER n; QueryPerformanceCounter(&n);
+    return (uint64_t)(n.QuadPart / f.QuadPart) * 1000000ull +
+           (uint64_t)(n.QuadPart % f.QuadPart) * 1000000ull / (uint64_t)f.QuadPart;
+#else
+    return host_monotonic_ns() / 1000ull;
+#endif
+}
+
+#ifdef _WIN32
+typedef struct sys_timer_win_state {
+    SRWLOCK  lock;
+    HANDLE   wake_event;
+    HANDLE   wait_timer;
+    HANDLE   thread;
+    uint64_t gen;
+    int      destroyed;
+} sys_timer_win_state;
+
+static sys_timer_win_state s_win_timers[SYS_TIMER_MAX];
+
+static DWORD WINAPI timer_thread_proc(LPVOID param)
+{
+    sys_timer_info* t = (sys_timer_info*)param;
+    int slot = (int)(t - g_sys_timers);
+    sys_timer_win_state* ws = &s_win_timers[slot];
+    ps3_thread_name("lv2 timer");
+
+    for (;;) {
+        AcquireSRWLockExclusive(&ws->lock);
+        int destroyed = ws->destroyed;
+        int running   = t->running;
+        uint64_t period = t->period_usec;
+        uint64_t next_exp = t->next_expire;
+        uint64_t my_gen = ws->gen;
+        ReleaseSRWLockExclusive(&ws->lock);
+
+        if (destroyed)
+            break;
+
+        if (!running) {
+            WaitForSingleObject(ws->wake_event, INFINITE);
+            continue;
+        }
+
+        uint64_t now = timer_now_us();
+        if (next_exp > now) {
+            uint64_t wait_us = next_exp - now;
+            if (ws->wait_timer) {
+                LARGE_INTEGER due;
+                due.QuadPart = -(LONGLONG)(wait_us * 10ULL);
+                SetWaitableTimer(ws->wait_timer, &due, 0, NULL, NULL, FALSE);
+                HANDLE hs[2] = { ws->wake_event, ws->wait_timer };
+                DWORD rc = WaitForMultipleObjects(2, hs, FALSE, INFINITE);
+                if (rc == WAIT_OBJECT_0)
+                    continue; /* reconfigured or stopped */
+            } else {
+                DWORD ms = (DWORD)(wait_us / 1000ULL);
+                if (ms == 0) ms = 1;
+                DWORD rc = WaitForSingleObject(ws->wake_event, ms);
+                if (rc == WAIT_OBJECT_0)
+                    continue;
+            }
+        }
+
+        AcquireSRWLockExclusive(&ws->lock);
+        int fire = (!ws->destroyed && t->running && ws->gen == my_gen);
+        if (fire && t->next_expire <= timer_now_us()) {
+            /* Advance grid if timer_send_event doesn't (e.g. disconnected queue) */
+            if (t->event_queue_id <= 0 || t->event_queue_id > SYS_EVENT_QUEUE_MAX) {
+                t->next_expire += (period ? period : 1000ULL);
+                fire = 0;
+            }
+        }
+        ReleaseSRWLockExclusive(&ws->lock);
+
+        if (fire) {
+            timer_send_event(t);
+        }
+    }
+
+    return 0;
+}
+#else
+static void* timer_thread_proc(void* param)
+{
+    sys_timer_info* t = (sys_timer_info*)param;
+
+    pthread_mutex_lock(&t->mtx);
+    while (!t->stop_flag) {
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_sec  += (time_t)(t->period_usec / 1000000);
+        ts.tv_nsec += (long)((t->period_usec % 1000000) * 1000);
+        if (ts.tv_nsec >= 1000000000L) {
+            ts.tv_sec++;
+            ts.tv_nsec -= 1000000000L;
+        }
+
+        int rc = pthread_cond_timedwait(&t->cv, &t->mtx, &ts);
+        if (t->stop_flag) break;
+
+        if (rc == ETIMEDOUT) {
+            pthread_mutex_unlock(&t->mtx);
+            timer_send_event(t);
+            pthread_mutex_lock(&t->mtx);
+        }
+    }
+    pthread_mutex_unlock(&t->mtx);
+
+    return NULL;
+}
+#endif
+
+static void timer_send_event(sys_timer_info* t)
+{
+    if (t->event_queue_id <= 0 || t->event_queue_id > SYS_EVENT_QUEUE_MAX)
+        return;
+
+    /* lv2 (and RPCS3) deliver the connect's data1/data2 and, in data3, the
+     * EXPIRATION TIME -- which advances every period. It was 0 here, so a
+     * consumer that paces itself by the delta between ticks saw no time pass:
+     * Twisted Metal's BoomRangBuss audio driver wakes on this timer, derives
+     * how many blocks to service from data3, and serviced none, ever -- so
+     * brb_StartSession timed out and every later BRB request hung.
+     *
+     * The queue is pinned for the send (and a full queue drops the event):
+     * a destroy racing this callback must not reuse the queue's native lock. */
+    (void)sys_event_queue_push_periodic_by_id((uint32_t)t->event_queue_id, t->source,
+                                               t->data1, t->data2, &t->next_expire,
+                                               t->period_usec);
+}
+#ifdef PS3_SYNC_TEST_HOOKS
+void sys_timer_test_send_event(sys_timer_info* t)
+{
+    timer_send_event(t);
+}
+#endif
+
+/* ---------------------------------------------------------------------------
+ * sys_timer_create
+ *
+ * r3 = pointer to receive timer ID (u32*)
+ * -----------------------------------------------------------------------*/
+int64_t sys_timer_create(ppu_context* ctx)
+{
+    uint32_t id_out_addr = LV2_ARG_PTR(ctx, 0);
+
+    int slot = -1;
+    for (int i = 0; i < SYS_TIMER_MAX; i++) {
+        if (!g_sys_timers[i].active) { slot = i; break; }
+    }
+    if (slot < 0)
+        return (int64_t)(int32_t)CELL_EAGAIN;
+
+    sys_timer_info* t = &g_sys_timers[slot];
+    memset(t, 0, sizeof(*t));
+    t->active  = 1;
+    t->running = 0;
+    t->event_queue_id = 0;
+
+#ifdef _WIN32
+    t->stop_event    = NULL;
+    t->thread_handle = NULL;
+    t->timer_handle  = NULL;
+    {
+        sys_timer_win_state* ws = &s_win_timers[slot];
+        memset(ws, 0, sizeof(*ws));
+        InitializeSRWLock(&ws->lock);
+    }
+#else
+    pthread_mutex_init(&t->mtx, NULL);
+    pthread_cond_init(&t->cv, NULL);
+    t->stop_flag = 0;
+#endif
+
+    uint32_t timer_id = (uint32_t)(slot + 1);
+    if (id_out_addr != 0) {
+        write_be32(id_out_addr, timer_id);
+    }
+
+    return CELL_OK;
+}
+
+/* ---------------------------------------------------------------------------
+ * sys_timer_destroy
+ *
+ * r3 = timer_id
+ * -----------------------------------------------------------------------*/
+int64_t sys_timer_destroy(ppu_context* ctx)
+{
+    uint32_t timer_id = LV2_ARG_U32(ctx, 0);
+
+    if (timer_id == 0 || timer_id > SYS_TIMER_MAX)
+        return (int64_t)(int32_t)CELL_ESRCH;
+
+    sys_timer_info* t = &g_sys_timers[timer_id - 1];
+    if (!t->active)
+        return (int64_t)(int32_t)CELL_ESRCH;
+
+    /* Stop and tear down persistent worker thread if created */
+#ifdef _WIN32
+    {
+        int slot = (int)(timer_id - 1);
+        sys_timer_win_state* ws = &s_win_timers[slot];
+        AcquireSRWLockExclusive(&ws->lock);
+        t->running = 0;
+        ws->destroyed = 1;
+        ws->gen++;
+        HANDLE wake = ws->wake_event;
+        HANDLE thr  = ws->thread;
+        ws->thread  = NULL;
+        ReleaseSRWLockExclusive(&ws->lock);
+
+        if (wake) SetEvent(wake);
+        if (thr) {
+            WaitForSingleObject(thr, 3000);
+            CloseHandle(thr);
+        }
+        if (ws->wake_event) { CloseHandle(ws->wake_event); ws->wake_event = NULL; }
+        if (ws->wait_timer) { CloseHandle(ws->wait_timer); ws->wait_timer = NULL; }
+    }
+#else
+    if (t->running) {
+        t->running = 0;
+        pthread_mutex_lock(&t->mtx);
+        t->stop_flag = 1;
+        pthread_cond_signal(&t->cv);
+        pthread_mutex_unlock(&t->mtx);
+        pthread_join(t->thread, NULL);
+        pthread_mutex_destroy(&t->mtx);
+        pthread_cond_destroy(&t->cv);
+    }
+#endif
+
+    t->active = 0;
+    return CELL_OK;
+}
+
+/* ---------------------------------------------------------------------------
+ * sys_timer_connect_event_queue
+ *
+ * r3 = timer_id
+ * r4 = queue_id
+ * r5 = source
+ * r6 = data1
+ * -----------------------------------------------------------------------*/
+int64_t sys_timer_connect_event_queue(ppu_context* ctx)
+{
+    uint32_t timer_id = LV2_ARG_U32(ctx, 0);
+    uint32_t queue_id = LV2_ARG_U32(ctx, 1);
+    uint64_t source   = LV2_ARG_U64(ctx, 2);
+    uint64_t data1    = LV2_ARG_U64(ctx, 3);
+    uint64_t data2    = LV2_ARG_U64(ctx, 4);
+
+    if (timer_id == 0 || timer_id > SYS_TIMER_MAX)
+        return (int64_t)(int32_t)CELL_ESRCH;
+
+    sys_timer_info* t = &g_sys_timers[timer_id - 1];
+    if (!t->active)
+        return (int64_t)(int32_t)CELL_ESRCH;
+
+    if (queue_id == 0 || queue_id > SYS_EVENT_QUEUE_MAX)
+        return (int64_t)(int32_t)CELL_ESRCH;
+
+    t->event_queue_id = (int32_t)queue_id;
+    t->source         = source;
+    t->data1          = data1;
+    t->data2          = data2;
+
+    return CELL_OK;
+}
+
+/* ---------------------------------------------------------------------------
+ * sys_timer_disconnect_event_queue
+ *
+ * r3 = timer_id
+ * -----------------------------------------------------------------------*/
+int64_t sys_timer_disconnect_event_queue(ppu_context* ctx)
+{
+    uint32_t timer_id = LV2_ARG_U32(ctx, 0);
+
+    if (timer_id == 0 || timer_id > SYS_TIMER_MAX)
+        return (int64_t)(int32_t)CELL_ESRCH;
+
+    sys_timer_info* t = &g_sys_timers[timer_id - 1];
+    if (!t->active)
+        return (int64_t)(int32_t)CELL_ESRCH;
+
+    t->event_queue_id = 0;
+    return CELL_OK;
+}
+
+/* ---------------------------------------------------------------------------
+ * sys_timer_start
+ *
+ * r3 = timer_id
+ * r4 = base_time (absolute start time, 0 = now)
+ * r5 = period_usec
+ * -----------------------------------------------------------------------*/
+int64_t sys_timer_start(ppu_context* ctx)
+{
+    uint32_t timer_id    = LV2_ARG_U32(ctx, 0);
+    /* uint64_t base_time = LV2_ARG_U64(ctx, 1); -- ignored for now */
+    uint64_t period      = LV2_ARG_U64(ctx, 2);
+
+    if (timer_id == 0 || timer_id > SYS_TIMER_MAX)
+        return (int64_t)(int32_t)CELL_ESRCH;
+
+    sys_timer_info* t = &g_sys_timers[timer_id - 1];
+    if (!t->active)
+        return (int64_t)(int32_t)CELL_ESRCH;
+
+    if (t->running)
+        return (int64_t)(int32_t)CELL_EBUSY;
+
+    if (period == 0)
+        return (int64_t)(int32_t)CELL_EINVAL;
+
+#ifdef _WIN32
+    {
+        int slot = (int)(timer_id - 1);
+        sys_timer_win_state* ws = &s_win_timers[slot];
+        AcquireSRWLockExclusive(&ws->lock);
+        if (t->running) {
+            ReleaseSRWLockExclusive(&ws->lock);
+            return (int64_t)(int32_t)CELL_EBUSY;
+        }
+        t->period_usec = period;
+        t->running     = 1;
+        t->next_expire = timer_now_us() + period;
+        ws->gen++;
+        if (!ws->wake_event) {
+            ws->wake_event = CreateEventA(NULL, FALSE, FALSE, NULL);
+        }
+        if (!ws->wait_timer) {
+            ws->wait_timer = CreateWaitableTimerExW(
+                NULL, NULL,
+                0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */,
+                TIMER_ALL_ACCESS);
+        }
+        if (!ws->thread) {
+            ws->thread = CreateThread(NULL, 0, timer_thread_proc, t, 0, NULL);
+        }
+        HANDLE wake = ws->wake_event;
+        ReleaseSRWLockExclusive(&ws->lock);
+        if (wake) SetEvent(wake);
+    }
+#else
+    t->period_usec = period;
+    t->running     = 1;
+    t->next_expire = timer_now_us() + period;
+    t->stop_flag = 0;
+    pthread_create(&t->thread, NULL, timer_thread_proc, t);
+#endif
+
+    return CELL_OK;
+}
+
+/* ---------------------------------------------------------------------------
+ * sys_timer_stop
+ *
+ * r3 = timer_id
+ * -----------------------------------------------------------------------*/
+int64_t sys_timer_stop(ppu_context* ctx)
+{
+    uint32_t timer_id = LV2_ARG_U32(ctx, 0);
+
+    if (timer_id == 0 || timer_id > SYS_TIMER_MAX)
+        return (int64_t)(int32_t)CELL_ESRCH;
+
+    sys_timer_info* t = &g_sys_timers[timer_id - 1];
+    if (!t->active)
+        return (int64_t)(int32_t)CELL_ESRCH;
+
+#ifdef _WIN32
+    {
+        int slot = (int)(timer_id - 1);
+        sys_timer_win_state* ws = &s_win_timers[slot];
+        AcquireSRWLockExclusive(&ws->lock);
+        if (!t->running) {
+            ReleaseSRWLockExclusive(&ws->lock);
+            return CELL_OK;
+        }
+        t->running = 0;
+        ws->gen++;
+        HANDLE wake = ws->wake_event;
+        ReleaseSRWLockExclusive(&ws->lock);
+        if (wake) SetEvent(wake);
+    }
+#else
+    if (!t->running)
+        return CELL_OK;
+
+    t->running = 0;
+    pthread_mutex_lock(&t->mtx);
+    t->stop_flag = 1;
+    pthread_cond_signal(&t->cv);
+    pthread_mutex_unlock(&t->mtx);
+    pthread_join(t->thread, NULL);
+#endif
+
+    return CELL_OK;
+}
+
+/* ---------------------------------------------------------------------------
+ * Registration
+ *
+ * NOTE: There are syscall number collisions in the existing table:
+ *   SYS_TIMER_USLEEP (141) == SYS_EVENT_FLAG_WAIT (141)
+ *   SYS_TIMER_SLEEP  (142) == SYS_EVENT_FLAG_TRYWAIT (142)
+ *   SYS_TIME_GET_CURRENT_TIME (145) == SYS_EVENT_FLAG_CANCEL (145)
+ * The event flag handlers are registered separately and will win.
+ * Timer sleep/time functions should be called via wrapper functions
+ * or fixed syscall numbers should be assigned.
+ * For now, we register the timer-specific syscalls that don't collide.
+ * -----------------------------------------------------------------------*/
+void sys_timer_init(lv2_syscall_table* tbl)
+{
+    memset(g_sys_timers, 0, sizeof(g_sys_timers));
+
+#ifdef _WIN32
+    ensure_qpc_init();
+#endif
+
+    lv2_syscall_register(tbl, SYS_TIMER_CREATE,                   sys_timer_create);
+    lv2_syscall_register(tbl, SYS_TIMER_DESTROY,                  sys_timer_destroy);
+    lv2_syscall_register(tbl, SYS_TIMER_START,                    sys_timer_start);
+    lv2_syscall_register(tbl, SYS_TIMER_STOP,                     sys_timer_stop);
+    lv2_syscall_register(tbl, SYS_TIMER_CONNECT_EVENT_QUEUE,      sys_timer_connect_event_queue);
+    lv2_syscall_register(tbl, SYS_TIMER_DISCONNECT_EVENT_QUEUE,   sys_timer_disconnect_event_queue);
+
+    /* These have conflicting numbers with event flag syscalls.
+     * Register them here -- last registration wins. If events are
+     * registered after timers, the event handlers will override.
+     * The runtime should dispatch timer_usleep/sleep/get_current_time
+     * via direct function calls instead. */
+    lv2_syscall_register(tbl, SYS_TIME_GET_TIMEBASE_FREQUENCY, sys_time_get_timebase_frequency);
+    lv2_syscall_register(tbl, SYS_TIME_GET_TIMEZONE, sys_time_get_timezone);
+
+    /* Register these but be aware of collisions */
+    lv2_syscall_register(tbl, SYS_TIMER_USLEEP,            sys_timer_usleep);
+    lv2_syscall_register(tbl, SYS_TIMER_SLEEP,             sys_timer_sleep);
+    lv2_syscall_register(tbl, SYS_TIME_GET_CURRENT_TIME,   sys_time_get_current_time);
+}

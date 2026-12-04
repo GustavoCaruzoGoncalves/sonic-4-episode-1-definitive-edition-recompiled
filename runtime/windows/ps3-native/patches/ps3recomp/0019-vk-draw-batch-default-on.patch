@@ -1,0 +1,71 @@
+diff --git a/libs/video/rsx_vulkan_backend.c b/libs/video/rsx_vulkan_backend.c
+index 3ea754d..c33487c 100644
+--- a/libs/video/rsx_vulkan_backend.c
++++ b/libs/video/rsx_vulkan_backend.c
+@@ -4451,9 +4451,13 @@ static struct {
+ static int vk_eb_on(void)
+ {
+     if (s_eb.on >= 0) return s_eb.on;
++    /* Default ON: Sonic 4 Episode I Splash Hill measured ~8185 submit+wait/s
++     * without batching (drain ~11 ms, ~47 FPS) vs ~60 submits/s with it
++     * (drain ~2.5 ms, ~58 FPS). VK_DRAW_BATCH=0 restores the old path. */
+     const char* e = getenv("VK_DRAW_BATCH");
+     s_eb.on = 0;
+-    if (!e || *e != '1' || !s_g.on) return 0;
++    if (!s_g.on) return 0;
++    if (e && *e == '0') return 0; /* unset or 1 (or any other value) keeps the default on */
+     const char* m = getenv("VK_DRAW_BATCH_MAX");
+     s_eb.max_draws = m && atoi(m) > 0 ? (u32)atoi(m) : 512u;
+     if (s_eb.max_draws > VK_EB_MAX_SETS) s_eb.max_draws = VK_EB_MAX_SETS;
+@@ -4727,8 +4731,16 @@ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices,
+         vbuf = s_eb.vb.buf; ibuf = s_eb.ib.buf;
+         if (!s_eb_pending && vk_begin()) { vk_draw_audit("begin", 0, 0); return; }
+         /* Earlier draws of this batch may have rendered what this one samples
+-         * or blends over: order it after all of them. */
+-        vk_cmd_after_everything(s_vk.cmd);
++         * or blends over: order it after all of them. VK_DRAW_BATCH_FULL_BARRIER=0
++         * skips the per-draw full barrier (still barriers on flush/present); Sonic 4
++         * is the first measured case where the barrier cost is under test. */
++        { static int full_b = -1;
++          if (full_b < 0) {
++              const char* e = getenv("VK_DRAW_BATCH_FULL_BARRIER");
++              full_b = (!e || *e != '0') ? 1 : 0;
++              if (!full_b) VK_LOG("draw batching: per-draw full barrier off\n");
++          }
++          if (full_b) vk_cmd_after_everything(s_vk.cmd); }
+     } else {
+         if (s_eb_pending) vk_eng_flush();
+         if (vk_ensure_vertex_buffer(vbytes)) { vk_draw_audit("vertex-buffer", 0, 0); return; }
+diff --git a/runtime/ppu/ppu_loader.cpp b/runtime/ppu/ppu_loader.cpp
+index c206fd8..c0fec05 100644
+--- a/runtime/ppu/ppu_loader.cpp
++++ b/runtime/ppu/ppu_loader.cpp
+@@ -2127,6 +2127,28 @@ uint32_t vm_read32(uint64_t a) { if (vm_oob((uint32_t)a,4)) return 0; ppu_rwatch
+     if ((uint32_t)a == (VM_HLE_INJECT_BASE + 0x2008u)) { static int _rp=-1;
+         if(_rp<0){ const char* e=getenv("GCM_REFPOLL"); _rp=(e&&*e=='0')?0:1; }
+         if(_rp){ extern void cellGcm_ref_on_poll(void); cellGcm_ref_on_poll(); } }
++    /* GCM_POLL_STATS=1: rate of guest reads of the RSX control words. A
++     * DRAW_THREAD that burns a core while FPS stays mid-40s is often an
++     * equality spin on get/ref; millions of polls/s confirm that. */
++    if (((uint32_t)a & ~0xFu) == (VM_HLE_INJECT_BASE + 0x2000u)) {
++        static int _ps = -1; static unsigned long long n_put, n_get, n_ref, t0;
++        if (_ps < 0) _ps = getenv("GCM_POLL_STATS") ? 1 : 0;
++        if (_ps) {
++            const unsigned off = (uint32_t)a - (VM_HLE_INJECT_BASE + 0x2000u);
++            if (off == 0) n_put++; else if (off == 4) n_get++; else if (off == 8) n_ref++;
++            LARGE_INTEGER now; QueryPerformanceCounter(&now);
++            if (!t0) t0 = (unsigned long long)now.QuadPart;
++            else {
++                static LARGE_INTEGER freq; if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
++                if ((unsigned long long)now.QuadPart - t0 >= (unsigned long long)freq.QuadPart) {
++                    fprintf(stderr, "[gcm-poll] put=%llu get=%llu ref=%llu /s\n",
++                            n_put, n_get, n_ref);
++                    n_put = n_get = n_ref = 0;
++                    t0 = (unsigned long long)now.QuadPart;
++                }
++            }
++        }
++    }
+     uint32_t v; memcpy(&v, ppu_current_vm_base() + (uint32_t)a, 4);
+     g_last_rd_addr = (uint32_t)a; g_last_rd_val = __builtin_bswap32(v);
+ #ifdef _WIN32

@@ -1,0 +1,157 @@
+diff --git a/libs/video/cellGcmSys.c b/libs/video/cellGcmSys.c
+--- a/libs/video/cellGcmSys.c
++++ b/libs/video/cellGcmSys.c
+@@ -408,13 +408,21 @@
+     }
+     if ((t->bound && t->format) || (previous->bound && previous->format)) {
+         const rsx_backend* backend = rsx_get_backend();
+-        if ((t->bound && (t->format != 9 || (t->tile & 1u))) || !backend || !backend->set_tile ||
+-            !backend->set_tile(backend->userdata, index, previous, t)) {
++        const char* experiment = ps3_env_once("PS3RECOMP_RSX_EXPERIMENTAL_LINEAR_TILES");
++        const int experimental_linear = experiment && !strcmp(experiment, "1") &&
++            ((t->bound && t->format == 7 && !(t->tile & 1u)) ||
++             (previous->bound && previous->format == 7 && !(previous->tile & 1u)));
++        const int transitioned = experimental_linear
++            ? rsx_draw_engine_tile_transition(index, previous, t,
++                                               s_config.localAddress, s_config.localSize)
++            : (!(t->bound && (t->format != 9 || (t->tile & 1u))) && backend && backend->set_tile &&
++               backend->set_tile(backend->userdata, index, previous, t));
++        if (!transitioned) {
+             fprintf(stderr, "[native-blocked] compressed RSX tiles need validated ownership transition tile=%u comp=%u\n", index, t->format);
+             fflush(stderr); ps3_native_stop();
+         }
+-        if (!ps3_native_gpu_protect(index, t->bound && t->format ? 0xC0000000u + t->offset : 0,
+-                                   t->bound && t->format ? t->size : 0)) {
++        if (!experimental_linear && !ps3_native_gpu_protect(index, t->bound && t->format ? 0xC0000000u + t->offset : 0,
++                                                            t->bound && t->format ? t->size : 0)) {
+             fprintf(stderr, "[native-blocked] compressed RSX memory protection transition failed\n");
+             fflush(stderr); ps3_native_stop();
+         }
+diff --git a/libs/video/rsx_draw_engine.c b/libs/video/rsx_draw_engine.c
+--- a/libs/video/rsx_draw_engine.c
++++ b/libs/video/rsx_draw_engine.c
+@@ -4079,6 +4079,16 @@
+     g.be = backend;
+ }
+ 
++int rsx_draw_engine_tile_transition(u32 index,
++                                   const CellGcmTileInfo* previous,
++                                   const CellGcmTileInfo* next,
++                                   u32 local_address, u32 local_size)
++{
++    if (!g.ready || !g.be || !g.be->tile_transition) return 0;
++    return g.be->tile_transition(g.be->user, index, previous, next,
++                                 local_address, local_size);
++}
++
+ void rsx_draw_engine_set_default(int on)
+ {
+     g.default_on = on;
+diff --git a/libs/video/rsx_draw_engine.h b/libs/video/rsx_draw_engine.h
+--- a/libs/video/rsx_draw_engine.h
++++ b/libs/video/rsx_draw_engine.h
+@@ -29,6 +29,7 @@
+ #define PS3RECOMP_RSX_DRAW_ENGINE_H
+ 
+ #include "rsx_dispatch.h"
++#include "cellGcmSys.h"
+ #include "rsx_primitives.h"
+ #include "rsx_texture_layout.h"
+ #include "rsx_vertex_compact.h"
+@@ -138,6 +139,12 @@
+     int  (*init)(void* user, u32 width, u32 height);
+     void (*shutdown)(void* user);
+     void (*submit_and_wait)(void* user, u32 reason);
++    /* Optional RSX tile ownership transition. A backend must reject any tile
++     * layout it cannot preserve; experimental approximations must be opt-in. */
++    int  (*tile_transition)(void* user, u32 index,
++                            const CellGcmTileInfo* previous,
++                            const CellGcmTileInfo* next,
++                            u32 local_address, u32 local_size);
+ 
+     /* Textures. `remap` is the raw TEXTURE_CONTROL1 crossbar and `rsx_fmt`
+      * the SET_TEXTURE_FORMAT byte it is decoded against, because the crossbar
+@@ -328,6 +335,10 @@
+ 
+ /* Register the backend the engine drives. Passing NULL unregisters it. */
+ void rsx_draw_engine_set_backend(const rsx_draw_backend* backend);
++int rsx_draw_engine_tile_transition(u32 index,
++                                    const CellGcmTileInfo* previous,
++                                    const CellGcmTileInfo* next,
++                                    u32 local_address, u32 local_size);
+ 
+ /* Is the engine the path this run takes? True when PS3RECOMP_RSX_ENGINE names
+  * "dispatch" (or the backend asked for it by default) and a backend has been
+diff --git a/libs/video/rsx_vulkan_backend.c b/libs/video/rsx_vulkan_backend.c
+--- a/libs/video/rsx_vulkan_backend.c
++++ b/libs/video/rsx_vulkan_backend.c
+@@ -3433,6 +3433,52 @@
+     vk_barrier_image(o->im.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL);
+     if (vk_submit_and_wait()) { vk_eng_release(user, hd); return 0; }
+     return hd;
++}
++
++static CellGcmTileInfo s_experimental_linear_tiles[CELL_GCM_MAX_TILE_COUNT];
++static u8 s_experimental_linear_tile_bound[CELL_GCM_MAX_TILE_COUNT];
++
++static int vk_eng_tile_transition(void* user, u32 index,
++                                 const CellGcmTileInfo* previous,
++                                 const CellGcmTileInfo* next,
++                                 u32 local_address, u32 local_size)
++{
++    (void)user;
++    const char* enabled = getenv("PS3RECOMP_RSX_EXPERIMENTAL_LINEAR_TILES");
++    if (!enabled || strcmp(enabled, "1") || index >= CELL_GCM_MAX_TILE_COUNT || !previous || !next)
++        return 0;
++    const int previous_local_mode7 = previous->bound && previous->format == 7 && !(previous->tile & 1u);
++    const int next_local_mode7 = next->bound && next->format == 7 && !(next->tile & 1u);
++    if ((previous->bound && !previous_local_mode7) || (next->bound && !next_local_mode7)) return 0;
++    if (previous_local_mode7 && (!s_experimental_linear_tile_bound[index] ||
++        memcmp(&s_experimental_linear_tiles[index], previous, sizeof *previous))) return 0;
++    if (next_local_mode7) {
++        const u64 end = (u64)next->offset + next->size;
++        const u64 guest_start = (u64)local_address + next->offset;
++        const u64 guest_end = guest_start + next->size;
++        extern u32 ppu_vm_size;
++        const u32 resolved = cellGcmResolveLocated(1, next->offset);
++        if (!next->size || !next->pitch || (next->pitch & 0xFFu) || next->pitch > next->size ||
++            !local_size || end > local_size || guest_start > UINT32_MAX || guest_end > (u64)UINT32_MAX + 1u ||
++            (ppu_vm_size && guest_end > ppu_vm_size) || resolved != (u32)guest_start ||
++            (ppu_vm_size && (u64)resolved + next->size > ppu_vm_size)) return 0;
++    }
++    vk_eng_submit_and_wait(NULL, 0);
++    vk_device_idle();
++    if (next_local_mode7) {
++        s_experimental_linear_tiles[index] = *next;
++        s_experimental_linear_tile_bound[index] = 1;
++    } else {
++        memset(&s_experimental_linear_tiles[index], 0, sizeof s_experimental_linear_tiles[index]);
++        s_experimental_linear_tile_bound[index] = 0;
++    }
++    fprintf(stderr, "[rsx-vulkan-experiment] tile=%u transition=%s layout=linear-approx local=[0x%08llX,0x%08llX) pitch=0x%X comp=7\n",
++            index, next_local_mode7 ? "bind" : "unbind",
++            (unsigned long long)((u64)local_address + (next_local_mode7 ? next->offset : previous->offset)),
++            (unsigned long long)((u64)local_address + (next_local_mode7 ? next->offset : previous->offset) +
++                                 (next_local_mode7 ? next->size : previous->size)),
++            next_local_mode7 ? next->pitch : previous->pitch);
++    return 1;
+ }
+ 
+ /* ---- E4: depth snapshots --------------------------------------------------
+@@ -4609,6 +4655,7 @@
+     .depth_target_release = vk_eng_depth_target_release,
+     .depth_snapshot       = vk_eng_depth_snapshot,
+     .color_snapshot       = vk_eng_color_snapshot,
++    .tile_transition      = vk_eng_tile_transition,
+     .pipeline_create      = vk_eng_pipeline_create,
+     .pipeline_release     = vk_eng_pipeline_release,
+     .bind_targets         = vk_eng_bind_targets,
+@@ -4652,6 +4699,8 @@
+  * -------------------------------------------------------------------------*/
+ static int vk_init_all(u32 width, u32 height, const char* title)
+ {
++    memset(s_experimental_linear_tiles, 0, sizeof s_experimental_linear_tiles);
++    memset(s_experimental_linear_tile_bound, 0, sizeof s_experimental_linear_tile_bound);
+     pthread_mutex_init(&s_vk.queue_mu, NULL);
+     pthread_mutex_init(&s_vk.present_mu, NULL);
+     s_vk.width  = width  ? width  : 1280;

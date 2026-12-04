@@ -1,0 +1,43 @@
+--- a/libs/video/rsx_draw_engine.h
++++ b/libs/video/rsx_draw_engine.h
+@@ -370,6 +370,9 @@
+ /* The guest's SET_REFERENCE sync point: submit and wait, so a title spinning
+  * on its fence sees the GPU catch up. */
+ void rsx_draw_engine_flush(void);
++/* Synchronous completion for shared RSX reference points. Returns zero when
++ * the engine is not active or has no completion callback. */
++int rsx_draw_engine_submit_and_wait(void);
+ 
+ /* Present whatever the frame has recorded, for a host that drives the flip
+  * itself rather than through the FIFO's 0xE944. */
+--- a/libs/video/rsx_draw_engine.c
++++ b/libs/video/rsx_draw_engine.c
+@@ -4212,8 +4212,14 @@
+ 
+ void rsx_draw_engine_flush(void)
+ {
+-    if (g.ready && g.be->submit_and_wait)
+-        g.be->submit_and_wait(g.be->user, RSX_BE_FLUSH_GUEST_REFERENCE);
++    (void)rsx_draw_engine_submit_and_wait();
++}
++
++int rsx_draw_engine_submit_and_wait(void)
++{
++    if (!g.ready || !g.be || !g.be->submit_and_wait) return 0;
++    g.be->submit_and_wait(g.be->user, RSX_BE_FLUSH_GUEST_REFERENCE);
++    return 1;
+ }
+ 
+ void rsx_draw_engine_present(void)
+--- a/libs/video/cellGcmSys.c
++++ b/libs/video/cellGcmSys.c
+@@ -2193,7 +2193,8 @@
+ #ifdef PS3_NATIVE_STRICT
+     extern void ps3_native_stop(void);
+     rsx_backend* backend = rsx_get_backend();
+-    if (!backend || !backend->submit || !backend->submit(backend->userdata)) {
++    const int engine_completed = rsx_draw_engine_submit_and_wait();
++    if (!engine_completed && (!backend || !backend->submit || !backend->submit(backend->userdata))) {
+         fprintf(stderr, "[native-blocked] RSX reference requires completed GPU work\n");
+         fflush(stderr); ps3_native_stop();
+     }

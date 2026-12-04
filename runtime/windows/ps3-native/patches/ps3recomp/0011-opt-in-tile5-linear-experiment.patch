@@ -1,0 +1,47 @@
+--- a/libs/video/cellGcmSys.c
++++ b/libs/video/cellGcmSys.c
+@@ -411,6 +411,7 @@
+         const char* experiment = ps3_env_once("PS3RECOMP_RSX_EXPERIMENTAL_LINEAR_TILES");
+         const char* experiment10 = ps3_env_once("PS3RECOMP_RSX_EXPERIMENTAL_LINEAR_TILE10");
+         const char* experiment9 = ps3_env_once("PS3RECOMP_RSX_EXPERIMENTAL_LINEAR_TILE9");
++        const char* experiment5 = ps3_env_once("PS3RECOMP_RSX_EXPERIMENTAL_LINEAR_TILE5");
+         const int experimental_linear =
+             ((experiment && !strcmp(experiment, "1")) &&
+              ((t->bound && t->format == 7 && !(t->tile & 1u)) ||
+@@ -420,7 +421,10 @@
+               (previous->bound && previous->format == 10 && !(previous->tile & 1u)))) ||
+             ((experiment9 && !strcmp(experiment9, "1")) &&
+              ((t->bound && t->format == 9 && !(t->tile & 1u) && index == 3 && t->offset == 0x02210000u && t->size == 0x00880000u && t->pitch == 0x2000u && t->base == 544u && t->bank == 2u) ||
+-              (previous->bound && previous->format == 9 && !(previous->tile & 1u) && index == 3 && previous->offset == 0x02210000u && previous->size == 0x00880000u && previous->pitch == 0x2000u && previous->base == 544u && previous->bank == 2u)));
++              (previous->bound && previous->format == 9 && !(previous->tile & 1u) && index == 3 && previous->offset == 0x02210000u && previous->size == 0x00880000u && previous->pitch == 0x2000u && previous->base == 544u && previous->bank == 2u))) ||
++            ((experiment5 && !strcmp(experiment5, "1")) &&
++             ((t->bound && t->format == 9 && !(t->tile & 1u) && index == 5 && t->offset == 0x03320000u && t->size == 0x00880000u && t->pitch == 0x2000u && t->base == 816u && t->bank == 2u) ||
++              (previous->bound && previous->format == 9 && !(previous->tile & 1u) && index == 5 && previous->offset == 0x03320000u && previous->size == 0x00880000u && previous->pitch == 0x2000u && previous->base == 816u && previous->bank == 2u)));
+         const int transitioned = experimental_linear
+             ? rsx_draw_engine_tile_transition(index, previous, t,
+                                                s_config.localAddress, s_config.localSize)
+--- a/libs/video/rsx_vulkan_backend.c
++++ b/libs/video/rsx_vulkan_backend.c
+@@ -3447,6 +3447,7 @@
+     const char* enabled7 = getenv("PS3RECOMP_RSX_EXPERIMENTAL_LINEAR_TILES");
+     const char* enabled10 = getenv("PS3RECOMP_RSX_EXPERIMENTAL_LINEAR_TILE10");
+     const char* enabled9 = getenv("PS3RECOMP_RSX_EXPERIMENTAL_LINEAR_TILE9");
++    const char* enabled5 = getenv("PS3RECOMP_RSX_EXPERIMENTAL_LINEAR_TILE5");
+     if (index >= CELL_GCM_MAX_TILE_COUNT || !previous || !next)
+         return 0;
+     const int previous_mode7 = previous->bound && previous->format == 7 && !(previous->tile & 1u) && enabled7 && !strcmp(enabled7, "1");
+@@ -3459,8 +3460,12 @@
+         index == 3 && previous->offset == 0x02210000u && previous->size == 0x00880000u && previous->pitch == 0x2000u && previous->base == 544u && previous->bank == 2u;
+     const int next_mode9 = next->bound && next->format == 9 && !(next->tile & 1u) && enabled9 && !strcmp(enabled9, "1") &&
+         index == 3 && next->offset == 0x02210000u && next->size == 0x00880000u && next->pitch == 0x2000u && next->base == 544u && next->bank == 2u;
+-    const int previous_linear = previous_mode7 || previous_mode10 || previous_mode9;
+-    const int next_linear = next_mode7 || next_mode10 || next_mode9;
++    const int previous_mode5 = previous->bound && previous->format == 9 && !(previous->tile & 1u) && enabled5 && !strcmp(enabled5, "1") &&
++        index == 5 && previous->offset == 0x03320000u && previous->size == 0x00880000u && previous->pitch == 0x2000u && previous->base == 816u && previous->bank == 2u;
++    const int next_mode5 = next->bound && next->format == 9 && !(next->tile & 1u) && enabled5 && !strcmp(enabled5, "1") &&
++        index == 5 && next->offset == 0x03320000u && next->size == 0x00880000u && next->pitch == 0x2000u && next->base == 816u && next->bank == 2u;
++    const int previous_linear = previous_mode7 || previous_mode10 || previous_mode9 || previous_mode5;
++    const int next_linear = next_mode7 || next_mode10 || next_mode9 || next_mode5;
+     if ((previous->bound && !previous_linear) || (next->bound && !next_linear)) return 0;
+     if (previous_linear && (!s_experimental_linear_tile_bound[index] ||
+         memcmp(&s_experimental_linear_tiles[index], previous, sizeof *previous))) return 0;

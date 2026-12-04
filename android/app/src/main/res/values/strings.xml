@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sonic 4 Recomp</string>
+    <string name="subtitle">Alpha 1 · v%1$s</string>
+    <string name="disclaimer">Unofficial fan project, not affiliated with SEGA or Sony. You need your own copy of Sonic the Hedgehog 4: Episode I (EU, NPEB00153), its .rap license and your own PS3 keys file. No game files or keys are included.</string>
+
+    <string name="setup_title">First-time setup</string>
+    <string name="replace_title">Replace game files</string>
+    <string name="step_keys">1. Keys file</string>
+    <string name="keys_missing">No keys file loaded</string>
+    <string name="keys_ok">Keys file loaded</string>
+    <string name="select_keys">Select keys file</string>
+    <string name="replace_keys">Replace keys file</string>
+    <string name="step_game">2. Game files</string>
+    <string name="mode_zip">ZIP (PKG + RAP)</string>
+    <string name="mode_separate">PKG and RAP separately</string>
+    <string name="select_zip">Select ZIP</string>
+    <string name="select_pkg">Select PKG</string>
+    <string name="select_rap">Select RAP</string>
+    <string name="not_selected">Not selected</string>
+    <string name="prepare">Prepare game</string>
+    <string name="cancel">Cancel</string>
+    <string name="back">Back</string>
+
+    <string name="installed_title">Ready to play</string>
+    <string name="installed_info">%1$s · version %2$s</string>
+    <string name="play">Play</string>
+    <string name="reimport">Replace game files</string>
+    <string name="clear_data">Clear all data</string>
+    <string name="clear_confirm_title">Clear all data?</string>
+    <string name="clear_confirm_msg">This deletes the prepared game, your saves and the stored keys file. It cannot be undone.</string>
+    <string name="clear_done">All data cleared</string>
+    <string name="confirm_delete">Delete</string>
+    <string name="dismiss">Cancel</string>
+    <string name="close">Close</string>
+    <string name="view_log">View log</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied to clipboard</string>
+    <string name="log_empty">No log yet.</string>
+    <string name="log_title">Logs</string>
+    <string name="licenses">Licenses and credits</string>
+
+    <string name="stage_validating">Validating files…</string>
+    <string name="stage_unpacking">Unpacking the ZIP…</string>
+    <string name="stage_decrypting">Decrypting EBOOT.BIN…</string>
+    <string name="stage_extracting">Extracting game files…</string>
+    <string name="stage_installing">Installing…</string>
+    <string name="stage_copying">Copying the selected file…</string>
+    <string name="stage_done">Done</string>
+    <string name="prep_failed">Preparation failed</string>
+    <string name="prep_ok">Game prepared</string>
+    <string name="low_space">Not enough free space: about %1$d MB needed, %2$d MB available.</string>
+
+    <string name="err_missing_keys">The keys file is missing entries needed for this game.</string>
+    <string name="err_invalid_keys">The keys file could not be read.</string>
+    <string name="err_invalid_pkg">The PKG file is not valid or is damaged.</string>
+    <string name="err_unsupported_game">Unsupported game or version. Only Sonic the Hedgehog 4: Episode I EU (NPEB00153) is supported.</string>
+    <string name="err_invalid_rap">The .rap license is invalid or does not belong to this game.</string>
+    <string name="err_hash_mismatch">The decrypted EBOOT is not the supported EU retail build.</string>
+    <string name="err_decrypt_failed">Decryption failed. Check the keys file and the .rap license.</string>
+    <string name="err_invalid_zip">The ZIP must contain the game\'s .pkg and .rap files.</string>
+    <string name="err_missing_files">The package is missing game files.</string>
+    <string name="err_cancelled">Cancelled.</string>
+    <string name="err_io">Could not read or write a file.</string>
+    <string name="err_generic">Unexpected error.</string>
+</resources>

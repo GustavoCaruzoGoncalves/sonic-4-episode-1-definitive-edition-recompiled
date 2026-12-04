@@ -1,0 +1,225 @@
+diff --git a/runtime/syscalls/sys_event.c b/runtime/syscalls/sys_event.c
+index d8061f4..5356f37 100644
+--- a/runtime/syscalls/sys_event.c
++++ b/runtime/syscalls/sys_event.c
+@@ -27,6 +27,12 @@ extern int ps3_sync_test_hook(const char* point, uint32_t id);
+ #define EVT_TEST_HOOK(point, id) ((void)0)
+ #endif
+ 
++#ifdef _WIN32
++static uint64_t evt_trace_us(void);
++#endif
++static void evt_trace_note_wait(uint32_t queue_id, ppu_context* ctx, uint64_t t0,
++                                int64_t rc, const sys_event_t* evt);
++
+ /* Recorded by sys_spu_thread_initialize (lv2_register.c): the SPURS kernel
+  * context EA the title's SPU task runtime is dispatched against. */
+ uint32_t g_ydkj_spurs_ctx_ea = 0;
+@@ -699,6 +705,7 @@ static int64_t event_queue_receive_pinned(ppu_context* ctx, sys_event_queue_info
+ #endif
+ 
+     EVT_TEST_HOOK("event.receive.before_lock", queue_id);
++    uint64_t evt_t0 = 0;
+ #ifdef _WIN32
+     EnterCriticalSection(&q->lock);
+     if (!q->active) {                   /* destroyed since the unlocked test */
+@@ -708,6 +715,7 @@ static int64_t event_queue_receive_pinned(ppu_context* ctx, sys_event_queue_info
+     /* Counted while inside (every return below gives it back): destroy needs it
+      * for its EBUSY / FORCE decision and to know when we are out. */
+     q->waiters++;
++    if (q->count == 0) evt_t0 = evt_trace_us();
+ #ifdef PS3_NATIVE_STRICT
+     if (ppu_scheduler_enabled()) {
+         if (q->waiters!=1) { fprintf(stderr,"[native-blocked] event queue multiple receiver scheduling requires integration\n");fflush(stderr);ps3_native_stop(); }
+@@ -876,6 +884,7 @@ static int64_t event_queue_receive_pinned(ppu_context* ctx, sys_event_queue_info
+     ctx->gpr[5] = evt.data1;
+     ctx->gpr[6] = evt.data2;
+     ctx->gpr[7] = evt.data3;
++    evt_trace_note_wait(queue_id, ctx, evt_t0, CELL_OK, &evt);
+     { static int _r=0; if (getenv("PS3_EVT_RECV_TRACE") && PS3_LOG_FIRST(_r, 60)) fprintf(stderr,
+         "[RECV] q=%u source=0x%llX data1=0x%llX data2=0x%llX\n", queue_id,
+         (unsigned long long)evt.source, (unsigned long long)evt.data1,
+@@ -1085,8 +1094,110 @@ int64_t sys_event_queue_drain(ppu_context* ctx)
+  * EVENT PORTS
+  * ========================================================================= */
+ 
+-/* Helper to enqueue an event into a queue */
+-static int event_queue_push(sys_event_queue_info* q, const sys_event_t* evt)
++/* PS3_EVTTRACE=1: remember who pushed, and log receives that blocked for at
++ * least one vblank. The ring is the producer; the wait line is the consumer.
++ * Quiet on the 60 FPS path, where a receive returns without blocking. */
++static int evt_trace_enabled(void)
++{
++    static int on = -1;
++    if (on < 0) {
++        const char* e = getenv("PS3_EVTTRACE");
++        on = (e && e[0] && e[0] != '0') ? 1 : 0;
++    }
++    return on;
++}
++
++#ifdef _WIN32
++static uint64_t evt_trace_us(void)
++{
++    static LARGE_INTEGER freq;
++    static int init;
++    LARGE_INTEGER now;
++    if (!init) { QueryPerformanceFrequency(&freq); init = 1; }
++    QueryPerformanceCounter(&now);
++    return freq.QuadPart ? (uint64_t)((double)now.QuadPart * 1000000.0 / (double)freq.QuadPart) : 0;
++}
++
++struct evt_trace_push {
++    uint64_t us;
++    uint32_t qid;
++    uint32_t host_tid;
++    uint64_t source, d1, d2, d3;
++    void* ra;
++};
++static struct evt_trace_push s_evt_ring[256];
++static volatile LONG s_evt_ring_n;
++
++static void evt_trace_note_push(sys_event_queue_info* q, const sys_event_t* evt, void* ra)
++{
++    if (!evt_trace_enabled()) return;
++    const unsigned qi = (unsigned)(q - g_sys_event_queues) + 1u;
++    const LONG n = InterlockedIncrement(&s_evt_ring_n);
++    struct evt_trace_push* s = &s_evt_ring[(unsigned)(n - 1) & 255u];
++    s->qid = qi;
++    s->host_tid = GetCurrentThreadId();
++    s->source = evt->source;
++    s->d1 = evt->data1;
++    s->d2 = evt->data2;
++    s->d3 = evt->data3;
++    s->ra = ra;
++    s->us = evt_trace_us();
++}
++
++static void evt_trace_note_wait(uint32_t queue_id, ppu_context* ctx, uint64_t t0,
++                                int64_t rc, const sys_event_t* evt)
++{
++    if (!t0 || !evt_trace_enabled()) return;
++    const uint64_t t1 = evt_trace_us();
++    const uint64_t waited = t1 - t0;
++    /* One vblank is ~16.7 ms. Log every long wait, and a heartbeat of the
++     * shorter blocking receives so a vblank-paced loop is visible without a
++     * line per frame on the stderr redirect. */
++    if (waited < 8000ull) return;
++    if (waited < 100000ull) {
++        static uint64_t last_hb;
++        if (t1 - last_hb < 500000ull) return;
++        last_hb = t1;
++    }
++    extern unsigned cellGcm_flip_request_count(void);
++    fprintf(stderr,
++            "[evt-wait] q=%u tid=%llu lr=0x%08X wait_us=%llu rc=%lld flip=%u src=0x%llX d1=0x%llX d2=0x%llX d3=0x%llX\n",
++            queue_id, (unsigned long long)ctx->thread_id, (unsigned)ctx->lr,
++            (unsigned long long)waited, (long long)rc, cellGcm_flip_request_count(),
++            evt ? (unsigned long long)evt->source : 0ull,
++            evt ? (unsigned long long)evt->data1 : 0ull,
++            evt ? (unsigned long long)evt->data2 : 0ull,
++            evt ? (unsigned long long)evt->data3 : 0ull);
++    const LONG n = s_evt_ring_n;
++    int shown = 0;
++    for (LONG i = 0; i < 256 && shown < 4; ++i) {
++        const struct evt_trace_push* s = &s_evt_ring[(unsigned)(n - 1 - i) & 255u];
++        if (!s->us || s->qid != queue_id) continue;
++        const uint64_t age = t1 >= s->us ? t1 - s->us : 0;
++        fprintf(stderr,
++                "[evt-prod] q=%u age_us=%llu host=%lu src=0x%llX d1=0x%llX d2=0x%llX d3=0x%llX ra=%p\n",
++                s->qid, (unsigned long long)age, (unsigned long)s->host_tid,
++                (unsigned long long)s->source, (unsigned long long)s->d1,
++                (unsigned long long)s->d2, (unsigned long long)s->d3, s->ra);
++        shown++;
++    }
++    fflush(stderr);
++}
++#else
++static void evt_trace_note_push(sys_event_queue_info* q, const sys_event_t* evt, void* ra)
++{
++    (void)q; (void)evt; (void)ra;
++}
++static void evt_trace_note_wait(uint32_t queue_id, ppu_context* ctx, uint64_t t0,
++                                int64_t rc, const sys_event_t* evt)
++{
++    (void)queue_id; (void)ctx; (void)t0; (void)rc; (void)evt;
++}
++#endif
++
++/* Helper to enqueue an event into a queue. producer_ra is the caller of the
++ * public push/send, so a long wait can name the host function that fed it. */
++static int event_queue_push(sys_event_queue_info* q, const sys_event_t* evt, void* producer_ra)
+ {
+ #ifndef PS3_NATIVE_STRICT
+     { const int qi = (int)(q - g_sys_event_queues);
+@@ -1149,6 +1260,7 @@ static int event_queue_push(sys_event_queue_info* q, const sys_event_t* evt)
+     q->buffer[q->tail] = *evt;
+     q->tail = (q->tail + 1) % q->capacity;
+     q->count++;
++    evt_trace_note_push(q, evt, producer_ra);
+ 
+ #ifdef _WIN32
+     #ifdef PS3_NATIVE_STRICT
+@@ -1175,7 +1287,7 @@ int sys_event_queue_inject(uint32_t qid, uint64_t source,
+     sys_event_queue_info* q;
+     if (!event_queue_begin(qid, &q)) return -1;
+     sys_event_t evt; evt.source = source; evt.data1 = d1; evt.data2 = d2; evt.data3 = d3;
+-    const int rc = event_queue_push(q, &evt);
++    const int rc = event_queue_push(q, &evt, __builtin_return_address(0));
+     event_queue_end(qid);
+     return rc;
+ }
+@@ -1354,7 +1466,7 @@ int sys_event_queue_push_by_id(uint32_t queue_id,
+     evt.data1  = data1;
+     evt.data2  = data2;
+     evt.data3  = data3;
+-    const int rc = event_queue_push(q, &evt);
++    const int rc = event_queue_push(q, &evt, __builtin_return_address(0));
+     event_queue_end(queue_id);
+     return rc;
+ }
+@@ -1375,7 +1487,7 @@ int sys_event_queue_push_periodic_by_id(uint32_t queue_id, uint64_t source,
+     evt.data2  = data2;
+     evt.data3  = *next_expire;
+     *next_expire += period_usec;
+-    (void)event_queue_push(q, &evt);
++    (void)event_queue_push(q, &evt, __builtin_return_address(0));
+     event_queue_end(queue_id);
+     return 1;
+ }
+@@ -1401,7 +1513,7 @@ int32_t sys_event_queue_push_generation(uint32_t id, uint64_t generation,
+     int32_t result = (int32_t)CELL_ESRCH;
+     if (g_sys_event_queues[id - 1].active && s_queue_generation[id - 1] == generation) {
+         const sys_event_t event = {source, data1, data2, data3};
+-        result = event_queue_push(&g_sys_event_queues[id - 1], &event) ? (int32_t)CELL_EBUSY : CELL_OK;
++        result = event_queue_push(&g_sys_event_queues[id - 1], &event, __builtin_return_address(0)) ? (int32_t)CELL_EBUSY : CELL_OK;
+     }
+     evt_table_unlock();
+     return result;
+@@ -1422,7 +1534,7 @@ int64_t sys_event_port_send(ppu_context* ctx)
+             sys_event_t event;
+             event.source = port->name ? port->name : ((uint64_t)(uint32_t)sys_process_getpid() << 32) | id;
+             event.data1 = ctx->gpr[4]; event.data2 = ctx->gpr[5]; event.data3 = ctx->gpr[6];
+-            result = event_queue_push(&g_sys_event_queues[queue - 1], &event) ? CELL_EBUSY : CELL_OK;
++            result = event_queue_push(&g_sys_event_queues[queue - 1], &event, __builtin_return_address(0)) ? CELL_EBUSY : CELL_OK;
+         }
+     }
+     evt_table_unlock();
+@@ -1469,7 +1581,7 @@ int64_t sys_event_port_send(ppu_context* ctx)
+             evt_table_unlock();
+             sys_event_queue_info* rq = &g_sys_event_queues[port_id - 1];
+             sys_event_t revt; revt.source = 0; revt.data1 = data1; revt.data2 = data2; revt.data3 = data3;
+-            int rc = event_queue_push(rq, &revt);
++            int rc = event_queue_push(rq, &revt, __builtin_return_address(0));
+             event_queue_end(port_id);
+             fprintf(stderr, "[evt] port_send(port=%u): port inactive -> ROUTED real event to queue id=%u (data=0x%llX/0x%llX/0x%llX) rc=%d\n",
+                     port_id, port_id, (unsigned long long)data1, (unsigned long long)data2, (unsigned long long)data3, rc);
+@@ -1528,7 +1640,7 @@ int64_t sys_event_port_send(ppu_context* ctx)
+       }
+       g_spu_pending_evt_valid = 0; }
+ 
+-    if (event_queue_push(q, &evt) < 0) {
++    if (event_queue_push(q, &evt, __builtin_return_address(0)) < 0) {
+         const int active = event_queue_is_active((uint32_t)qidx);
+         event_queue_end((uint32_t)qidx);
+         if (!active)

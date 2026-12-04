@@ -1,0 +1,532 @@
+use crate::catalog::{find_by_content_id, GameInstallStatus, InstalledGameRecord};
+use crate::game_format::zip_import::{self, ZipInspectionResult};
+use crate::game_format::{rap, sha256_file};
+use crate::logging::{AppLogger, LogCategory};
+use crate::paths::{AppPaths, DiscoveredToolchain};
+use chrono::Local;
+use sonic4_prep::keys::KeyStore;
+use sonic4_prep::prepare::{self, CpkPlacement, OutputLayout, Stage};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PipelineStage {
+    Idle,
+    ExtractingZip,
+    InputValidation,
+    GameIdentification,
+    LicenseValidation,
+    DecryptingSelf,
+    ExtractingOrStaging,
+    RuntimeConfiguration,
+    FinalValidation,
+    Completed,
+    Cancelled,
+    Failed,
+}
+
+impl PipelineStage {
+    pub fn label_pt(self) -> &'static str {
+        match self {
+            Self::Idle => "Aguardando início",
+            Self::ExtractingZip => "Extraindo .PKG e .RAP do arquivo ZIP",
+            Self::InputValidation => "Validando entrada do jogo",
+            Self::GameIdentification => "Identificando título e região",
+            Self::LicenseValidation => "Validando licença .RAP",
+            Self::DecryptingSelf => "Decriptando EBOOT.BIN (SELF → ELF) e validando licença",
+            Self::ExtractingOrStaging => "Extraindo arquivos do jogo",
+            Self::RuntimeConfiguration => "Configurando runtime",
+            Self::FinalValidation => "Validação final e ativação atômica",
+            Self::Completed => "Concluído com sucesso",
+            Self::Cancelled => "Cancelado pelo usuário",
+            Self::Failed => "Falha na preparação",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum PipelineInput {
+    Manual { source_path: PathBuf, rap_path: PathBuf },
+    ZipArchive(ZipInspectionResult),
+}
+
+#[derive(Debug, Clone)]
+pub struct PipelineRequest {
+    pub input: PipelineInput,
+    pub keys_file: PathBuf,
+    pub paths: AppPaths,
+    pub toolchain: DiscoveredToolchain,
+}
+
+#[derive(Debug, Clone)]
+pub struct PipelineProgress {
+    pub stage: PipelineStage,
+    pub progress: f32, // 0.0..=1.0
+    pub detail: String,
+    pub log_lines: Vec<String>,
+    pub error: Option<String>,
+    pub result: Option<InstalledGameRecord>,
+    pub running: bool,
+}
+
+impl Default for PipelineProgress {
+    fn default() -> Self {
+        Self {
+            stage: PipelineStage::Idle,
+            progress: 0.0,
+            detail: String::new(),
+            log_lines: Vec::new(),
+            error: None,
+            result: None,
+            running: false,
+        }
+    }
+}
+
+pub struct PipelineHandle {
+    pub progress: Arc<Mutex<PipelineProgress>>,
+    pub cancel_flag: Arc<AtomicBool>,
+}
+
+impl PipelineHandle {
+    pub fn request_cancel(&self) {
+        self.cancel_flag.store(true, Ordering::Relaxed);
+    }
+}
+
+pub fn start_preparation_async(req: PipelineRequest, logger: AppLogger) -> PipelineHandle {
+    let state = Arc::new(Mutex::new(PipelineProgress {
+        stage: PipelineStage::InputValidation,
+        progress: 0.02,
+        detail: "Iniciando preparação...".to_string(),
+        log_lines: Vec::new(),
+        error: None,
+        result: None,
+        running: true,
+    }));
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+
+    let state_bg = Arc::clone(&state);
+    let cancel_bg = Arc::clone(&cancel_flag);
+    thread::spawn(move || match run_pipeline(&req, &state_bg, &cancel_bg, &logger) {
+        Ok(record) => {
+            if let Ok(mut s) = state_bg.lock() {
+                s.stage = PipelineStage::Completed;
+                s.progress = 1.0;
+                s.detail = "Jogo preparado e validado com sucesso!".to_string();
+                s.result = Some(record);
+                s.running = false;
+            }
+        }
+        Err(err) => {
+            let was_cancelled = cancel_bg.load(Ordering::Relaxed);
+            if was_cancelled {
+                logger.warn(LogCategory::Import, "Preparação cancelada pelo usuário.");
+            } else {
+                logger.error(LogCategory::Import, format!("Falha na preparação: {}", err));
+            }
+            if let Ok(mut s) = state_bg.lock() {
+                s.stage = if was_cancelled { PipelineStage::Cancelled } else { PipelineStage::Failed };
+                s.error = Some(err.clone());
+                s.detail = if was_cancelled {
+                    "Importação cancelada. Nenhuma instalação anterior foi alterada.".to_string()
+                } else {
+                    format!("Erro: {}", err)
+                };
+                s.running = false;
+            }
+        }
+    });
+
+    PipelineHandle { progress: state, cancel_flag }
+}
+
+fn check_cancelled(cancel: &AtomicBool) -> Result<(), String> {
+    if cancel.load(Ordering::Relaxed) {
+        Err("Importação cancelada pelo usuário.".to_string())
+    } else {
+        Ok(())
+    }
+}
+
+fn push_step(
+    state: &Arc<Mutex<PipelineProgress>>,
+    logger: &AppLogger,
+    cat: LogCategory,
+    stage: PipelineStage,
+    progress: f32,
+    detail: impl Into<String>,
+    log_file: Option<&Path>,
+) {
+    let detail_str = detail.into();
+    logger.info(cat, detail_str.clone());
+    if let Some(lf) = log_file {
+        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(lf) {
+            let _ = writeln!(f, "[{}] {}", Local::now().format("%H:%M:%S"), detail_str);
+        }
+    }
+    if let Ok(mut s) = state.lock() {
+        s.stage = stage;
+        s.progress = progress.clamp(0.0, 1.0);
+        s.detail = detail_str.clone();
+        s.log_lines.push(detail_str);
+    }
+}
+
+/// Removes temporary staging/zip directories on failure or cancellation.
+struct StagingCleanupGuard {
+    paths: Vec<PathBuf>,
+    disarmed: bool,
+}
+
+impl StagingCleanupGuard {
+    fn new() -> Self {
+        Self { paths: Vec::new(), disarmed: false }
+    }
+
+    fn track(&mut self, p: PathBuf) {
+        self.paths.push(p);
+    }
+
+    fn disarm(&mut self) {
+        self.disarmed = true;
+    }
+}
+
+impl Drop for StagingCleanupGuard {
+    fn drop(&mut self) {
+        if !self.disarmed {
+            for p in &self.paths {
+                if p.exists() {
+                    let _ = fs::remove_dir_all(p);
+                }
+            }
+        }
+    }
+}
+
+fn prep_err(e: sonic4_prep::PrepError) -> String {
+    use sonic4_prep::error::ErrorKind as K;
+    let hint = match e.kind {
+        K::MissingKeys | K::InvalidKeys => " Verifique o arquivo de chaves (docs/KEYS.md).",
+        K::DecryptFailed | K::InvalidRap | K::RapMismatch => {
+            " Confirme que o .RAP é a licença da edição EU (NPEB00153) e que o arquivo de chaves está completo."
+        }
+        K::UnsupportedGame => " Apenas Sonic the Hedgehog 4: Episode I EU (NPEB00153) é suportado.",
+        _ => "",
+    };
+    format!("{}{}", e.message, hint)
+}
+
+fn run_pipeline(
+    req: &PipelineRequest,
+    state: &Arc<Mutex<PipelineProgress>>,
+    cancel: &AtomicBool,
+    logger: &AppLogger,
+) -> Result<InstalledGameRecord, String> {
+    req.paths
+        .ensure_base_dirs()
+        .map_err(|e| format!("Falha ao preparar diretórios base: {e}"))?;
+
+    let keys = KeyStore::load(&req.keys_file).map_err(|e| format!("Arquivo de chaves inválido: {}", prep_err(e)))?;
+    let missing = keys.missing_entries(None);
+    if !missing.is_empty() {
+        return Err(format!("O arquivo de chaves não contém: {}", missing.join(", ")));
+    }
+
+    let mut cleanup = StagingCleanupGuard::new();
+
+    let (source_path, rap_path, display_source_path, display_source_kind) = match &req.input {
+        PipelineInput::Manual { source_path, rap_path } => {
+            (source_path.clone(), rap_path.clone(), source_path.to_string_lossy().to_string(), "PKG".to_string())
+        }
+        PipelineInput::ZipArchive(zip_info) => {
+            check_cancelled(cancel)?;
+            let tid = zip_info.pkg.supported_spec.map(|s| s.title_id).unwrap_or("NPEB00153");
+            let zip_temp = req.paths.game_root(tid).join("_zip_staging");
+            if zip_temp.exists() {
+                let _ = fs::remove_dir_all(&zip_temp);
+            }
+            cleanup.track(zip_temp.clone());
+            push_step(
+                state,
+                logger,
+                LogCategory::Import,
+                PipelineStage::ExtractingZip,
+                0.04,
+                format!(
+                    "Extraindo {} e {} do arquivo ZIP...",
+                    zip_info.pkg.candidate.filename, zip_info.rap.candidate.filename
+                ),
+                None,
+            );
+            let (pkg_out, rap_out) =
+                zip_import::extract_selected_pkg_and_rap(zip_info, &zip_temp, cancel, |done, total, name| {
+                    if let Ok(mut s) = state.lock() {
+                        s.progress = 0.04 + 0.14 * (done as f32 / total.max(1) as f32);
+                        s.detail = format!(
+                            "Descomprimindo ZIP: {} ({:.1} / {:.1} MiB)",
+                            name,
+                            done as f64 / (1024.0 * 1024.0),
+                            total as f64 / (1024.0 * 1024.0)
+                        );
+                    }
+                })?;
+            (pkg_out, rap_out, zip_info.zip_path.to_string_lossy().to_string(), "ZIP".to_string())
+        }
+    };
+
+    check_cancelled(cancel)?;
+    push_step(
+        state,
+        logger,
+        LogCategory::Import,
+        PipelineStage::InputValidation,
+        0.20,
+        format!("Validando pacote: {}", display_source_path),
+        None,
+    );
+    let insp = prepare::inspect_pkg(&source_path, &keys).map_err(prep_err)?;
+    let spec = find_by_content_id(insp.spec.content_id)
+        .ok_or_else(|| format!("Versão não suportada: {}", insp.contents.header.content_id))?;
+    push_step(
+        state,
+        logger,
+        LogCategory::Import,
+        PipelineStage::GameIdentification,
+        0.24,
+        format!(
+            "Detectado: {} | Title ID: {} | Content ID: {} | Versão: {}",
+            insp.title, spec.title_id, spec.content_id, insp.app_version
+        ),
+        None,
+    );
+
+    req.paths
+        .ensure_game_dirs(spec.title_id)
+        .map_err(|e| format!("Falha ao criar diretórios do jogo: {e}"))?;
+    let import_log = req.paths.game_logs_dir(spec.title_id).join("import.log");
+
+    check_cancelled(cancel)?;
+    let rap_name = rap_path.file_name().and_then(|n| n.to_str()).unwrap_or("license.rap").to_string();
+    push_step(
+        state,
+        logger,
+        LogCategory::Import,
+        PipelineStage::LicenseValidation,
+        0.28,
+        format!("Validando licença .RAP: {}", rap_name),
+        Some(&import_log),
+    );
+    let rap_info = rap::validate_rap(&rap_path, spec.content_id)?;
+    if let Some(w) = &rap_info.warning {
+        logger.warn(LogCategory::Import, w.clone());
+    }
+    let rap_raw = fs::read(&rap_path).map_err(|e| format!("Não foi possível ler o .RAP: {e}"))?;
+    let rap_bytes = sonic4_prep::rap::validate_structure(&rap_raw).map_err(prep_err)?;
+
+    let stored_rap = req.paths.game_license_dir(spec.title_id).join(spec.expected_rap_filename);
+    fs::write(&stored_rap, rap_bytes).map_err(|e| format!("Falha ao armazenar a licença .RAP: {e}"))?;
+
+    let source_sha256 = sha256_file(&source_path)?;
+
+    let staging_dir = req.paths.game_staging_dir(spec.title_id);
+    if staging_dir.exists() {
+        fs::remove_dir_all(&staging_dir).map_err(|e| format!("Falha ao limpar staging: {e}"))?;
+    }
+    cleanup.track(staging_dir.clone());
+    let layout = OutputLayout {
+        ps3_game_dir: staging_dir.join("runtime_disc_root").join("PS3_GAME"),
+        elf_path: staging_dir.join("self").join("EU_Retail.ELF"),
+        hdd0_dir: staging_dir.join("state").join("dev_hdd0"),
+        cpk: CpkPlacement::HardLinkOrCopy,
+    };
+
+    let mut last_stage = None;
+    let game = prepare::prepare(&source_path, &rap_bytes, &rap_name, &keys, &layout, cancel, |st, frac, detail| {
+        let stage = match st {
+            Stage::Validating => PipelineStage::LicenseValidation,
+            Stage::DecryptingEboot => PipelineStage::DecryptingSelf,
+            Stage::Extracting => PipelineStage::ExtractingOrStaging,
+            Stage::Installing | Stage::Done => PipelineStage::RuntimeConfiguration,
+        };
+        let overall = 0.30 + 0.55 * frac;
+        if last_stage != Some(st) {
+            last_stage = Some(st);
+            push_step(state, logger, LogCategory::Recomp, stage, overall, detail.to_string(), Some(&import_log));
+        } else if let Ok(mut s) = state.lock() {
+            s.progress = overall;
+            s.detail = format!("{}: {}", stage.label_pt(), detail);
+        }
+    })
+    .map_err(|e| {
+        if e.kind == sonic4_prep::error::ErrorKind::Cancelled {
+            "Importação cancelada pelo usuário.".to_string()
+        } else {
+            prep_err(e)
+        }
+    })?;
+    push_step(
+        state,
+        logger,
+        LogCategory::Recomp,
+        PipelineStage::DecryptingSelf,
+        0.86,
+        format!(
+            "EBOOT decriptado e verificado (SHA-256 {}…{}, key revision {:04X})",
+            &game.elf_sha256[..12],
+            &game.elf_sha256[game.elf_sha256.len() - 8..],
+            game.self_key_revision
+        ),
+        Some(&import_log),
+    );
+
+    check_cancelled(cancel)?;
+    let runtime_src = req.toolchain.promoted_runtime_exe.as_ref().ok_or_else(|| {
+        "Runtime nativo (Runtime/ps3-native-module.exe) não encontrado ao lado do launcher.".to_string()
+    })?;
+    let runtime_src_sha = sha256_file(runtime_src)?.to_ascii_uppercase();
+    let staging_runtime_dir = staging_dir.join("runtime");
+    fs::create_dir_all(&staging_runtime_dir).map_err(|e| format!("Falha ao criar pasta runtime: {e}"))?;
+    fs::copy(runtime_src, staging_runtime_dir.join("ps3-native-module.exe"))
+        .map_err(|e| format!("Falha ao copiar runtime nativo: {e}"))?;
+    if let Some(src_parent) = runtime_src.parent() {
+        if let Ok(entries) = fs::read_dir(src_parent) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let is_dll = p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("dll")).unwrap_or(false);
+                if is_dll {
+                    if let Some(name) = p.file_name() {
+                        let _ = fs::copy(&p, staging_runtime_dir.join(name));
+                    }
+                }
+            }
+        }
+    }
+    push_step(
+        state,
+        logger,
+        LogCategory::Recomp,
+        PipelineStage::RuntimeConfiguration,
+        0.90,
+        format!("Runtime Windows x64 instalado (SHA-256 {}…)", &runtime_src_sha[..12]),
+        Some(&import_log),
+    );
+
+    let staging_state = staging_dir.join("state");
+    for sub in ["dev_hdd1", "dev_flash2", "dev_flash3"] {
+        fs::create_dir_all(staging_state.join(sub)).map_err(|e| format!("Falha ao criar estado PS3 {}: {e}", sub))?;
+    }
+
+    let final_prepared = req.paths.game_prepared_dir(spec.title_id);
+    let existing_savedata = final_prepared.join("state").join("dev_hdd0").join("home").join("00000001").join("savedata");
+    if existing_savedata.is_dir() {
+        let _ = copy_dir_recursive(
+            &existing_savedata,
+            &staging_state.join("dev_hdd0").join("home").join("00000001").join("savedata"),
+        );
+    }
+    let existing_gamedata = final_prepared.join("state").join("gamedata");
+    if existing_gamedata.is_dir() {
+        let _ = copy_dir_recursive(&existing_gamedata, &staging_state.join("gamedata"));
+    }
+
+    check_cancelled(cancel)?;
+    push_step(
+        state,
+        logger,
+        LogCategory::Recomp,
+        PipelineStage::FinalValidation,
+        0.96,
+        "Ativando instalação...",
+        Some(&import_log),
+    );
+    if final_prepared.exists() {
+        let backup_dest = req
+            .paths
+            .backups_dir()
+            .join(format!("{}_backup_{}", spec.title_id, Local::now().format("%Y%m%d_%H%M%S")));
+        fs::rename(&final_prepared, &backup_dest)
+            .map_err(|e| format!("Falha ao mover instalação anterior para backup: {e}"))?;
+    }
+    fs::rename(&staging_dir, &final_prepared).map_err(|e| format!("Falha ao ativar a instalação: {e}"))?;
+    let zip_temp = req.paths.game_root(spec.title_id).join("_zip_staging");
+    if zip_temp.exists() {
+        let _ = fs::remove_dir_all(&zip_temp);
+    }
+    cleanup.disarm();
+
+    let final_ps3_game = final_prepared.join("runtime_disc_root").join("PS3_GAME");
+    let art = |name: &str| {
+        let p = final_ps3_game.join(name);
+        p.is_file().then(|| p.to_string_lossy().to_string())
+    };
+    let build_identity = if !spec.promoted_runtime_sha256.is_empty()
+        && runtime_src_sha.eq_ignore_ascii_case(spec.promoted_runtime_sha256)
+    {
+        format!("v{} (verificado)", env!("CARGO_PKG_VERSION"))
+    } else {
+        format!("custom-{}", &runtime_src_sha[..12])
+    };
+
+    let record = InstalledGameRecord {
+        title_id: spec.title_id.to_string(),
+        content_id: spec.content_id.to_string(),
+        title: spec.display_title.to_string(),
+        region: spec.region,
+        app_version: game.app_version.clone(),
+        source_path: display_source_path,
+        source_kind: display_source_kind,
+        source_sha256,
+        rap_filename: Some(spec.expected_rap_filename.to_string()),
+        rap_valid: true,
+        prepared_dir: final_prepared.to_string_lossy().to_string(),
+        elf_path: final_prepared.join("self").join("EU_Retail.ELF").to_string_lossy().to_string(),
+        elf_sha256: game.elf_sha256.clone(),
+        runtime_exe_path: final_prepared.join("runtime").join("ps3-native-module.exe").to_string_lossy().to_string(),
+        runtime_exe_sha256: runtime_src_sha,
+        vfs_root: final_prepared.join("runtime_disc_root").to_string_lossy().to_string(),
+        state_dir: final_prepared.join("state").to_string_lossy().to_string(),
+        build_identity,
+        prepared_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        status: GameInstallStatus::PreparedReady,
+        last_error: None,
+        icon_path: art("ICON0.PNG"),
+        pic1_path: art("PIC1.PNG"),
+    };
+    if let Ok(json) = serde_json::to_string_pretty(&record) {
+        let _ = fs::write(final_prepared.join("manifest.json"), json);
+    }
+    push_step(
+        state,
+        logger,
+        LogCategory::Import,
+        PipelineStage::Completed,
+        1.0,
+        "Sonic the Hedgehog 4: Episode I (EU) está pronto para jogar!",
+        Some(&import_log),
+    );
+    Ok(record)
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| format!("Falha ao criar pasta {}: {e}", dst.display()))?;
+    let rd = fs::read_dir(src).map_err(|e| format!("Falha ao ler pasta {}: {e}", src.display()))?;
+    for entry in rd {
+        let entry = entry.map_err(|e| format!("Erro ao iterar {}: {e}", src.display()))?;
+        let ty = entry.file_type().map_err(|e| format!("Erro ao inspecionar tipo de arquivo: {e}"))?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else if ty.is_file() {
+            fs::copy(&from, &to)
+                .map_err(|e| format!("Falha ao copiar {} -> {}: {e}", from.display(), to.display()))?;
+        }
+    }
+    Ok(())
+}

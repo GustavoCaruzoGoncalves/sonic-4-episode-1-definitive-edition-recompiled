@@ -1,0 +1,15 @@
+--- a/tools/ppu_lifter.py
++++ b/tools/ppu_lifter.py
+@@ -5354,7 +5354,12 @@
+                 _TERM = ("b", "ba", "blr", "blrl", "bctr", "bctrl", "rfid", "rfi")
+                 for _ in range(3):
+                     _prev = _by_addr.get(_ent - 4)
+                     if _prev is None or _prev.mnemonic in _TERM:
+                         break
++                    # Do not absorb inter-function NOP/alignment padding into
++                    # the inferred entry when walking back from a stack prologue.
++                    if (_prev.mnemonic in ("nop", "lnop")
++                            or _prev.mnemonic.startswith(".")):
++                        break
+                     _ent -= 4
+                 _func_entries.add(_ent)

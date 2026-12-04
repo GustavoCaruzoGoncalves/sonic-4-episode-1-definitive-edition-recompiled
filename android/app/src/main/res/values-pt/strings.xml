@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subtitle">Alpha 1 · v%1$s</string>
+    <string name="disclaimer">Projeto de fãs não oficial, sem afiliação com SEGA ou Sony. Você precisa da sua própria cópia de Sonic the Hedgehog 4: Episode I (EU, NPEB00153), da licença .rap e do seu próprio arquivo de chaves do PS3. Nenhum arquivo do jogo ou chave é incluído.</string>
+
+    <string name="setup_title">Configuração inicial</string>
+    <string name="replace_title">Substituir arquivos do jogo</string>
+    <string name="step_keys">1. Arquivo de chaves</string>
+    <string name="keys_missing">Nenhum arquivo de chaves carregado</string>
+    <string name="keys_ok">Arquivo de chaves carregado</string>
+    <string name="select_keys">Selecionar arquivo de chaves</string>
+    <string name="replace_keys">Trocar arquivo de chaves</string>
+    <string name="step_game">2. Arquivos do jogo</string>
+    <string name="mode_zip">ZIP (PKG + RAP)</string>
+    <string name="mode_separate">PKG e RAP separados</string>
+    <string name="select_zip">Selecionar ZIP</string>
+    <string name="select_pkg">Selecionar PKG</string>
+    <string name="select_rap">Selecionar RAP</string>
+    <string name="not_selected">Não selecionado</string>
+    <string name="prepare">Preparar jogo</string>
+    <string name="cancel">Cancelar</string>
+    <string name="back">Voltar</string>
+
+    <string name="installed_title">Pronto para jogar</string>
+    <string name="installed_info">%1$s · versão %2$s</string>
+    <string name="play">Jogar</string>
+    <string name="reimport">Substituir arquivos do jogo</string>
+    <string name="clear_data">Limpar todos os dados</string>
+    <string name="clear_confirm_title">Limpar todos os dados?</string>
+    <string name="clear_confirm_msg">Isto apaga o jogo preparado, seus saves e o arquivo de chaves guardado. Não dá para desfazer.</string>
+    <string name="clear_done">Todos os dados foram apagados</string>
+    <string name="confirm_delete">Apagar</string>
+    <string name="dismiss">Cancelar</string>
+    <string name="close">Fechar</string>
+    <string name="view_log">Ver log</string>
+    <string name="copy">Copiar</string>
+    <string name="copied">Copiado</string>
+    <string name="log_empty">Ainda não há log.</string>
+    <string name="log_title">Logs</string>
+    <string name="licenses">Licenças e créditos</string>
+
+    <string name="stage_validating">Validando arquivos…</string>
+    <string name="stage_unpacking">Descompactando o ZIP…</string>
+    <string name="stage_decrypting">Decriptando EBOOT.BIN…</string>
+    <string name="stage_extracting">Extraindo arquivos do jogo…</string>
+    <string name="stage_installing">Instalando…</string>
+    <string name="stage_copying">Copiando o arquivo selecionado…</string>
+    <string name="stage_done">Concluído</string>
+    <string name="prep_failed">Falha na preparação</string>
+    <string name="prep_ok">Jogo preparado</string>
+    <string name="low_space">Espaço livre insuficiente: são necessários cerca de %1$d MB, há %2$d MB disponíveis.</string>
+
+    <string name="err_missing_keys">O arquivo de chaves não tem entradas necessárias para este jogo.</string>
+    <string name="err_invalid_keys">Não foi possível ler o arquivo de chaves.</string>
+    <string name="err_invalid_pkg">O arquivo PKG é inválido ou está danificado.</string>
+    <string name="err_unsupported_game">Jogo ou versão não suportados. Apenas Sonic the Hedgehog 4: Episode I EU (NPEB00153) é suportado.</string>
+    <string name="err_invalid_rap">A licença .rap é inválida ou não pertence a este jogo.</string>
+    <string name="err_hash_mismatch">O EBOOT decriptado não é a versão EU retail suportada.</string>
+    <string name="err_decrypt_failed">A decriptação falhou. Verifique o arquivo de chaves e a licença .rap.</string>
+    <string name="err_invalid_zip">O ZIP precisa conter os arquivos .pkg e .rap do jogo.</string>
+    <string name="err_missing_files">Faltam arquivos do jogo no pacote.</string>
+    <string name="err_cancelled">Cancelado.</string>
+    <string name="err_io">Não foi possível ler ou gravar um arquivo.</string>
+    <string name="err_generic">Erro inesperado.</string>
+</resources>
