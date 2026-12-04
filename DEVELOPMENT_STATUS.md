@@ -118,8 +118,13 @@ after Alpha 1.
 The AOT step is deterministic: `runtime/windows/build_runtime.ps1` compares every
 generated source with `runtime/windows/sonic4/expected_hashes.json` and fails on any
 difference. The hashes were recorded from the tested build. Toolchain versions are
-listed in [BUILDING.md](BUILDING.md); other compiler versions build working
-binaries but not byte-identical ones.
+listed in [BUILDING.md](BUILDING.md).
+
+Checked before release from a fresh clone of this repository: every AOT output
+matched `expected_hashes.json`, the native build completed, and the resulting
+runtime reached the title menu at 60 fps with working keyboard input. The
+executable is not byte-identical to the released one (absolute build paths end up
+in the binary), so compare behaviour, not the executable's hash.
 
 ### Continuous integration
 
