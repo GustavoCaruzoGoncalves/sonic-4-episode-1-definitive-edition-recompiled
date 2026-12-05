@@ -104,6 +104,35 @@ impl RuntimeController {
                         );
                     }
                 }
+                // The OpenGL build imports spirv-cross-c-shared.dll at load time.
+                // Windows looks next to the prepared exe, not next to the launcher.
+                if let (Some(src_dir), Some(dst_dir)) = (bundled_exe.parent(), exe_path.parent()) {
+                    if let Ok(entries) = fs::read_dir(src_dir) {
+                        for entry in entries.flatten() {
+                            let src = entry.path();
+                            let is_dll = src
+                                .extension()
+                                .and_then(|e| e.to_str())
+                                .map(|e| e.eq_ignore_ascii_case("dll"))
+                                .unwrap_or(false);
+                            if !is_dll {
+                                continue;
+                            }
+                            let Some(name) = src.file_name() else { continue };
+                            let dest = dst_dir.join(name);
+                            let copy = match (fs::metadata(&src), fs::metadata(&dest)) {
+                                (Ok(s), Ok(d)) => {
+                                    s.len() != d.len() || s.modified().ok() > d.modified().ok()
+                                }
+                                (Ok(_), Err(_)) => true,
+                                _ => false,
+                            };
+                            if copy {
+                                let _ = fs::copy(&src, &dest);
+                            }
+                        }
+                    }
+                }
             }
         }
         let elf_path = PathBuf::from(&record.elf_path);

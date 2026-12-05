@@ -166,5 +166,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Native build failed' }
 $Out = Join-Path $BuildDir 'out'
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 Copy-Item (Join-Path $Native_Build 'ps3-native-module.exe') $Out -Force
+$SpirvDll = Join-Path $VulkanSdk 'Bin\spirv-cross-c-shared.dll'
+if (Test-Path $SpirvDll) {
+    Copy-Item $SpirvDll $Out -Force
+    Write-Host "   dll  $SpirvDll"
+}
 Write-Host "== Done: $(Join-Path $Out 'ps3-native-module.exe')"
 Write-Host "   sha256 $(Sha (Join-Path $Out 'ps3-native-module.exe'))"

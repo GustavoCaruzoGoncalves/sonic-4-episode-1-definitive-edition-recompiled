@@ -23,6 +23,7 @@ under the licence of the file they modify.
 | [ps3-native](https://github.com/fabegalo/ps3-native) by fabegalo / ps3-native contributors | **Direct code, adapted** (vendored and modified) | BSD-3-Clause | `runtime/windows/ps3-native`, `runtime/android/ps3-native` |
 | [ps3recomp](https://github.com/sp00nznet/ps3recomp) by Ned Heller / sp00nznet | **Direct code, adapted** (vendored and modified) | MIT | `runtime/*/ps3-native/external/ps3recomp` |
 | [glslang](https://github.com/KhronosGroup/glslang) | **Direct code** (statically linked, unmodified) | BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0; GPL-3.0 with the Bison exception for the parser skeleton | both runtimes |
+| [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) | **Unmodified DLL** (`spirv-cross-c-shared.dll`, shipped next to the Windows runtime) | Apache-2.0 | Windows runtime |
 | [SDL 2](https://github.com/libsdl-org/SDL) | **Direct code** (`libSDL2.so` and its Java glue, unmodified) | Zlib | Android APK, `android/app/src/main/java/org/libsdl/app` |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | Build-time headers | Apache-2.0 OR MIT | both runtimes (compile time) |
 | Rust crates (see below) | **Direct code** (dependencies) | various permissive | launcher, Android preparation library |

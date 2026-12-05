@@ -1,0 +1,12 @@
+SPIRV-Cross
+https://github.com/KhronosGroup/SPIRV-Cross
+
+Copyright 2016-2024 The Khronos Group Inc.
+
+The Windows package ships spirv-cross-c-shared.dll, an unmodified build of
+the SPIRV-Cross C API used to translate guest shaders to GLSL.
+
+Licensed under the Apache License, Version 2.0.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0

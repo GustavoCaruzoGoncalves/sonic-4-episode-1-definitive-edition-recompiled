@@ -7,7 +7,8 @@ Projeto de fas, sem afiliacao com SEGA, Sony ou Sonic Team.
 REQUISITOS
 ----------
 - Windows 10 ou 11, 64-bit.
-- GPU com driver Vulkan atualizado (NVIDIA, AMD ou Intel).
+- GPU com OpenGL 3.3 ou driver Vulkan atualizado (NVIDIA, AMD ou Intel).
+  O OpenGL precisa de Runtime\spirv-cross-c-shared.dll ao lado do executavel do jogo.
 - Microsoft Visual C++ Redistributable 2015-2022 (x64):
   https://aka.ms/vs/17/release/vc_redist.x64.exe
   (o launcher avisa se estiver faltando).

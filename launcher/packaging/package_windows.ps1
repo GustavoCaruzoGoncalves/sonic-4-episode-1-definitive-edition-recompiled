@@ -55,12 +55,40 @@ New-Item -ItemType Directory -Force (Join-Path $Stage "LICENSES") | Out-Null
 
 Copy-Item $LauncherExe (Join-Path $Stage "Sonic4RecompLauncher.exe")
 Copy-Item $RuntimeExe (Join-Path $Stage "Runtime\ps3-native-module.exe")
+
+# OpenGL guest shaders import spirv-cross-c-shared.dll at process start.
+# Without it beside the exe, Windows refuses to launch even before main.
+$runtimeBytes = [System.IO.File]::ReadAllBytes($RuntimeExe)
+$runtimeText = [System.Text.Encoding]::ASCII.GetString($runtimeBytes)
+if ($runtimeText.Contains("spirv-cross-c-shared.dll")) {
+    $dllCandidates = @(
+        (Join-Path (Split-Path -Parent $RuntimeExe) "spirv-cross-c-shared.dll")
+    )
+    if ($env:VULKAN_SDK) {
+        $dllCandidates += (Join-Path $env:VULKAN_SDK "Bin\spirv-cross-c-shared.dll")
+    }
+    $sdkRoot = Join-Path $RepoRoot "tools\vulkan-sdk"
+    if (Test-Path $sdkRoot) {
+        $dllCandidates += @(Get-ChildItem -Path $sdkRoot -Recurse -Filter "spirv-cross-c-shared.dll" -ErrorAction SilentlyContinue |
+            Select-Object -ExpandProperty FullName)
+    }
+    $spirvDll = $dllCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if (-not $spirvDll) {
+        throw "spirv-cross-c-shared.dll is required next to the OpenGL runtime and was not found."
+    }
+    Copy-Item $spirvDll (Join-Path $Stage "Runtime\spirv-cross-c-shared.dll")
+    Write-Host "  Runtime DLL: $spirvDll"
+}
 Copy-Item (Join-Path $PSScriptRoot "README_INSTALL.txt") (Join-Path $Stage "README.txt")
 Copy-Item (Join-Path $RepoRoot "LICENSE") (Join-Path $Stage "LICENSES\LICENSE.txt")
 Copy-Item (Join-Path $RepoRoot "THIRD_PARTY_NOTICES.md") (Join-Path $Stage "LICENSES\THIRD_PARTY_NOTICES.md")
 Copy-Item (Join-Path $RepoRoot "runtime\windows\ps3-native\LICENSE") (Join-Path $Stage "LICENSES\ps3-native.LICENSE.txt")
 Copy-Item (Join-Path $RepoRoot "runtime\windows\ps3-native\external\ps3recomp\LICENSE") (Join-Path $Stage "LICENSES\ps3recomp.LICENSE.txt")
 Copy-Item (Join-Path $RepoRoot "licenses\glslang-LICENSE.txt") (Join-Path $Stage "LICENSES\glslang.LICENSE.txt")
+$spirvNotice = Join-Path $RepoRoot "licenses\spirv-cross-NOTICE.txt"
+if (Test-Path $spirvNotice) {
+    Copy-Item $spirvNotice (Join-Path $Stage "LICENSES\spirv-cross-NOTICE.txt")
+}
 
 $VersionJson = @"
 {
