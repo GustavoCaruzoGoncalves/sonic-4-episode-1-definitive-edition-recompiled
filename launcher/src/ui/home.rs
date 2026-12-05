@@ -157,6 +157,7 @@ pub fn render_home(app: &mut LauncherApp, ui: &mut egui::Ui) {
     });
 
     ui.add_space(16.0);
+    crate::ui::updates::render_update_notice(app, ui);
 
     // 2. Active Session Banner (when running or just closed)
     if let Some(ref sess) = session {

@@ -6,4 +6,5 @@ pub mod graphics;
 pub mod home;
 pub mod import_wizard;
 pub mod theme;
+pub mod updates;
 pub mod welcome;

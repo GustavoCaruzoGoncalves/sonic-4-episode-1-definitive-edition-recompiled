@@ -70,6 +70,12 @@ impl AppPaths {
         self.data_root.join("Launcher").join("Logs")
     }
 
+    /// Download, staging and rollback files for the GitHub updater.
+    /// Kept beside launcher logs, away from game saves and recordings.
+    pub fn launcher_updates_dir(&self) -> PathBuf {
+        self.data_root.join("Launcher").join("Updates")
+    }
+
     pub fn shader_cache_dir(&self) -> PathBuf {
         self.data_root.join("ShaderCache")
     }

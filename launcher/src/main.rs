@@ -12,11 +12,17 @@ mod paths;
 mod pipeline;
 mod runtime;
 mod ui;
+mod updater;
 
 use app::LauncherApp;
 use eframe::egui;
 
 fn main() -> eframe::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--apply-update") {
+        std::process::exit(updater::install::run_helper(&args));
+    }
+
     let icon = build_window_icon(64);
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

@@ -51,12 +51,21 @@ impl PresentModeSetting {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GraphicsBackendChoice {
     Vulkan,
+    OpenGL,
 }
 
 impl GraphicsBackendChoice {
     pub fn label(self) -> &'static str {
         match self {
             Self::Vulkan => "Vulkan (Validado)",
+            Self::OpenGL => "OpenGL 3.3 Core",
+        }
+    }
+
+    pub fn env_value(self) -> &'static str {
+        match self {
+            Self::Vulkan => "vulkan",
+            Self::OpenGL => "opengl",
         }
     }
 }
@@ -633,6 +642,32 @@ impl Default for PerGameConfig {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
+/// Update-check preferences. Missing keys keep the safe defaults:
+/// automatic checks on, prereleases off.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateSettings {
+    #[serde(default = "default_true")]
+    pub automatic_checks: bool,
+    #[serde(default)]
+    pub include_prereleases: bool,
+    #[serde(default)]
+    pub dismissed_tag: Option<String>,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            automatic_checks: true,
+            include_prereleases: false,
+            dismissed_tag: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LauncherConfig {
     pub schema_version: u32,
@@ -647,6 +682,8 @@ pub struct LauncherConfig {
     pub installed_games: BTreeMap<String, InstalledGameRecord>,
     #[serde(default)]
     pub keys_file: Option<String>,
+    #[serde(default)]
+    pub update: UpdateSettings,
 }
 
 impl Default for LauncherConfig {
@@ -663,6 +700,7 @@ impl Default for LauncherConfig {
             per_game: BTreeMap::new(),
             installed_games: BTreeMap::new(),
             keys_file: None,
+            update: UpdateSettings::default(),
         }
     }
 }
@@ -846,6 +884,86 @@ selected_controller_slot = 0
         assert!(parsed.global_graphics.strict_rendering_mode);
         assert!(parsed.global_graphics.multithreaded_rsx);
         assert!(!parsed.global_graphics.disable_zcull_occlusion);
+        assert_eq!(parsed.global_graphics.backend, GraphicsBackendChoice::Vulkan);
+        assert!(parsed.update.automatic_checks);
+        assert!(!parsed.update.include_prereleases);
+        assert!(parsed.update.dismissed_tag.is_none());
+    }
+
+    #[test]
+    fn opengl_backend_roundtrips_with_update_settings() {
+        let text = r#"
+schema_version = 1
+first_launch_completed = true
+selected_title_id = "NPEB00153"
+
+[window]
+width = 1240.0
+height = 780.0
+
+[global_graphics]
+preset = "Custom"
+backend = "OpenGL"
+display_mode = "Windowed"
+width = 1280
+height = 720
+anisotropic_filter = 16
+present_mode = "Fifo"
+gpu_sync_strict = false
+draw_batching = true
+draw_batch_full_barrier = false
+direct_present = true
+guest_shader_programs = true
+pipeline_cache_enabled = true
+fps_logging = false
+vulkan_device_override = ""
+frame_wait_ms = 0
+anti_aliasing = "Disabled"
+shader_mode = "AsyncMultiThreaded"
+shader_quality = "High"
+write_color_buffers = false
+read_color_buffers = false
+write_depth_buffer = false
+read_depth_buffer = false
+strict_rendering_mode = false
+multithreaded_rsx = false
+disable_zcull_occlusion = false
+
+[global_audio]
+enabled = true
+muted = false
+buffer_ms = 40
+downmixer_enabled = true
+
+[global_input]
+keyboard_enabled = true
+enter_button = "Cross"
+selected_controller_slot = 0
+
+[update]
+automatic_checks = false
+include_prereleases = true
+dismissed_tag = "v1.2.0"
+
+[per_game]
+[installed_games]
+"#;
+        let parsed: LauncherConfig = toml::from_str(text).expect("opengl config");
+        assert_eq!(parsed.global_graphics.backend, GraphicsBackendChoice::OpenGL);
+        assert!(!parsed.update.automatic_checks);
+        assert!(parsed.update.include_prereleases);
+        assert_eq!(parsed.update.dismissed_tag.as_deref(), Some("v1.2.0"));
+        let dir = std::env::temp_dir().join("sonic4_update_cfg_roundtrip");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("launcher_config.toml");
+        parsed.save_atomic(&path).unwrap();
+        let (loaded, warn) = LauncherConfig::load_or_default(&path);
+        assert!(warn.is_none());
+        assert_eq!(loaded.global_graphics.backend, GraphicsBackendChoice::OpenGL);
+        assert_eq!(loaded.global_graphics.width, 1280);
+        assert!(!loaded.update.automatic_checks);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1,0 +1,93 @@
+name: Release Windows
+
+# Tags and manual runs only. Branch pushes and pull requests do not publish.
+# The player runtime is built from the maintainer's own EBOOT and is not
+# produced here. Without that runtime the job packages a smoke archive,
+# writes SHA256SUMS.txt, and refuses to create a GitHub Release.
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to verify, for example v0.2.0 or v0.2.0-alpha.2"
+        required: true
+        type: string
+      publish:
+        description: "Create the GitHub Release. Refused for a smoke package."
+        type: boolean
+        default: false
+      confirm:
+        description: "Type PUBLISH to allow a real release."
+        type: string
+        default: ""
+      prerelease:
+        description: "Also mark a stable version as experimental. Prerelease tags are always experimental."
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Resolve tag
+        id: tag
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+          } else {
+            $tag = "${{ inputs.tag }}"
+          }
+          if ([string]::IsNullOrWhiteSpace($tag)) { throw "Release tag is empty" }
+          ./launcher/packaging/verify_release_tag.ps1 -Tag $tag | Tee-Object -FilePath tag-check.txt
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Test launcher
+        working-directory: launcher
+        run: cargo test --locked --release
+
+      - name: Package Windows assets
+        shell: pwsh
+        run: |
+          $runtime = "build/win-runtime/out/ps3-native-module.exe"
+          $smoke = -not (Test-Path $runtime)
+          if ($smoke) {
+            New-Item -ItemType Directory -Force (Split-Path $runtime) | Out-Null
+            [System.IO.File]::WriteAllText($runtime, "SMOKE-STUB-NOT-A-PLAYER-BUILD")
+            Write-Warning "No player runtime in CI. Packaging a smoke archive to check names and SHA-256. It will not be published."
+          }
+          ./launcher/packaging/package_windows.ps1 -RuntimeExe $runtime
+          if ($smoke) { "SMOKE" | Set-Content build/dist/SMOKE_NOT_A_RELEASE.txt }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-assets
+          path: |
+            build/dist/*.zip
+            build/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && inputs.confirm == 'PUBLISH'
+        shell: pwsh
+        run: |
+          if (Test-Path build/dist/SMOKE_NOT_A_RELEASE.txt) {
+            throw "Refusing to publish a smoke package. Build the real runtime locally and run launcher/packaging/publish_github_release.ps1."
+          }
+          $tag = "${{ steps.tag.outputs.tag }}"
+          if ("${{ inputs.prerelease }}" -eq "true") {
+            ./launcher/packaging/publish_github_release.ps1 -Tag $tag -Prerelease
+          } else {
+            ./launcher/packaging/publish_github_release.ps1 -Tag $tag
+          }

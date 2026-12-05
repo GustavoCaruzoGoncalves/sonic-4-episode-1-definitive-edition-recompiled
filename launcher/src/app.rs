@@ -8,8 +8,9 @@ use crate::runtime::RuntimeController;
 use crate::ui::diagnostics_view::DiagLogTab;
 use crate::ui::import_wizard::{ImportWizardState, WizardStep};
 use crate::ui::{
-    about, audio_input, diagnostics_view, games, graphics, home, import_wizard, theme, welcome,
+    about, audio_input, diagnostics_view, games, graphics, home, import_wizard, theme, updates, welcome,
 };
+use crate::updater::UpdateController;
 use eframe::egui::{self, Color32, ColorImage, Pos2, RichText, Rounding, Stroke, TextureHandle, Vec2};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -23,6 +24,7 @@ pub enum NavTab {
     Games,
     Diagnostics,
     About,
+    Updates,
 }
 
 pub struct ToastMessage {
@@ -49,6 +51,7 @@ pub struct LauncherApp {
     pub icon_texture: Option<TextureHandle>,
     pub pic1_texture: Option<TextureHandle>,
     artwork_loaded: bool,
+    pub updates: UpdateController,
 }
 
 impl LauncherApp {
@@ -93,6 +96,12 @@ impl LauncherApp {
             ),
         );
 
+        let install_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let updates = UpdateController::new(paths.launcher_updates_dir(), install_dir, &config.update);
+
         let mut app = Self {
             config,
             paths,
@@ -109,6 +118,7 @@ impl LauncherApp {
             icon_texture: None,
             pic1_texture: None,
             artwork_loaded: false,
+            updates,
         };
         if let Some(k) = app.config.keys_file.clone() {
             app.wizard.set_keys(std::path::PathBuf::from(k));
@@ -246,6 +256,8 @@ impl LauncherApp {
                     self.active_tab = NavTab::Diagnostics;
                 } else if i.key_pressed(egui::Key::Num7) {
                     self.active_tab = NavTab::About;
+                } else if i.key_pressed(egui::Key::Num8) {
+                    self.active_tab = NavTab::Updates;
                 }
             }
         });
@@ -264,6 +276,13 @@ impl eframe::App for LauncherApp {
         // Keep UI fresh while game is running
         if self.runtime.is_running() {
             ctx.request_repaint_after(Duration::from_millis(350));
+        }
+
+        if let Some((text, is_error)) = self.updates.take_toast() {
+            self.show_toast(&text, is_error);
+        }
+        if self.updates.exit_requested() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
 
         // First-launch welcome experience
@@ -322,6 +341,7 @@ impl eframe::App for LauncherApp {
                     (NavTab::AudioInput, "🎮   Áudio & Controle"),
                     (NavTab::Games, "🗂   Gerenciar Jogos"),
                     (NavTab::Diagnostics, "📋   Logs & Diagnóstico"),
+                    (NavTab::Updates, "⬆   Atualizações"),
                     (NavTab::About, "ℹ   Sobre"),
                 ];
 
@@ -343,6 +363,11 @@ impl eframe::App for LauncherApp {
                         theme::TEXT_SECONDARY
                     };
 
+                    let label = if tab == NavTab::Updates && self.updates.notification_visible(&self.config.update) {
+                        "⬆   Atualizações  •"
+                    } else {
+                        label
+                    };
                     let btn = egui::Button::new(RichText::new(label).size(14.0).color(text_col))
                         .fill(fill)
                         .stroke(stroke)
@@ -379,6 +404,18 @@ impl eframe::App for LauncherApp {
                 });
             });
 
+        self.updates.tick(&self.config.update, &self.logger);
+        let update_snap = self.updates.snapshot();
+        if matches!(
+            update_snap.status,
+            crate::updater::UpdateStatus::Checking
+                | crate::updater::UpdateStatus::Downloading
+                | crate::updater::UpdateStatus::Verifying
+                | crate::updater::UpdateStatus::Installing
+        ) {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
+
         // Main Content Area
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(theme::BG_DEEP).inner_margin(20.0))
@@ -392,6 +429,7 @@ impl eframe::App for LauncherApp {
                         NavTab::AudioInput => audio_input::render_audio_input(self, ui),
                         NavTab::Games => games::render_games(self, ui),
                         NavTab::Diagnostics => diagnostics_view::render_diagnostics(self, ui),
+                        NavTab::Updates => updates::render_updates(self, ui),
                         NavTab::About => about::render_about(ui),
                     });
             });

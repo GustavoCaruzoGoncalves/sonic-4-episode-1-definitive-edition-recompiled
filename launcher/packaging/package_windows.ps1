@@ -62,6 +62,16 @@ Copy-Item (Join-Path $RepoRoot "runtime\windows\ps3-native\LICENSE") (Join-Path 
 Copy-Item (Join-Path $RepoRoot "runtime\windows\ps3-native\external\ps3recomp\LICENSE") (Join-Path $Stage "LICENSES\ps3recomp.LICENSE.txt")
 Copy-Item (Join-Path $RepoRoot "licenses\glslang-LICENSE.txt") (Join-Path $Stage "LICENSES\glslang.LICENSE.txt")
 
+$VersionJson = @"
+{
+  "schema": 1,
+  "name": "Sonic4RecompLauncher",
+  "version": "$Version",
+  "platform": "windows-x64"
+}
+"@
+[System.IO.File]::WriteAllText((Join-Path $Stage "version.json"), $VersionJson.Trim() + "`n")
+
 if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
 Compress-Archive -Path (Join-Path $Stage "*") -DestinationPath $ZipPath -CompressionLevel Optimal
 
@@ -70,10 +80,21 @@ $Scanner = Join-Path $RepoRoot "tools\security\scan_release.py"
 & $Python $Scanner --tree $Stage --archive $ZipPath --deep
 if ($LASTEXITCODE -ne 0) { throw "Security scan failed for $ZipPath" }
 
-$ZipHash = (Get-FileHash $ZipPath -Algorithm SHA256).Hash
+$ZipHash = (Get-FileHash $ZipPath -Algorithm SHA256).Hash.ToLower()
+$SumsPath = Join-Path $OutDir "SHA256SUMS.txt"
+$ZipLeaf = Split-Path $ZipPath -Leaf
+$SumLines = @("$ZipHash  $ZipLeaf")
+$Apk = Get-ChildItem -Path $OutDir -Filter "Sonic4Recomp_Android_ARM64_v$Version.apk" -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($Apk) {
+    $ApkHash = (Get-FileHash $Apk.FullName -Algorithm SHA256).Hash.ToLower()
+    $SumLines += "$ApkHash  $($Apk.Name)"
+}
+[System.IO.File]::WriteAllText($SumsPath, (($SumLines -join "`n") + "`n"))
+
 Write-Host ""
 Write-Host "Package ready" -ForegroundColor Green
 Write-Host "  ZIP:     $ZipPath"
+Write-Host "  Sums:    $SumsPath"
 Write-Host "  Size:    $([math]::Round((Get-Item $ZipPath).Length / 1MB, 2)) MB"
 Write-Host "  SHA-256: $ZipHash"
 Write-Host "  Runtime: $RuntimeSha"
