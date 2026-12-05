@@ -30,6 +30,11 @@ extern "C" {
 
 int rsx_hlsl_to_glsl_available(void);
 
+/* Desktop GLSL version spirv-cross emits (#version N). Default 450.
+ * The OpenGL backend lowers this to the context's GLSL version so a
+ * GL 4.3 driver (Intel HD 5500) is not handed #version 450. */
+void rsx_hlsl_set_glsl_version(unsigned version);
+
 int rsx_hlsl_to_glsl(const char* hlsl, int stage,
                      char* out, u32 out_size,
                      char* log, u32 log_size);

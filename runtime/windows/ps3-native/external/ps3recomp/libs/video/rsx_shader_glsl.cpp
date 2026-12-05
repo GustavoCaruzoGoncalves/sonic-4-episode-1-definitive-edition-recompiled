@@ -43,6 +43,11 @@
 #include <unordered_map>
 #include <vector>
 
+/* 450 on a GL 4.5 context. A GL 4.3 context (Intel HD Graphics 5500) rejects
+ * #version 450 outright, so every guest pipeline fails and the window stays
+ * the clear colour. The backend sets this from GL_SHADING_LANGUAGE_VERSION. */
+static unsigned g_glsl_version = 450u;
+
 namespace {
 
 void put_log(char* log, u32 log_size, const char* what, const char* detail)
@@ -179,7 +184,7 @@ std::string expand_hlsl_for_glsl(const char* hlsl)
     return s;
 }
 
-/* SPIR-V -> desktop GLSL 330 with combined samplers into `out`. */
+/* SPIR-V -> desktop GLSL with combined samplers into `out`. */
 bool spirv_to_glsl(const std::vector<unsigned int>& spirv, bool vertex, char* out, u32 out_size,
                   char* log, u32 log_size)
 {
@@ -227,10 +232,14 @@ bool spirv_to_glsl(const std::vector<unsigned int>& spirv, bool vertex, char* ou
      * logs on 330. Combined sampler2D after expanding HLSL tex/samp arrays.
      * SEPARATE_SHADER_OBJECTS still forces layout(location=) on varyings so
      * VS `_entryPointOutput_*` and FS `input_*` link despite different names. */
-    spvc_compiler_options_set_uint(opt, SPVC_COMPILER_OPTION_GLSL_VERSION, 450u);
+    const unsigned glsl_ver = g_glsl_version >= 330u ? g_glsl_version : 450u;
+    spvc_compiler_options_set_uint(opt, SPVC_COMPILER_OPTION_GLSL_VERSION, glsl_ver);
     spvc_compiler_options_set_bool(opt, SPVC_COMPILER_OPTION_GLSL_ES, SPVC_FALSE);
     spvc_compiler_options_set_bool(opt, SPVC_COMPILER_OPTION_GLSL_VULKAN_SEMANTICS, SPVC_FALSE);
-    spvc_compiler_options_set_bool(opt, SPVC_COMPILER_OPTION_GLSL_ENABLE_420PACK_EXTENSION, SPVC_FALSE);
+    /* layout(binding) is core from 420. Below that the extension has to
+     * carry it; 450/430 keep the extension off (it confused older linkers). */
+    spvc_compiler_options_set_bool(opt, SPVC_COMPILER_OPTION_GLSL_ENABLE_420PACK_EXTENSION,
+                                   glsl_ver < 420u ? SPVC_TRUE : SPVC_FALSE);
     spvc_compiler_options_set_bool(opt, SPVC_COMPILER_OPTION_GLSL_SEPARATE_SHADER_OBJECTS, SPVC_TRUE);
     /* Guest HLSL / Vulkan SPIR-V use clip Z in [0,1]; desktop GL defaults to
      * [-1,1]. Remap so depth tests match the Vulkan backend. */
@@ -286,7 +295,7 @@ done:
  * keeps SPIR-V. A file stands for one stage + HLSL text + PS3RECOMP_GLSL_FAST
  * setting, and its header names the glslang and spirv-cross versions and
  * this file's build: a file written by any other combination is a miss. */
-const u32 kCacheFormat = 7;            /* v7: + FIXUP_DEPTH_CONVENTION for GL clip Z */
+const u32 kCacheFormat = 8;            /* v8: GLSL version follows the GL context */
 const u32 kCacheMagic = 0x4C534752u;   /* "RGLSL" */
 /* The translator's identity: what it was built from stands for the front-end
  * and spirv-cross options above and the binding contract in rsx_shader_glsl.h.
@@ -331,6 +340,9 @@ std::string cache_key(const char* hlsl, int stage)
     std::string key(1, (char)('0' + stage));
     key += glsl_keep_fast() ? 'f' : 'p';
     key += glsl_invariant() ? 'i' : 'n';
+    char ver[8];
+    snprintf(ver, sizeof ver, "%u", g_glsl_version);
+    key += ver;
     key += hlsl;
     return key;
 }
@@ -423,6 +435,13 @@ bool translate(const char* hlsl, int stage, std::string& msl, char* log, u32 log
 } // namespace
 
 extern "C" int rsx_hlsl_to_glsl_available(void) { return 1; }
+
+extern "C" void rsx_hlsl_set_glsl_version(unsigned version)
+{
+    if (version < 330u) version = 330u;
+    if (version > 460u) version = 460u;
+    g_glsl_version = version;
+}
 
 extern "C" int rsx_hlsl_to_glsl(const char* hlsl, int stage,
                                char* out, u32 out_size,

@@ -1,6 +1,6 @@
 [package]
 name = "sonic4-launcher"
-version = "0.1.0-alpha.4"
+version = "0.1.0-alpha.5"
 edition = "2021"
 description = "Sonic the Hedgehog 4: Episode I (EU Retail / NPEB00153) — Native Windows Recompilation Launcher"
 authors = ["Sonic 4 Recomp contributors"]

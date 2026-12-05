@@ -592,11 +592,13 @@ static void gl_window_open(const char* title)
     }
     /* Prefer an ARB pixel format when available (same DC; SetPixelFormat once
      * only — Windows forbids changing it, so we keep the legacy format). */
-    /* Prefer 4.5 Core for GLSL 450 + separate texture/sampler (Vulkan
-     * semantics from spirv-cross). Fall back through 4.3 then 3.3. */
-    static const int kVersions[][2] = { {4, 5}, {4, 3}, {3, 3} };
+    /* Highest core context this GPU actually creates. The shader translator
+     * then emits that GLSL version, so a 4.3 part never sees #version 450. */
+    static const int kVersions[][2] = {
+        {4, 6}, {4, 5}, {4, 4}, {4, 3}, {4, 2}, {4, 1}, {3, 3}
+    };
     s_gl.ctx = NULL;
-    for (int vi = 0; vi < 3 && !s_gl.ctx; vi++) {
+    for (int vi = 0; vi < (int)(sizeof kVersions / sizeof kVersions[0]) && !s_gl.ctx; vi++) {
         const int ctx_attribs[] = {
             WGL_CONTEXT_MAJOR_VERSION_ARB, kVersions[vi][0],
             WGL_CONTEXT_MINOR_VERSION_ARB, kVersions[vi][1],
@@ -609,7 +611,7 @@ static void gl_window_open(const char* title)
     wglDeleteContext(tmp);
     if (!s_gl.ctx || !wglMakeCurrent(s_gl.hdc, s_gl.ctx)) {
         if (s_gl.ctx) { wglDeleteContext(s_gl.ctx); s_gl.ctx = NULL; }
-        gl_window_drop("OpenGL Core context failed (tried 4.5/4.3/3.3)");
+        gl_window_drop("OpenGL Core context failed (tried 4.6 down to 3.3)");
         return;
     }
     /* Reload entry points against the final core context (ICD may differ). */
@@ -667,6 +669,20 @@ static void gl_log_caps(void)
                     "  MAX_TEXTURE_SIZE=%d\n",
             vendor ? vendor : "?", renderer ? renderer : "?", version ? version : "?",
             glsl ? glsl : "?", max_tex);
+    /* #version 450 is illegal on a 4.3 context. Intel HD 5500 reports
+     * "4.30" and rejects every guest shader, so the present stays white. */
+    {
+        int gmaj = 4, gmin = 50;
+        if (glsl) sscanf(glsl, "%d.%d", &gmaj, &gmin);
+        if (gmin < 10) gmin *= 10;
+        const int packed = gmaj * 100 + gmin;
+        /* Never emit a #version newer than this device. 4.5 and above stay
+         * on 450, which is what the known-good desktop path compiles. */
+        unsigned target = 450u;
+        if (packed < 450) target = (packed >= 400) ? (unsigned)packed : 330u;
+        rsx_hlsl_set_glsl_version(target);
+        fprintf(stderr, "  GLSL target=#version %u\n", target);
+    }
 
     s_gl.s3tc_ok = 0;
     s_gl.aniso_ok = 0;
