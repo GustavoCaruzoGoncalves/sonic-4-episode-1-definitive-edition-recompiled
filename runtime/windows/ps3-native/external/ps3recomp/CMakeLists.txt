@@ -82,7 +82,9 @@ endif()
 # It loads libvulkan at run time, so building needs only the Vulkan headers --
 # no target-architecture libvulkan, which keeps cross-compiling simple.
 option(PS3RECOMP_RSX_VULKAN "Build the Vulkan RSX backend (Linux; opt-in on Windows)" OFF)
+option(PS3RECOMP_RSX_OPENGL "Build the desktop OpenGL 3.3 RSX backend (Windows; opt-in)" OFF)
 list(FILTER HLE_SOURCES EXCLUDE REGEX "rsx_vulkan_backend\\.c$")
+list(FILTER HLE_SOURCES EXCLUDE REGEX "rsx_opengl_backend\\.c$")
 if(PS3RECOMP_RSX_VULKAN)
     # Windows: a Win32 window and vulkan-1.dll loaded at run time. The D3D12
     # backend is still built and stays the Windows default; a port selects
@@ -236,6 +238,70 @@ if(PS3RECOMP_RSX_VULKAN)
     target_compile_definitions(ps3recomp_runtime PUBLIC PS3RECOMP_RSX_VULKAN)
     target_link_libraries(ps3recomp_runtime PUBLIC ${CMAKE_DL_LIBS})
     message(STATUS "  Vulkan:       RSX backend enabled (rsx_vulkan_backend.c, headers in ${PS3RECOMP_VULKAN_INCLUDE_DIR})")
+endif()
+
+# Desktop OpenGL 3.3 Core RSX backend (Windows). Independent of Vulkan: both
+# may be ON in one binary; runtime selects via PS3RECOMP_GRAPHICS_BACKEND.
+if(PS3RECOMP_RSX_OPENGL)
+    if(NOT WIN32)
+        message(FATAL_ERROR "PS3RECOMP_RSX_OPENGL is currently Windows-only (WGL)")
+    endif()
+    target_sources(ps3recomp_runtime PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/libs/video/rsx_opengl_backend.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/libs/video/rsx_shader_glsl.cpp")
+    target_compile_definitions(ps3recomp_runtime PUBLIC PS3RECOMP_RSX_OPENGL)
+    target_link_libraries(ps3recomp_runtime PUBLIC opengl32)
+    message(STATUS "  OpenGL:       RSX backend enabled (rsx_opengl_backend.c, OpenGL 3.3 Core / WGL)")
+
+    # HLSL -> SPIR-V -> GLSL 330. Prefer a manual library search: the Vulkan
+    # SDK's spirv_cross_c_sharedConfig.cmake on this tree points at a missing
+    # Lib/lib/ path, so find_package(CONFIG) is unreliable here.
+    if(NOT glslang_FOUND)
+        find_package(glslang CONFIG QUIET)
+    endif()
+    set(_gl_spvc_ok OFF)
+    find_path(_gl_spvc_inc spirv_cross_c.h
+        HINTS "$ENV{VULKAN_SDK}/Include"
+        PATH_SUFFIXES spirv_cross)
+    # Prefer the shared import lib (matches Bin/spirv-cross-c-shared.dll).
+    find_library(_gl_spvc_lib NAMES spirv-cross-c-shared
+        HINTS "$ENV{VULKAN_SDK}/Lib" NO_DEFAULT_PATH)
+    if(NOT _gl_spvc_lib)
+        find_library(_gl_spvc_lib NAMES spirv-cross-c
+            HINTS "$ENV{VULKAN_SDK}/Lib" NO_DEFAULT_PATH)
+    endif()
+    if(_gl_spvc_inc AND _gl_spvc_lib)
+        set(_gl_spvc_ok ON)
+        set(_gl_spvc_libs ${_gl_spvc_lib})
+        if(_gl_spvc_lib MATCHES "spirv-cross-c\\.lib$")
+            foreach(part glsl core util)
+                find_library(_gl_spvc_${part} NAMES spirv-cross-${part}
+                    HINTS "$ENV{VULKAN_SDK}/Lib" NO_DEFAULT_PATH)
+                if(_gl_spvc_${part})
+                    list(APPEND _gl_spvc_libs ${_gl_spvc_${part}})
+                endif()
+            endforeach()
+        endif()
+    endif()
+    if(glslang_FOUND AND _gl_spvc_ok
+       AND TARGET glslang::glslang AND TARGET glslang::SPIRV)
+        set_source_files_properties(
+            "${CMAKE_CURRENT_SOURCE_DIR}/libs/video/rsx_shader_glsl.cpp"
+            PROPERTIES COMPILE_DEFINITIONS PS3RECOMP_HAVE_GLSL_TRANSLATION=1)
+        target_include_directories(ps3recomp_runtime PRIVATE ${_gl_spvc_inc})
+        if(DEFINED ENV{VULKAN_SDK})
+            target_include_directories(ps3recomp_runtime PRIVATE "$ENV{VULKAN_SDK}/Include")
+        endif()
+        target_link_libraries(ps3recomp_runtime PRIVATE
+            glslang::glslang glslang::SPIRV ${_gl_spvc_libs})
+        if(TARGET glslang::glslang-default-resource-limits)
+            target_link_libraries(ps3recomp_runtime PRIVATE
+                glslang::glslang-default-resource-limits)
+        endif()
+        message(STATUS "  Shaders:      guest programs translated to GLSL (glslang + ${_gl_spvc_lib})")
+    else()
+        message(STATUS "  Shaders:      glslang/spirv-cross not found; OpenGL guest programs unavailable")
+    endif()
 endif()
 
 # cellVdec decodes H.264 / MPEG-2 through FFmpeg when this is on. libavcodec

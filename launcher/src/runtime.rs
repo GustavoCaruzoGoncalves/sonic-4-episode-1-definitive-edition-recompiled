@@ -224,10 +224,29 @@ impl RuntimeController {
             .env("PS3RECOMP_ENG_VCACHE_STATS", "0")
             .env("PS3RECOMP_ENG_FEEDBACK_PER_PASS", "1");
 
-        // Graphics configuration (variables read by rsx_vulkan_backend.c / main.cpp)
-        cmd.env("PS3RECOMP_VK_WINDOW", "1")
+        // Graphics configuration (Vulkan / OpenGL; default remains Vulkan)
+        cmd.env("PS3RECOMP_GRAPHICS_BACKEND", graphics.backend.env_value())
+            .env("PS3RECOMP_VK_WINDOW", "1")
             .env("PS3RECOMP_VK_WIDTH", graphics.width.to_string())
             .env("PS3RECOMP_VK_HEIGHT", graphics.height.to_string())
+            .env("PS3RECOMP_GL_WINDOW", "1")
+            .env("PS3RECOMP_GL_WIDTH", graphics.width.to_string())
+            .env("PS3RECOMP_GL_HEIGHT", graphics.height.to_string())
+            .env(
+                "PS3RECOMP_GL_GUEST_PROGRAMS",
+                if graphics.guest_shader_programs { "1" } else { "0" },
+            )
+            .env(
+                "PS3RECOMP_GL_ANISO",
+                if graphics.anisotropic_filter >= 2 {
+                    graphics.anisotropic_filter.to_string()
+                } else {
+                    "auto".to_string()
+                },
+            )
+            .env("PS3RECOMP_GL_FPS", if graphics.fps_logging { "1" } else { "0" })
+            .env("PS3RECOMP_ASPECT_RATIO", graphics.aspect_ratio.env_value())
+            .env("PS3RECOMP_VK_OUTPUT_FILTER", graphics.output_filter.env_value())
             .env(
                 "PS3RECOMP_VK_GUEST_PROGRAMS",
                 if graphics.guest_shader_programs { "1" } else { "0" },
@@ -256,6 +275,7 @@ impl RuntimeController {
             },
         )
         .env("PS3RECOMP_VK_MSAA", graphics.anti_aliasing.env_value())
+        .env("PS3RECOMP_GL_MSAA", graphics.anti_aliasing.env_value())
         .env("PS3RECOMP_VK_SHADER_MODE", graphics.shader_mode.env_value())
         .env(
             "PS3RECOMP_VK_SHADER_QUALITY",

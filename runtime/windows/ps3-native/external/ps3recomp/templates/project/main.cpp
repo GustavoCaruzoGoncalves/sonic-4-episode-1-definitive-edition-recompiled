@@ -133,38 +133,93 @@ unsigned cellGcm_flip_request_count(void);
 /* ---------------------------------------------------------------------------
  * RSX present backend
  * -----------------------------------------------------------------------*/
-/* D3D12 on Windows, Metal on Apple, and the null backend's headless software
- * path anywhere else -- the same selection runtime/host/host_posix.c and the
- * toolkit's boot harness make. All three expose the same three entry points,
- * so the frame clock below is backend-agnostic. */
-#if defined(_WIN32) && !defined(PS3RECOMP_RSX_VULKAN)
+/* D3D12 on Windows (default without Vulkan), Metal on Apple, Vulkan and/or
+ * OpenGL when opted in at build time, and the null backend elsewhere. When
+ * both Vulkan and OpenGL are compiled in, PS3RECOMP_GRAPHICS_BACKEND selects
+ * at run time (default vulkan). All expose the same three entry points. */
+#if defined(PS3RECOMP_RSX_VULKAN)
+extern "C" int  rsx_vulkan_backend_init(uint32_t w, uint32_t h, const char* title);
+extern "C" void rsx_vulkan_backend_present(void);
+extern "C" int  rsx_vulkan_backend_pump_messages(void);
+#endif
+#if defined(PS3RECOMP_RSX_OPENGL)
+extern "C" int  rsx_opengl_backend_init(uint32_t w, uint32_t h, const char* title);
+extern "C" void rsx_opengl_backend_present(void);
+extern "C" int  rsx_opengl_backend_pump_messages(void);
+#endif
+#if defined(_WIN32) && !defined(PS3RECOMP_RSX_VULKAN) && !defined(PS3RECOMP_RSX_OPENGL)
 extern "C" int  rsx_d3d12_backend_init(uint32_t w, uint32_t h, const char* title);
 extern "C" void rsx_d3d12_backend_present(void);
 extern "C" int  rsx_d3d12_backend_pump_messages(void);
+#elif defined(__APPLE__)
+extern "C" int  rsx_metal_backend_init(uint32_t w, uint32_t h, const char* title);
+extern "C" void rsx_metal_backend_present(void);
+extern "C" int  rsx_metal_backend_pump_messages(void);
+#elif !defined(PS3RECOMP_RSX_VULKAN) && !defined(PS3RECOMP_RSX_OPENGL)
+extern "C" int  rsx_null_backend_init(uint32_t w, uint32_t h, const char* title);
+extern "C" void rsx_null_backend_present(void);
+extern "C" int  rsx_null_backend_pump_messages(void);
+#endif
+
+#if defined(PS3RECOMP_RSX_VULKAN) && defined(PS3RECOMP_RSX_OPENGL)
+/* Both backends in one binary: pick at run time. */
+static int rsx_backend_is_opengl(void)
+{
+    const char* e = getenv("PS3RECOMP_GRAPHICS_BACKEND");
+    if (!e || !*e) return 0; /* default Vulkan for existing installs */
+    /* Case-insensitive match without pulling locale-aware helpers. */
+    auto eq_ci = [](const char* a, const char* b) -> int {
+        for (; *a && *b; ++a, ++b) {
+            char ca = *a, cb = *b;
+            if (ca >= 'A' && ca <= 'Z') ca = (char)(ca - 'A' + 'a');
+            if (cb >= 'A' && cb <= 'Z') cb = (char)(cb - 'A' + 'a');
+            if (ca != cb) return 0;
+        }
+        return *a == 0 && *b == 0;
+    };
+    if (eq_ci(e, "opengl") || eq_ci(e, "gl")) return 1;
+    return 0;
+}
+static int rsx_backend_init(uint32_t w, uint32_t h, const char* title)
+{
+    fprintf(stderr, "Graphics backend requested: %s\n",
+            rsx_backend_is_opengl() ? "OpenGL" : "Vulkan");
+    if (rsx_backend_is_opengl())
+        return rsx_opengl_backend_init(w, h, title);
+    return rsx_vulkan_backend_init(w, h, title);
+}
+static void rsx_backend_present(void)
+{
+    if (rsx_backend_is_opengl()) rsx_opengl_backend_present();
+    else rsx_vulkan_backend_present();
+}
+static int rsx_backend_pump(void)
+{
+    if (rsx_backend_is_opengl()) return rsx_opengl_backend_pump_messages();
+    return rsx_vulkan_backend_pump_messages();
+}
+#  define RSX_BACKEND_NAME    (rsx_backend_is_opengl() ? "OpenGL" : "Vulkan")
+#elif defined(PS3RECOMP_RSX_OPENGL)
+#  define rsx_backend_init    rsx_opengl_backend_init
+#  define rsx_backend_present rsx_opengl_backend_present
+#  define rsx_backend_pump    rsx_opengl_backend_pump_messages
+#  define RSX_BACKEND_NAME    "OpenGL"
+#elif defined(PS3RECOMP_RSX_VULKAN)
+#  define rsx_backend_init    rsx_vulkan_backend_init
+#  define rsx_backend_present rsx_vulkan_backend_present
+#  define rsx_backend_pump    rsx_vulkan_backend_pump_messages
+#  define RSX_BACKEND_NAME    "Vulkan"
+#elif defined(_WIN32)
 #  define rsx_backend_init    rsx_d3d12_backend_init
 #  define rsx_backend_present rsx_d3d12_backend_present
 #  define rsx_backend_pump    rsx_d3d12_backend_pump_messages
 #  define RSX_BACKEND_NAME    "D3D12"
 #elif defined(__APPLE__)
-extern "C" int  rsx_metal_backend_init(uint32_t w, uint32_t h, const char* title);
-extern "C" void rsx_metal_backend_present(void);
-extern "C" int  rsx_metal_backend_pump_messages(void);
 #  define rsx_backend_init    rsx_metal_backend_init
 #  define rsx_backend_present rsx_metal_backend_present
 #  define rsx_backend_pump    rsx_metal_backend_pump_messages
 #  define RSX_BACKEND_NAME    "Metal"
-#elif defined(PS3RECOMP_RSX_VULKAN)
-extern "C" int  rsx_vulkan_backend_init(uint32_t w, uint32_t h, const char* title);
-extern "C" void rsx_vulkan_backend_present(void);
-extern "C" int  rsx_vulkan_backend_pump_messages(void);
-#  define rsx_backend_init    rsx_vulkan_backend_init
-#  define rsx_backend_present rsx_vulkan_backend_present
-#  define rsx_backend_pump    rsx_vulkan_backend_pump_messages
-#  define RSX_BACKEND_NAME    "Vulkan"
 #else
-extern "C" int  rsx_null_backend_init(uint32_t w, uint32_t h, const char* title);
-extern "C" void rsx_null_backend_present(void);
-extern "C" int  rsx_null_backend_pump_messages(void);
 #  define rsx_backend_init    rsx_null_backend_init
 #  define rsx_backend_present rsx_null_backend_present
 #  define rsx_backend_pump    rsx_null_backend_pump_messages
@@ -227,11 +282,18 @@ static DWORD WINAPI frame_clock(LPVOID)
 
     uint32_t win_w = WINDOW_WIDTH;
     uint32_t win_h = WINDOW_HEIGHT;
-    if (const char* ew = getenv("PS3RECOMP_VK_WIDTH")) {
+    /* Prefer GL size envs when set; otherwise the existing VK size envs. */
+    if (const char* ew = getenv("PS3RECOMP_GL_WIDTH")) {
+        int v = atoi(ew);
+        if (v >= 320 && v <= 7680) win_w = (uint32_t)v;
+    } else if (const char* ew = getenv("PS3RECOMP_VK_WIDTH")) {
         int v = atoi(ew);
         if (v >= 320 && v <= 7680) win_w = (uint32_t)v;
     }
-    if (const char* eh = getenv("PS3RECOMP_VK_HEIGHT")) {
+    if (const char* eh = getenv("PS3RECOMP_GL_HEIGHT")) {
+        int v = atoi(eh);
+        if (v >= 180 && v <= 4320) win_h = (uint32_t)v;
+    } else if (const char* eh = getenv("PS3RECOMP_VK_HEIGHT")) {
         int v = atoi(eh);
         if (v >= 180 && v <= 4320) win_h = (uint32_t)v;
     }

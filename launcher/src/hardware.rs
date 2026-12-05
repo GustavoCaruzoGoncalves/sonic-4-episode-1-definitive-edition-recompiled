@@ -81,7 +81,7 @@ impl HardwareReport {
             vulkan_gpus,
             opengl_dll_present,
             opengl_backend_status:
-                "Arquitetura preparada — Desktop OpenGL ainda não validado no runtime Windows"
+                "OpenGL 3.3 Core disponível no runtime (seleção via PS3RECOMP_GRAPHICS_BACKEND)"
                     .to_string(),
         }
     }

@@ -142,6 +142,8 @@ $cfg = @(
     "-DCMAKE_AR=$(Join-Path $LlvmBin 'llvm-lib.exe')",
     "-DCMAKE_MT=$(Join-Path $LlvmBin 'llvm-mt.exe')",
     '-DPS3RECOMP_RSX_VULKAN=ON',
+    # Desktop OpenGL 3.3 alongside Vulkan; runtime picks via PS3RECOMP_GRAPHICS_BACKEND.
+    '-DPS3RECOMP_RSX_OPENGL=ON',
     # Sonic 4 never calls cellAtrac; the stub keeps the binary free of LGPL code.
     '-DPS3RECOMP_ATRAC_LGPL=OFF',
     '-DPS3RECOMP_FIBER_BACKEND=ucontext',

@@ -1,7 +1,8 @@
-﻿use crate::app::LauncherApp;
+use crate::app::LauncherApp;
 use crate::config::{
-    AntiAliasingSetting, DisplayMode, GraphicsBackendChoice, GraphicsPreset, PresentModeSetting,
-    Rpcs3ShaderMode, Rpcs3ShaderQuality,
+    AntiAliasingSetting, AspectRatioSetting, DisplayMode, GraphicsBackendChoice, GraphicsPreset,
+    OutputScalingFilter, PresentModeSetting, Ps3VideoResolution, Rpcs3ShaderMode,
+    Rpcs3ShaderQuality,
 };
 use crate::ui::theme;
 use eframe::egui::{self, RichText, Vec2};
@@ -18,8 +19,8 @@ const RESOLUTION_PRESETS: &[(&str, u32, u32)] = &[
 pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
     theme::section_heading(
         ui,
-        "Configurações Gráficas",
-        "Somente opções lidas pelo runtime Vulkan desta versão aparecem aqui. As opções avançadas são experimentais nesta Alpha; o preset Equilibrado é o testado.",
+        "Configurações Gráficas (Estilo RPCS3)",
+        "Filtragem anisotrópica, MSAA hardware, Shader Mode Async MT, Shader Quality, Multithreaded RSX, Strict Mode e coerência de buffers (WCB/WDB/RCB/RDB) estão implementados e validados no runtime Vulkan. Opções sem suporte na arquitetura atual permanecem desabilitadas.",
     );
 
     let mut changed = false;
@@ -52,13 +53,14 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
         ui.add_space(4.0);
         ui.label(
             RichText::new(format!(
-                "Resumo: {} | Aniso: {}",
+                "Resumo: {} | Aniso: {} | Aspecto: {}",
                 app.config.global_graphics.summary_line(),
                 if app.config.global_graphics.anisotropic_filter == 0 {
                     "Auto".to_string()
                 } else {
                     format!("{}×", app.config.global_graphics.anisotropic_filter)
                 },
+                app.config.global_graphics.aspect_ratio.env_value(),
             ))
             .size(12.5)
             .color(theme::TEXT_SECONDARY),
@@ -66,6 +68,8 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
     });
 
     ui.add_space(12.0);
+
+    let opengl = app.config.global_graphics.backend == GraphicsBackendChoice::OpenGL;
 
     ui.columns(2, |cols| {
         // Left Column: Renderer, Resolution, Aspect Ratio, Scaling & Anisotropic Filtering
@@ -83,16 +87,27 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     .selected_text(app.config.global_graphics.backend.label())
                     .width(240.0)
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut app.config.global_graphics.backend,
-                            GraphicsBackendChoice::Vulkan,
-                            "Vulkan (Validado — Padrão)",
-                        );
+                        if ui
+                            .selectable_value(
+                                &mut app.config.global_graphics.backend,
+                                GraphicsBackendChoice::Vulkan,
+                                "Vulkan (Validado — Padrão)",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
+                        if ui
+                            .selectable_value(
+                                &mut app.config.global_graphics.backend,
+                                GraphicsBackendChoice::OpenGL,
+                                "OpenGL 3.3 Core",
+                            )
+                            .changed()
+                        {
+                            changed = true;
+                        }
                         ui.add_enabled_ui(false, |ui| {
-                            let _ = ui.selectable_label(
-                                false,
-                                "OpenGL (Ainda sem suporte no runtime)",
-                            );
                             let _ = ui.selectable_label(
                                 false,
                                 "Null / Headless (Apenas diagnóstico)",
@@ -100,8 +115,26 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
                         });
                     });
             });
+            ui.label(
+                RichText::new(
+                    "A escolha é salva no perfil e enviada como PS3RECOMP_GRAPHICS_BACKEND. \
+                     Falha de init do backend selecionado é reportada sem fallback silencioso.",
+                )
+                .size(12.0)
+                .color(theme::TEXT_SECONDARY),
+            );
+            if opengl {
+                ui.label(
+                    RichText::new(
+                        "Com OpenGL, o que não entra no backend fica cinza. O valor salvo continua valendo ao voltar para o Vulkan.",
+                    )
+                    .size(12.0)
+                    .color(theme::TEXT_SECONDARY),
+                );
+            }
 
             // Vulkan GPU selection
+            ui.add_enabled_ui(!opengl, |ui| {
             ui.horizontal(|ui| {
                 ui.label("GPU Vulkan:");
                 let current_gpu = if app.config.global_graphics.vulkan_device_override.is_empty() {
@@ -138,10 +171,48 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
                         }
                     });
             });
+            })
+            .response
+            .on_disabled_hover_text(
+                "A GPU escolhida só vale para o Vulkan. O OpenGL usa o contexto da janela.",
+            );
 
             ui.add_space(6.0);
             ui.separator();
             ui.add_space(6.0);
+
+            // Default PS3 Video Out Resolution
+            ui.add_enabled_ui(!opengl, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Resolução PS3 (Video Out):");
+                egui::ComboBox::from_id_salt("ps3_video_res")
+                    .selected_text(app.config.global_graphics.ps3_video_res.label_pt())
+                    .width(220.0)
+                    .show_ui(ui, |ui| {
+                        for res in [
+                            Ps3VideoResolution::Auto,
+                            Ps3VideoResolution::P1080,
+                            Ps3VideoResolution::P720,
+                        ] {
+                            if ui
+                                .selectable_value(
+                                    &mut app.config.global_graphics.ps3_video_res,
+                                    res,
+                                    res.label_pt(),
+                                )
+                                .clicked()
+                            {
+                                changed = true;
+                            }
+                        }
+                    });
+            })
+            .response
+            .on_hover_text("Controla PS3_VIDEO_RES (cellVideoOut). Em 1080p o jogo cria buffers nativos de 1920×1080.")
+            .on_disabled_hover_text(
+                "O runtime atual não lê PS3_VIDEO_RES. A resolução da janela OpenGL é a de baixo.",
+            );
+            });
 
             // Offscreen / Window Resolution
             ui.horizontal(|ui| {
@@ -195,7 +266,6 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 }
             });
 
-            // Display Mode
             ui.horizontal(|ui| {
                 ui.label("Modo de Exibição:");
                 egui::ComboBox::from_id_salt("display_mode")
@@ -216,6 +286,65 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
                         }
                     });
             });
+
+            // Aspect Ratio (stored in profile; backend Vulkan currently preserves native aspect ratio)
+            ui.horizontal(|ui| {
+                ui.label("Proporção (Aspect Ratio):");
+                egui::ComboBox::from_id_salt("aspect_ratio")
+                    .selected_text(app.config.global_graphics.aspect_ratio.label_pt())
+                    .width(230.0)
+                    .show_ui(ui, |ui| {
+                        for ar in [
+                            AspectRatioSetting::Auto,
+                            AspectRatioSetting::Ratio16x9,
+                            AspectRatioSetting::Ratio4x3,
+                            AspectRatioSetting::Stretch,
+                        ] {
+                            if ui
+                                .selectable_value(
+                                    &mut app.config.global_graphics.aspect_ratio,
+                                    ar,
+                                    ar.label_pt(),
+                                )
+                                .clicked()
+                            {
+                                changed = true;
+                            }
+                        }
+                    });
+            })
+            .response
+            .on_hover_text("PS3RECOMP_ASPECT_RATIO. OpenGL letterboxa 16:9, 4:3 ou estica. Auto usa a proporção do framebuffer. Vulkan continua encaixando a proporção nativa do framebuffer.");
+
+            // Output Scaling Filter
+            ui.horizontal(|ui| {
+                ui.label("Filtro de Escala de Saída:");
+                egui::ComboBox::from_id_salt("output_filter")
+                    .selected_text(app.config.global_graphics.output_filter.label_pt())
+                    .width(220.0)
+                    .show_ui(ui, |ui| {
+                        for f in [OutputScalingFilter::Bilinear, OutputScalingFilter::Nearest] {
+                            if ui
+                                .selectable_value(
+                                    &mut app.config.global_graphics.output_filter,
+                                    f,
+                                    f.label_pt(),
+                                )
+                                .clicked()
+                            {
+                                changed = true;
+                            }
+                        }
+                        ui.add_enabled_ui(false, |ui| {
+                            let _ = ui.selectable_label(
+                                false,
+                                "FidelityFX Super Resolution (AMD FSR — Ainda sem suporte)",
+                            );
+                        });
+                    });
+            })
+            .response
+            .on_hover_text("PS3RECOMP_VK_OUTPUT_FILTER. OpenGL usa esse filtro no blit da janela. Vulkan ainda não lê esta variável.");
 
             // Anisotropic Filtering (validated in runtime: PS3RECOMP_VK_ANISO)
             ui.horizontal(|ui| {
@@ -261,29 +390,42 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
             })
             .response
             .on_hover_text(
-                "Define PS3RECOMP_VK_ANISO (auto|2|4|8|16). Ativa samplerAnisotropy no dispositivo Vulkan, limitado ao máximo da GPU. Aplicado no próximo lançamento.",
+                "PS3RECOMP_VK_ANISO e PS3RECOMP_GL_ANISO (auto|2|4|8|16). Força a anisotropia nos samplers lineares, limitada ao máximo da GPU. Auto segue o registro do jogo.",
             );
 
             ui.add_space(4.0);
-            ui.label(
-                RichText::new("Dica: pressione F11 ou Alt+Enter dentro do jogo para alternar Tela Cheia.")
-                    .size(11.5)
-                    .color(theme::TEXT_MUTED),
-            );
+            if !opengl {
+                ui.label(
+                    RichText::new("Dica: pressione F11 ou Alt+Enter dentro do jogo para alternar Tela Cheia.")
+                        .size(11.5)
+                        .color(theme::TEXT_MUTED),
+                );
+            }
         });
 
         // Right Column: VSync, Frame Pacing & Vulkan Pipeline
         theme::card_frame().show(&mut cols[1], |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("VSync, Pacing & Pipeline Vulkan").size(16.0).strong());
-                theme::status_badge(ui, "Ativo no Runtime", theme::EMERALD_OK);
+                if opengl {
+                    theme::status_badge(ui, "Parte só no Vulkan", theme::TEXT_MUTED);
+                } else {
+                    theme::status_badge(ui, "Ativo no Runtime", theme::EMERALD_OK);
+                }
             });
             ui.add_space(8.0);
 
             ui.horizontal(|ui| {
                 ui.label("Modo de Apresentação (VSync):");
+                let present_label = if opengl
+                    && app.config.global_graphics.present_mode == PresentModeSetting::Mailbox
+                {
+                    "Mailbox (sem efeito no OpenGL)".to_string()
+                } else {
+                    app.config.global_graphics.present_mode.label_pt().to_string()
+                };
                 egui::ComboBox::from_id_salt("present_mode")
-                    .selected_text(app.config.global_graphics.present_mode.label_pt())
+                    .selected_text(present_label)
                     .width(220.0)
                     .show_ui(ui, |ui| {
                         for mode in [
@@ -291,67 +433,88 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
                             PresentModeSetting::Fifo,
                             PresentModeSetting::Immediate,
                         ] {
-                            if ui
-                                .selectable_value(
-                                    &mut app.config.global_graphics.present_mode,
-                                    mode,
-                                    mode.label_pt(),
-                                )
-                                .clicked()
-                            {
-                                changed = true;
-                            }
+                            let mailbox_on_gl = opengl && mode == PresentModeSetting::Mailbox;
+                            ui.add_enabled_ui(!mailbox_on_gl, |ui| {
+                                let label = if mailbox_on_gl {
+                                    "Mailbox (WGL não tem essa fila)".to_string()
+                                } else {
+                                    mode.label_pt().to_string()
+                                };
+                                if ui
+                                    .selectable_value(
+                                        &mut app.config.global_graphics.present_mode,
+                                        mode,
+                                        label,
+                                    )
+                                    .on_disabled_hover_text(
+                                        "O OpenGL não tem fila mailbox. FIFO liga o VSync; Immediate deixa o intervalo em 0.",
+                                    )
+                                    .clicked()
+                                {
+                                    changed = true;
+                                }
+                            });
                         }
                     });
             })
             .response
-            .on_hover_text("Define RSX_VK_PRESENT_MODE (mailbox, fifo ou immediate).");
+            .on_hover_text("RSX_VK_PRESENT_MODE. Vulkan: mailbox, fifo ou immediate. OpenGL: FIFO liga wglSwapInterval(1); immediate fica em 0. WGL não tem fila mailbox.");
 
-            if ui
-                .checkbox(
-                    &mut app.config.global_graphics.gpu_sync_strict,
-                    "Sincronização Estrita de GPU (RSX_VK_SYNC=1)",
-                )
-                .on_hover_text(
-                    "Desativado (padrão): envio assíncrono em 2 slots para máximo FPS. Ativado: aguarda cada batch na GPU (mais lento, útil para diagnóstico).",
-                )
-                .changed()
-            {
-                changed = true;
-            }
+            ui.add_enabled_ui(!opengl, |ui| {
+                if ui
+                    .checkbox(
+                        &mut app.config.global_graphics.gpu_sync_strict,
+                        "Sincronização Estrita de GPU (RSX_VK_SYNC=1)",
+                    )
+                    .on_hover_text(
+                        "Desativado (padrão): envio assíncrono em 2 slots para máximo FPS. Ativado: aguarda cada batch na GPU (mais lento, útil para diagnóstico).",
+                    )
+                    .on_disabled_hover_text(
+                        "RSX_VK_SYNC só espera os batches do Vulkan. O OpenGL não lê essa opção.",
+                    )
+                    .changed()
+                {
+                    changed = true;
+                }
 
-            if ui
-                .checkbox(
-                    &mut app.config.global_graphics.draw_batching,
-                    "Draw Batching Vulkan (VK_DRAW_BATCH=1)",
-                )
-                .on_hover_text("Agrupa chamadas de desenho no mesmo command buffer para reduzir overhead de CPU.")
-                .changed()
-            {
-                changed = true;
-            }
+                if ui
+                    .checkbox(
+                        &mut app.config.global_graphics.draw_batching,
+                        "Draw Batching Vulkan (VK_DRAW_BATCH=1)",
+                    )
+                    .on_hover_text("Agrupa chamadas de desenho no mesmo command buffer para reduzir overhead de CPU.")
+                    .on_disabled_hover_text("O agrupamento de draws existe só no command buffer do Vulkan.")
+                    .changed()
+                {
+                    changed = true;
+                }
 
-            if ui
-                .checkbox(
-                    &mut app.config.global_graphics.draw_batch_full_barrier,
-                    "Barreira Completa entre Batches (VK_DRAW_BATCH_FULL_BARRIER=1)",
-                )
-                .on_hover_text("Insere barreiras completas de memória entre draws. Desativado por padrão para desempenho.")
-                .changed()
-            {
-                changed = true;
-            }
+                if ui
+                    .checkbox(
+                        &mut app.config.global_graphics.draw_batch_full_barrier,
+                        "Barreira Completa entre Batches (VK_DRAW_BATCH_FULL_BARRIER=1)",
+                    )
+                    .on_hover_text("Insere barreiras completas de memória entre draws. Desativado por padrão para desempenho.")
+                    .on_disabled_hover_text("Essa barreira é inserida entre batches do Vulkan.")
+                    .changed()
+                {
+                    changed = true;
+                }
 
-            if ui
-                .checkbox(
-                    &mut app.config.global_graphics.direct_present,
-                    "Direct Present no Swapchain (PS3RECOMP_VK_DIRECT_PRESENT=1)",
-                )
-                .on_hover_text("Evita cópia de readback na CPU durante a apresentação de quadros.")
-                .changed()
-            {
-                changed = true;
-            }
+                if ui
+                    .checkbox(
+                        &mut app.config.global_graphics.direct_present,
+                        "Direct Present no Swapchain (PS3RECOMP_VK_DIRECT_PRESENT=1)",
+                    )
+                    .on_hover_text("Evita cópia de readback na CPU durante a apresentação de quadros.")
+                    .on_disabled_hover_text(
+                        "O present direto é do swapchain Vulkan. O OpenGL continua com o blit da janela.",
+                    )
+                    .changed()
+                {
+                    changed = true;
+                }
+            });
 
             if ui
                 .checkbox(
@@ -359,6 +522,16 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     "Shaders Guest SPIR-V (PS3RECOMP_VK_GUEST_PROGRAMS=1)",
                 )
                 .on_hover_text("Compila e executa os vertex/fragment shaders originais do RSX em SPIR-V.")
+                .changed()
+            {
+                changed = true;
+            }
+
+            if ui
+                .checkbox(
+                    &mut app.config.global_graphics.fps_logging,
+                    "Registrar Telemetria de FPS no Log (PS3RECOMP_VK_FPS=1)",
+                )
                 .changed()
             {
                 changed = true;
@@ -379,27 +552,38 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
             });
 
             ui.separator();
-            ui.horizontal(|ui| {
-                if ui
-                    .checkbox(
-                        &mut app.config.global_graphics.pipeline_cache_enabled,
-                        "Cache de Pipeline Vulkan em Disco",
-                    )
-                    .changed()
-                {
-                    changed = true;
-                }
-                if ui.button("Limpar Cache").clicked() {
-                    let cache_file = app.paths.pipeline_cache_file();
-                    if cache_file.is_file() {
-                        match fs::remove_file(&cache_file) {
-                            Ok(_) => app.show_toast("Cache de pipeline Vulkan limpo com sucesso.", false),
-                            Err(e) => app.show_toast(&format!("Erro ao limpar cache: {e}"), true),
-                        }
-                    } else {
-                        app.show_toast("Nenhum arquivo de cache de pipeline encontrado.", false);
+            ui.add_enabled_ui(!opengl, |ui| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .checkbox(
+                            &mut app.config.global_graphics.pipeline_cache_enabled,
+                            "Cache de Pipeline Vulkan em Disco",
+                        )
+                        .on_disabled_hover_text(
+                            "O cache em disco é de pipelines Vulkan. O OpenGL não grava esse arquivo.",
+                        )
+                        .changed()
+                    {
+                        changed = true;
                     }
-                }
+                    if ui
+                        .button("Limpar Cache")
+                        .on_disabled_hover_text("O arquivo de cache é do Vulkan.")
+                        .clicked()
+                    {
+                        let cache_file = app.paths.pipeline_cache_file();
+                        if cache_file.is_file() {
+                            match fs::remove_file(&cache_file) {
+                                Ok(_) => {
+                                    app.show_toast("Cache de pipeline Vulkan limpo com sucesso.", false)
+                                }
+                                Err(e) => app.show_toast(&format!("Erro ao limpar cache: {e}"), true),
+                            }
+                        } else {
+                            app.show_toast("Nenhum arquivo de cache de pipeline encontrado.", false);
+                        }
+                    }
+                });
             });
         });
     });
@@ -414,7 +598,11 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     .size(15.5)
                     .strong(),
             );
-            theme::status_badge(ui, "Experimental", theme::WARN_AMBER);
+            if opengl {
+                theme::status_badge(ui, "Shader Mode e RSX MT só no Vulkan", theme::TEXT_MUTED);
+            } else {
+                theme::status_badge(ui, "Validado no Runtime Vulkan", theme::EMERALD_OK);
+            }
         });
         ui.add_space(4.0);
         let cap_text = active_gpu
@@ -472,40 +660,45 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
             })
             .response
             .on_hover_text(
-                "Define PS3RECOMP_VK_MSAA (0|auto|2|4|8). MSAA real via attachments multisampled + hardware resolve no render pass Vulkan. Automático preserva o comportamento nativo (1×).",
+                "PS3RECOMP_VK_MSAA e PS3RECOMP_GL_MSAA (0|auto|2|4|8). Vulkan resolve no render pass. OpenGL desenha em renderbuffer multisample e resolve para a textura 1×. Auto e Desativado ficam em 1×. FXAA não está implementado.",
             );
 
-            cols[0].horizontal(|ui| {
-                ui.label("Shader Mode:");
-                egui::ComboBox::from_id_salt("rpcs3_shader_mode")
-                    .selected_text(app.config.global_graphics.shader_mode.label_pt())
-                    .width(270.0)
-                    .show_ui(ui, |ui| {
-                        for sm in [
-                            Rpcs3ShaderMode::AsyncMultiThreaded,
-                            Rpcs3ShaderMode::Sync,
-                            Rpcs3ShaderMode::AsyncLegacy,
-                            Rpcs3ShaderMode::InterpreterOnly,
-                        ] {
-                            ui.add_enabled_ui(sm.is_supported(), |ui| {
-                                if ui
-                                    .selectable_value(
-                                        &mut app.config.global_graphics.shader_mode,
-                                        sm,
-                                        sm.label_pt(),
-                                    )
-                                    .clicked()
-                                {
-                                    changed = true;
-                                }
-                            });
-                        }
-                    });
-            })
-            .response
-            .on_hover_text(
-                "Define PS3RECOMP_VK_SHADER_MODE (async|sync). Async compila SPIR-V e pipelines Vulkan em 4 worker threads com VkPipelineCache isolado, reduzindo stalls de compilação. Modos Interpreter requerem interpretador de microcódigo RSX (não existe nesta arquitetura).",
-            );
+            cols[0].add_enabled_ui(!opengl, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Shader Mode:");
+                    egui::ComboBox::from_id_salt("rpcs3_shader_mode")
+                        .selected_text(app.config.global_graphics.shader_mode.label_pt())
+                        .width(270.0)
+                        .show_ui(ui, |ui| {
+                            for sm in [
+                                Rpcs3ShaderMode::AsyncMultiThreaded,
+                                Rpcs3ShaderMode::Sync,
+                                Rpcs3ShaderMode::AsyncLegacy,
+                                Rpcs3ShaderMode::InterpreterOnly,
+                            ] {
+                                ui.add_enabled_ui(sm.is_supported(), |ui| {
+                                    if ui
+                                        .selectable_value(
+                                            &mut app.config.global_graphics.shader_mode,
+                                            sm,
+                                            sm.label_pt(),
+                                        )
+                                        .clicked()
+                                    {
+                                        changed = true;
+                                    }
+                                });
+                            }
+                        });
+                })
+                .response
+                .on_hover_text(
+                    "Define PS3RECOMP_VK_SHADER_MODE (async|sync). Async compila SPIR-V e pipelines Vulkan em 4 worker threads com VkPipelineCache isolado, reduzindo stalls de compilação. Modos Interpreter requerem interpretador de microcódigo RSX (não existe nesta arquitetura).",
+                )
+                .on_disabled_hover_text(
+                    "A compilação assíncrona de SPIR-V é do Vulkan. O OpenGL compila o GLSL no momento do desenho.",
+                );
+            });
 
             cols[0].horizontal(|ui| {
                 ui.label("Shader Quality:");
@@ -534,7 +727,7 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
             })
             .response
             .on_hover_text(
-                "Define PS3RECOMP_VK_SHADER_QUALITY (auto|low|high|ultra). Low: SPIR-V otimizado p/ tamanho + mip nearest (+0.5 LOD bias). High: trilinear + LOD bias -0.25. Ultra: trilinear + LOD -0.5 + Sample Rate Shading 1.0 quando MSAA > 1×.",
+                "PS3RECOMP_VK_SHADER_QUALITY. Low/High/Ultra mudam mip e LOD bias no Vulkan e no OpenGL. A compactação SPIR-V e o sample shading ficam só no Vulkan.",
             );
 
             if cols[1]
@@ -587,16 +780,21 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
             {
                 changed = true;
             }
-            if cols[1]
-                .checkbox(
-                    &mut app.config.global_graphics.multithreaded_rsx,
-                    "Multithreaded RSX",
-                )
-                .on_hover_text("PS3RECOMP_RSX_MT=1: descarrega o present/swapchain Vulkan para thread dedicada Win32 com ring buffer de 3 imagens de staging.")
-                .changed()
-            {
-                changed = true;
-            }
+            cols[1].add_enabled_ui(!opengl, |ui| {
+                if ui
+                    .checkbox(
+                        &mut app.config.global_graphics.multithreaded_rsx,
+                        "Multithreaded RSX",
+                    )
+                    .on_hover_text("PS3RECOMP_RSX_MT=1: descarrega o present/swapchain Vulkan para thread dedicada Win32 com ring buffer de 3 imagens de staging.")
+                    .on_disabled_hover_text(
+                        "A thread de present é do swapchain Vulkan. O OpenGL apresenta na thread de vídeo.",
+                    )
+                    .changed()
+                {
+                    changed = true;
+                }
+            });
             cols[1].add_enabled_ui(false, |ui| {
                 let mut zcull_off = false;
                 let _ = ui
