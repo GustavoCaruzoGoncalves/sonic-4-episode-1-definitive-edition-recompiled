@@ -12,9 +12,7 @@ pub const GITHUB_REPO: &str = "sonic-4-episode-1-definitive-edition-recompiled";
 pub const CHECKSUM_ASSET_NAME: &str = "SHA256SUMS.txt";
 
 pub fn releases_api_url() -> String {
-    format!(
-        "https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases?per_page=30"
-    )
+    format!("https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases?per_page=30")
 }
 
 pub fn windows_asset_name(version: &str) -> String {
@@ -39,10 +37,7 @@ pub fn is_trusted_download_url(url: &str) -> bool {
         return false;
     };
     let prefix = format!("{GITHUB_OWNER}/{GITHUB_REPO}/releases/download/");
-    rest.starts_with(&prefix)
-        && !rest.contains("..")
-        && !rest.contains('\\')
-        && !rest.contains('@')
+    rest.starts_with(&prefix) && !rest.contains("..") && !rest.contains('\\') && !rest.contains('@')
 }
 
 pub fn is_trusted_release_page(url: &str) -> bool {
@@ -115,9 +110,16 @@ struct GhAsset {
 #[derive(Debug)]
 pub struct ParseReleasesError(pub String);
 
-pub fn evaluate_releases(json: &str, installed: &SemVer, allow_prerelease: bool) -> Result<UpdateDecision, ParseReleasesError> {
-    let releases: Vec<GhRelease> = serde_json::from_str(json)
-        .map_err(|e| ParseReleasesError(format!("Resposta do GitHub não é uma lista de releases: {e}")))?;
+pub fn evaluate_releases(
+    json: &str,
+    installed: &SemVer,
+    allow_prerelease: bool,
+) -> Result<UpdateDecision, ParseReleasesError> {
+    let releases: Vec<GhRelease> = serde_json::from_str(json).map_err(|e| {
+        ParseReleasesError(format!(
+            "Resposta do GitHub não é uma lista de releases: {e}"
+        ))
+    })?;
     Ok(decide(&releases, installed, allow_prerelease))
 }
 
@@ -195,7 +197,11 @@ fn decide(releases: &[GhRelease], installed: &SemVer, allow_prerelease: bool) ->
     }
 }
 
-fn up_to_date(installed: &SemVer, skipped: Option<ReleaseOffer>, prerelease_channel: bool) -> UpdateDecision {
+fn up_to_date(
+    installed: &SemVer,
+    skipped: Option<ReleaseOffer>,
+    prerelease_channel: bool,
+) -> UpdateDecision {
     let mut detail = if prerelease_channel {
         "Canal experimental ligado. Nenhuma release mais nova.".to_string()
     } else if installed.is_prerelease() {
@@ -224,17 +230,21 @@ fn up_to_date(installed: &SemVer, skipped: Option<ReleaseOffer>, prerelease_chan
 fn offer_from(rel: &GhRelease, version: SemVer) -> ReleaseOffer {
     let version_text = version.display();
     let expected = windows_asset_name(&version_text);
-    let asset = rel.assets.iter().find(|a| a.name.eq_ignore_ascii_case(&expected)).and_then(|a| {
-        if !is_trusted_download_url(&a.browser_download_url) {
-            return None;
-        }
-        Some(RemoteFile {
-            name: a.name.clone(),
-            url: a.browser_download_url.clone(),
-            size: a.size,
-            sha256: a.digest.as_deref().and_then(parse_sha256_digest),
-        })
-    });
+    let asset = rel
+        .assets
+        .iter()
+        .find(|a| a.name.eq_ignore_ascii_case(&expected))
+        .and_then(|a| {
+            if !is_trusted_download_url(&a.browser_download_url) {
+                return None;
+            }
+            Some(RemoteFile {
+                name: a.name.clone(),
+                url: a.browser_download_url.clone(),
+                size: a.size,
+                sha256: a.digest.as_deref().and_then(parse_sha256_digest),
+            })
+        });
     let sums = rel
         .assets
         .iter()
@@ -259,7 +269,11 @@ fn offer_from(rel: &GhRelease, version: SemVer) -> ReleaseOffer {
     ReleaseOffer {
         tag: rel.tag_name.clone(),
         version,
-        title: rel.name.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| rel.tag_name.clone()),
+        title: rel
+            .name
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| rel.tag_name.clone()),
         body: rel.body.clone().unwrap_or_default(),
         published_at: rel.published_at.clone().unwrap_or_default(),
         html_url,
@@ -293,7 +307,11 @@ pub fn format_published(raw: &str) -> String {
         return "data não informada".to_string();
     }
     chrono::DateTime::parse_from_rfc3339(raw)
-        .map(|dt| dt.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M").to_string())
+        .map(|dt| {
+            dt.with_timezone(&chrono::Local)
+                .format("%d/%m/%Y %H:%M")
+                .to_string()
+        })
         .unwrap_or_else(|_| raw.to_string())
 }
 
@@ -339,7 +357,9 @@ mod tests {
         assert!(is_trusted_download_url(
             "https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/download/v0.1.0-alpha.1/Sonic4RecompLauncher_Windows_x64_v0.1.0-alpha.1.zip"
         ));
-        assert!(!is_trusted_download_url("https://example.com/Sonic4RecompLauncher_Windows_x64_v0.1.0-alpha.1.zip"));
+        assert!(!is_trusted_download_url(
+            "https://example.com/Sonic4RecompLauncher_Windows_x64_v0.1.0-alpha.1.zip"
+        ));
         assert!(!is_trusted_download_url(
             "https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/download/v0.1.0-alpha.1/../../evil.zip"
         ));
@@ -416,9 +436,15 @@ mod tests {
             Err(crate::updater::http::NetError::RateLimited) => return,
             Err(err) => panic!("consulta ao GitHub falhou: {err}"),
         };
-        assert_eq!(response.status, 200, "a API pública deve responder sem token");
+        assert_eq!(
+            response.status, 200,
+            "a API pública deve responder sem token"
+        );
         let body = String::from_utf8(response.body).expect("utf-8");
-        assert!(body.contains(GITHUB_REPO), "a resposta não é deste repositório");
+        assert!(
+            body.contains(GITHUB_REPO),
+            "a resposta não é deste repositório"
+        );
         assert!(body.contains("v0.1.0-alpha.1"));
         let installed = SemVer::parse("0.1.0-alpha.1").unwrap();
         let stable = evaluate_releases(&body, &installed, false).unwrap();

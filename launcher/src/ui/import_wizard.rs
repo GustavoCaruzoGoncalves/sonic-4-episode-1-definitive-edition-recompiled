@@ -231,13 +231,33 @@ pub fn render_import_wizard(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     false,
                 );
             } else {
-                step_pill(ui, "1. Arquivo do Jogo", step == WizardStep::SelectGame, step as u8 > 0);
+                step_pill(
+                    ui,
+                    "1. Arquivo do Jogo",
+                    step == WizardStep::SelectGame,
+                    step as u8 > 0,
+                );
                 ui.label(RichText::new("→").color(theme::TEXT_MUTED));
-                step_pill(ui, "2. Licença .RAP", step == WizardStep::SelectRap, step as u8 > 1);
+                step_pill(
+                    ui,
+                    "2. Licença .RAP",
+                    step == WizardStep::SelectRap,
+                    step as u8 > 1,
+                );
                 ui.label(RichText::new("→").color(theme::TEXT_MUTED));
-                step_pill(ui, "3. Revisão", step == WizardStep::ReviewAndRun, step as u8 > 2);
+                step_pill(
+                    ui,
+                    "3. Revisão",
+                    step == WizardStep::ReviewAndRun,
+                    step as u8 > 2,
+                );
                 ui.label(RichText::new("→").color(theme::TEXT_MUTED));
-                step_pill(ui, "4. Preparação", step == WizardStep::RunningOrDone, false);
+                step_pill(
+                    ui,
+                    "4. Preparação",
+                    step == WizardStep::RunningOrDone,
+                    false,
+                );
             }
         });
     });
@@ -260,7 +280,11 @@ pub fn render_import_wizard(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
 fn render_keys_card(app: &mut LauncherApp, ui: &mut egui::Ui) {
     let ok = app.wizard.keys.is_some();
-    let accent = if ok { theme::EMERALD_OK } else { theme::WARN_AMBER };
+    let accent = if ok {
+        theme::EMERALD_OK
+    } else {
+        theme::WARN_AMBER
+    };
     theme::accent_card_frame(accent).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             theme::status_badge(

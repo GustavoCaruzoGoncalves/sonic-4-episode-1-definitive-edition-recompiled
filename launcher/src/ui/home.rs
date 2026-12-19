@@ -82,7 +82,10 @@ pub fn render_home(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
                     if is_running {
                         if ui
-                            .add(theme::danger_button("⏹  Parar Jogo", Vec2::new(190.0, 44.0)))
+                            .add(theme::danger_button(
+                                "⏹  Parar Jogo",
+                                Vec2::new(190.0, 44.0),
+                            ))
                             .clicked()
                         {
                             app.stop_running_game();
@@ -115,7 +118,10 @@ pub fn render_home(app: &mut LauncherApp, ui: &mut egui::Ui) {
                         }
                     } else if ready {
                         if ui
-                            .add(theme::gold_button("▶  JOGAR SONIC 4", Vec2::new(220.0, 46.0)))
+                            .add(theme::gold_button(
+                                "▶  JOGAR SONIC 4",
+                                Vec2::new(220.0, 46.0),
+                            ))
                             .clicked()
                         {
                             app.launch_selected_game();
@@ -169,7 +175,11 @@ pub fn render_home(app: &mut LauncherApp, ui: &mut egui::Ui) {
         theme::accent_card_frame(accent).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if sess.running {
-                    theme::status_badge(ui, &format!("EM EXECUÇÃO (PID {})", sess.pid), theme::EMERALD_OK);
+                    theme::status_badge(
+                        ui,
+                        &format!("EM EXECUÇÃO (PID {})", sess.pid),
+                        theme::EMERALD_OK,
+                    );
                 } else {
                     theme::status_badge(
                         ui,

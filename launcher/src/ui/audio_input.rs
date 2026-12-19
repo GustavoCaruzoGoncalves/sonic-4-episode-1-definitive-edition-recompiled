@@ -7,7 +7,7 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
     theme::section_heading(
         ui,
         "Áudio & Controles",
-        "Configurações conectadas diretamente a cellAudio e cellPad, com detecção e teste em tempo real de controles XInput.",
+        "Configurações conectadas diretamente a cellAudio e cellPad, com detecção e teste em tempo real de controles SDL / XInput.",
     );
 
     let mut changed = false;
@@ -148,7 +148,7 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
     theme::card_frame().show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Detecção & Teste de Controle ao Vivo (XInput)")
+                RichText::new("Detecção & Teste de Controle ao Vivo")
                     .size(16.0)
                     .strong(),
             );
@@ -160,7 +160,15 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     theme::EMERALD_OK,
                 );
             } else {
-                theme::status_badge(ui, "Nenhum controle XInput detectado", theme::TEXT_MUTED);
+                theme::status_badge(
+                    ui,
+                    if cfg!(target_os = "linux") {
+                        "Nenhum controle em /dev/input/js*"
+                    } else {
+                        "Nenhum controle XInput detectado"
+                    },
+                    theme::TEXT_MUTED,
+                );
             }
         });
 
@@ -169,7 +177,15 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
             for slot in 0..4u32 {
                 let s = &snapshots[slot as usize];
                 let lbl = if s.connected {
-                    format!("Controle {} (Conectado)", slot + 1)
+                    format!(
+                        "Controle {} ({})",
+                        slot + 1,
+                        if s.name.is_empty() {
+                            "Conectado"
+                        } else {
+                            s.name.as_str()
+                        }
+                    )
                 } else {
                     format!("Slot {} (Vazio)", slot + 1)
                 };
@@ -205,6 +221,30 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
                             .desired_width(220.0),
                     );
                     ui.add_space(8.0);
+                    if !active.guid.is_empty() {
+                        ui.label(
+                            RichText::new(format!("GUID: {}", active.guid))
+                                .size(12.0)
+                                .color(theme::TEXT_MUTED),
+                        );
+                    }
+                    ui.label(
+                        RichText::new(format!(
+                            "SDL bruto LX {:+6} LY {:+6} RX {:+6} RY {:+6}",
+                            active.raw_lx, active.raw_ly, active.raw_rx, active.raw_ry
+                        ))
+                        .size(12.0)
+                        .color(theme::TEXT_SECONDARY),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "Eventos: {:.0} Hz • idade da leitura: {:.1} ms",
+                            active.event_hz, active.poll_age_ms
+                        ))
+                        .size(12.0)
+                        .color(theme::TEXT_SECONDARY),
+                    );
+                    ui.add_space(8.0);
                     let pressed = active.pressed_labels();
                     ui.label(RichText::new("Botões Pressionados:").strong());
                     if pressed.is_empty() {
@@ -224,7 +264,7 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
         } else {
             ui.label(
                 RichText::new(
-                    "Conecte um controle compatível com Xbox / XInput para testar os analógicos, gatilhos e botões em tempo real.",
+                    "Conecte um controle reconhecido pelo SDL (USB, Bluetooth ou dongle) para testar analógicos, gatilhos e botões em tempo real.",
                 )
                 .color(theme::TEXT_SECONDARY),
             );
@@ -248,17 +288,26 @@ fn draw_stick_pad(ui: &mut egui::Ui, label: &str, raw_x: i16, raw_y: i16) {
         p.circle_filled(center, radius, theme::BG_DEEP);
         p.circle_stroke(center, radius, Stroke::new(1.2, theme::BORDER_SUBTLE));
         p.line_segment(
-            [Pos2::new(center.x - radius, center.y), Pos2::new(center.x + radius, center.y)],
+            [
+                Pos2::new(center.x - radius, center.y),
+                Pos2::new(center.x + radius, center.y),
+            ],
             Stroke::new(1.0, theme::BORDER_SUBTLE),
         );
         p.line_segment(
-            [Pos2::new(center.x, center.y - radius), Pos2::new(center.x, center.y + radius)],
+            [
+                Pos2::new(center.x, center.y - radius),
+                Pos2::new(center.x, center.y + radius),
+            ],
             Stroke::new(1.0, theme::BORDER_SUBTLE),
         );
 
         let nx = (raw_x as f32 / 32767.0).clamp(-1.0, 1.0);
         let ny = -(raw_y as f32 / 32767.0).clamp(-1.0, 1.0);
-        let dot = Pos2::new(center.x + nx * (radius - 6.0), center.y + ny * (radius - 6.0));
+        let dot = Pos2::new(
+            center.x + nx * (radius - 6.0),
+            center.y + ny * (radius - 6.0),
+        );
         p.circle_filled(dot, 6.0, theme::ELECTRIC_BLUE);
         p.circle_stroke(dot, 6.0, Stroke::new(1.5, theme::RING_GOLD));
     });

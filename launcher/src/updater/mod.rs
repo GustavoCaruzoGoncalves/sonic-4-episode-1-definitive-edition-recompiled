@@ -14,8 +14,12 @@ mod version;
 use crate::config::UpdateSettings;
 use crate::logging::{AppLogger, LogCategory};
 use crate::updater::archive::PackageFile;
-use crate::updater::checksum::{expected_sha256, integrity_of, lookup_sums, parse_sha256sums, sha256_file, Integrity};
-use crate::updater::github::{evaluate_releases, format_published, DecisionKind, ReleaseOffer, UpdateDecision};
+use crate::updater::checksum::{
+    expected_sha256, integrity_of, lookup_sums, parse_sha256sums, sha256_file, Integrity,
+};
+use crate::updater::github::{
+    evaluate_releases, format_published, DecisionKind, ReleaseOffer, UpdateDecision,
+};
 use crate::updater::http::{download_file, https_get, HttpResponse, NetError, USER_AGENT};
 use crate::updater::install::{spawn_helper, ApplyResult};
 use crate::updater::version::SemVer;
@@ -151,7 +155,9 @@ impl UpdateController {
         let mut evaluated = settings.include_prereleases;
         let mut next_check = Some(Instant::now() + STARTUP_DELAY);
         if let Some(cache) = load_cache(&updates_dir.join("cache.json")) {
-            if let Ok(decision) = evaluate_releases(&cache.body, &installed, settings.include_prereleases) {
+            if let Ok(decision) =
+                evaluate_releases(&cache.body, &installed, settings.include_prereleases)
+            {
                 apply_decision(&mut snapshot, &decision, &cache.checked_at);
                 offer = decision.release;
                 body = Some(cache.body);
@@ -191,7 +197,10 @@ impl UpdateController {
     }
 
     pub fn snapshot(&self) -> UpdateSnapshot {
-        self.shared.lock().map(|g| g.snapshot.clone()).unwrap_or_default()
+        self.shared
+            .lock()
+            .map(|g| g.snapshot.clone())
+            .unwrap_or_default()
     }
 
     pub fn take_toast(&mut self) -> Option<(String, bool)> {
@@ -199,7 +208,10 @@ impl UpdateController {
     }
 
     pub fn exit_requested(&self) -> bool {
-        self.shared.lock().map(|g| g.exit_requested).unwrap_or(false)
+        self.shared
+            .lock()
+            .map(|g| g.exit_requested)
+            .unwrap_or(false)
     }
 
     pub fn tick(&mut self, settings: &UpdateSettings, logger: &AppLogger) {
@@ -213,7 +225,10 @@ impl UpdateController {
         if !settings.automatic_checks {
             return;
         }
-        let due = self.next_check.map(|t| Instant::now() >= t).unwrap_or(false);
+        let due = self
+            .next_check
+            .map(|t| Instant::now() >= t)
+            .unwrap_or(false);
         if !self.auto_armed {
             if self.created.elapsed() >= STARTUP_DELAY && due {
                 self.auto_armed = true;
@@ -255,7 +270,12 @@ impl UpdateController {
         }
     }
 
-    pub fn start_install(&mut self, settings: &UpdateSettings, logger: &AppLogger, game_running: bool) -> Result<(), String> {
+    pub fn start_install(
+        &mut self,
+        settings: &UpdateSettings,
+        logger: &AppLogger,
+        game_running: bool,
+    ) -> Result<(), String> {
         if game_running {
             return Err("Feche o jogo antes de instalar a atualização.".into());
         }
@@ -264,24 +284,38 @@ impl UpdateController {
             return Err("Nenhuma atualização pronta para baixar.".into());
         };
         if offer.replaces_stable && !self.confirm_experimental {
-            return Err("Confirme que aceita substituir a instalação estável por uma build experimental.".into());
+            return Err(
+                "Confirme que aceita substituir a instalação estável por uma build experimental."
+                    .into(),
+            );
         }
         if offer.asset.is_none() {
             return Err("Esta release não publica o ZIP Windows esperado.".into());
         }
-        let unverified = offer.asset.as_ref().and_then(|a| a.sha256).is_none() && offer.sums.is_none();
+        let unverified =
+            offer.asset.as_ref().and_then(|a| a.sha256).is_none() && offer.sums.is_none();
         if unverified && !self.confirm_unverified {
-            return Err("Esta release não publica SHA-256. Confirme para instalar mesmo assim.".into());
+            return Err(
+                "Esta release não publica SHA-256. Confirme para instalar mesmo assim.".into(),
+            );
         }
         if self.busy.load(Ordering::Acquire) {
             return Err("Já existe uma operação de atualização em andamento.".into());
         }
         let _ = settings;
         self.cancel.store(false, Ordering::Relaxed);
-        if !self.busy.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+        if !self
+            .busy
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
             return Err("Já existe uma operação de atualização em andamento.".into());
         }
-        self.set_status(UpdateStatus::Downloading, "Baixando...", "O download começou.");
+        self.set_status(
+            UpdateStatus::Downloading,
+            "Baixando...",
+            "O download começou.",
+        );
         let shared = Arc::clone(&self.shared);
         let cancel = Arc::clone(&self.cancel);
         let busy = Arc::clone(&self.busy);
@@ -290,13 +324,23 @@ impl UpdateController {
         let logger = logger.clone();
         let allow_unverified = self.confirm_unverified;
         thread::spawn(move || {
-            let outcome = download_and_stage(&offer, &updates, &install, &cancel, &shared, allow_unverified, &logger);
+            let outcome = download_and_stage(
+                &offer,
+                &updates,
+                &install,
+                &cancel,
+                &shared,
+                allow_unverified,
+                &logger,
+            );
             if let Ok(mut guard) = shared.lock() {
                 match outcome {
                     Ok(()) => {
                         guard.snapshot.status = UpdateStatus::Installing;
                         guard.snapshot.status_line = "Instalando...".into();
-                        guard.snapshot.detail = "O launcher vai fechar para substituir os arquivos e abrir de novo.".into();
+                        guard.snapshot.detail =
+                            "O launcher vai fechar para substituir os arquivos e abrir de novo."
+                                .into();
                         guard.exit_requested = true;
                     }
                     Err(message) => {
@@ -337,7 +381,9 @@ impl UpdateController {
             return;
         };
         let checked = guard.snapshot.last_checked.clone();
-        if let Ok(decision) = evaluate_releases(&body, &self.installed, settings.include_prereleases) {
+        if let Ok(decision) =
+            evaluate_releases(&body, &self.installed, settings.include_prereleases)
+        {
             apply_decision(&mut guard.snapshot, &decision, &checked);
             guard.offer = decision.release;
             guard.evaluated_prerelease = settings.include_prereleases;
@@ -351,7 +397,9 @@ impl UpdateController {
         if !manual {
             if let Ok(guard) = self.shared.lock() {
                 if let Some(age) = cache_age_from_label(&guard.snapshot.last_checked) {
-                    if age < CACHE_FRESH && guard.snapshot.status != UpdateStatus::Idle && guard.snapshot.status != UpdateStatus::Failed
+                    if age < CACHE_FRESH
+                        && guard.snapshot.status != UpdateStatus::Idle
+                        && guard.snapshot.status != UpdateStatus::Failed
                     {
                         self.next_check = Some(Instant::now() + PERIODIC);
                         self.auto_armed = true;
@@ -360,10 +408,18 @@ impl UpdateController {
                 }
             }
         }
-        if self.busy.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        if self
+            .busy
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
             return;
         }
-        self.set_status(UpdateStatus::Checking, "Verificando atualizações...", "Consultando o GitHub.");
+        self.set_status(
+            UpdateStatus::Checking,
+            "Verificando atualizações...",
+            "Consultando o GitHub.",
+        );
         self.next_check = Some(Instant::now() + PERIODIC);
         let shared = Arc::clone(&self.shared);
         let busy = Arc::clone(&self.busy);
@@ -376,17 +432,29 @@ impl UpdateController {
             let result = fetch_decision(&installed, allow_pre, etag.as_deref(), &updates);
             if let Ok(mut guard) = shared.lock() {
                 match result {
-                    Ok(Fetched { decision, body, etag, checked_at }) => {
+                    Ok(Fetched {
+                        decision,
+                        body,
+                        etag,
+                        checked_at,
+                    }) => {
                         apply_decision(&mut guard.snapshot, &decision, &checked_at);
                         guard.offer = decision.release.clone();
                         guard.body = Some(body);
                         guard.etag = etag;
                         guard.evaluated_prerelease = allow_pre;
                         if decision.kind == DecisionKind::UpdateAvailable {
-                            let tag = decision.release.as_ref().map(|r| r.tag.clone()).unwrap_or_default();
+                            let tag = decision
+                                .release
+                                .as_ref()
+                                .map(|r| r.tag.clone())
+                                .unwrap_or_default();
                             guard.toast = Some((format!("Atualização disponível: {tag}"), false));
                         }
-                        logger.info(LogCategory::Launcher, format!("Atualização: {}", guard.snapshot.status_line));
+                        logger.info(
+                            LogCategory::Launcher,
+                            format!("Atualização: {}", guard.snapshot.status_line),
+                        );
                     }
                     Err(err) => {
                         let (line, detail) = failure_text(&err);
@@ -394,7 +462,10 @@ impl UpdateController {
                         guard.snapshot.status_line = line.to_string();
                         guard.snapshot.detail = detail;
                         guard.snapshot.progress = None;
-                        logger.warn(LogCategory::Launcher, format!("Atualização: {line} ({err})"));
+                        logger.warn(
+                            LogCategory::Launcher,
+                            format!("Atualização: {line} ({err})"),
+                        );
                         guard.schedule_retry = true;
                     }
                 }
@@ -422,7 +493,12 @@ struct Fetched {
     checked_at: String,
 }
 
-fn fetch_decision(installed: &SemVer, allow_pre: bool, etag: Option<&str>, updates_dir: &Path) -> Result<Fetched, NetError> {
+fn fetch_decision(
+    installed: &SemVer,
+    allow_pre: bool,
+    etag: Option<&str>,
+    updates_dir: &Path,
+) -> Result<Fetched, NetError> {
     let _ = fs::create_dir_all(updates_dir);
     let mut headers = vec![
         ("Accept", "application/vnd.github+json"),
@@ -440,9 +516,11 @@ fn fetch_decision(installed: &SemVer, allow_pre: bool, etag: Option<&str>, updat
             status: Some(304),
             detail: "cache ausente".into(),
         })?;
-        let decision = evaluate_releases(&cache.body, installed, allow_pre).map_err(|e| NetError::Unavailable {
-            status: Some(304),
-            detail: e.0,
+        let decision = evaluate_releases(&cache.body, installed, allow_pre).map_err(|e| {
+            NetError::Unavailable {
+                status: Some(304),
+                detail: e.0,
+            }
         })?;
         return Ok(Fetched {
             decision,
@@ -457,10 +535,11 @@ fn fetch_decision(installed: &SemVer, allow_pre: bool, etag: Option<&str>, updat
         status: Some(status),
         detail: "resposta não é UTF-8".into(),
     })?;
-    let decision = evaluate_releases(&body, installed, allow_pre).map_err(|e| NetError::Unavailable {
-        status: Some(status),
-        detail: e.0,
-    })?;
+    let decision =
+        evaluate_releases(&body, installed, allow_pre).map_err(|e| NetError::Unavailable {
+            status: Some(status),
+            detail: e.0,
+        })?;
     let _ = save_cache(
         &updates_dir.join("cache.json"),
         &UpdateCache {
@@ -496,7 +575,10 @@ fn download_and_stage(
     allow_unverified: bool,
     logger: &AppLogger,
 ) -> Result<(), String> {
-    let asset = offer.asset.as_ref().ok_or("ZIP Windows ausente nesta release.")?;
+    let asset = offer
+        .asset
+        .as_ref()
+        .ok_or("ZIP Windows ausente nesta release.")?;
     if !github::is_trusted_download_url(&asset.url) {
         return Err("URL de download recusada.".into());
     }
@@ -510,9 +592,13 @@ fn download_and_stage(
             guard.snapshot.status = UpdateStatus::Downloading;
             guard.snapshot.status_line = "Baixando...".into();
             guard.snapshot.progress = Some(Progress { received, total });
-            let pct = total.filter(|t| *t > 0).map(|t| received.saturating_mul(100) / t);
+            let pct = total
+                .filter(|t| *t > 0)
+                .map(|t| received.saturating_mul(100) / t);
             guard.snapshot.detail = match (pct, total) {
-                (Some(p), Some(t)) => format!("{p}% — {} de {}", format_bytes(received), format_bytes(t)),
+                (Some(p), Some(t)) => {
+                    format!("{p}% — {} de {}", format_bytes(received), format_bytes(t))
+                }
                 (_, Some(t)) => format!("{} de {}", format_bytes(received), format_bytes(t)),
                 _ => format!("{} baixados", format_bytes(received)),
             };
@@ -521,7 +607,10 @@ fn download_and_stage(
     download_file(
         &asset.url,
         &partial,
-        &[("Accept", "application/octet-stream"), ("User-Agent", USER_AGENT)],
+        &[
+            ("Accept", "application/octet-stream"),
+            ("User-Agent", USER_AGENT),
+        ],
         cancel,
         &mut progress,
     )
@@ -543,7 +632,13 @@ fn download_and_stage(
         Some(sums) if github::is_trusted_download_url(&sums.url) => {
             let sums_path = downloads.join("SHA256SUMS.txt");
             let mut ignored = |_: u64, _: Option<u64>| {};
-            match download_file(&sums.url, &sums_path, &[("User-Agent", USER_AGENT)], cancel, &mut ignored) {
+            match download_file(
+                &sums.url,
+                &sums_path,
+                &[("User-Agent", USER_AGENT)],
+                cancel,
+                &mut ignored,
+            ) {
                 Ok(()) => {
                     let text = fs::read_to_string(&sums_path).unwrap_or_default();
                     lookup_sums(&parse_sha256sums(&text), &asset.name)
@@ -558,7 +653,9 @@ fn download_and_stage(
     let expected = match expected_sha256(asset, sums_entry) {
         Err(_) => {
             let _ = fs::remove_file(&final_zip);
-            return Err("O digest do GitHub e o SHA256SUMS.txt não concordam. Instalação bloqueada.".into());
+            return Err(
+                "O digest do GitHub e o SHA256SUMS.txt não concordam. Instalação bloqueada.".into(),
+            );
         }
         Ok(value) => value,
     };
@@ -590,10 +687,13 @@ fn download_and_stage(
     }
 
     let staging = updates.join("staging");
-    let files: Vec<PackageFile> = archive::inspect_and_extract(&final_zip, &staging, &offer.version.display()).map_err(|e| {
-        let _ = fs::remove_dir_all(&staging);
-        e.0
-    })?;
+    let files: Vec<PackageFile> =
+        archive::inspect_and_extract(&final_zip, &staging, &offer.version.display()).map_err(
+            |e| {
+                let _ = fs::remove_dir_all(&staging);
+                e.0
+            },
+        )?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let backup = updates.join("backup").join(&stamp);
     let manifest = updates.join("manifest.json");
@@ -601,10 +701,14 @@ fn download_and_stage(
     let current = std::env::current_exe().map_err(|e| e.to_string())?;
     let helper = updates.join("helper").join("Sonic4RecompUpdater.exe");
     let result = updates.join("last_result.json");
-    spawn_helper(&current, &helper, &staging, install, &backup, &manifest, &result).map_err(|e| {
-        format!("Não foi possível iniciar o instalador auxiliar: {e}")
-    })?;
-    logger.info(LogCategory::Launcher, format!("Instalador auxiliar iniciado para {}.", offer.tag));
+    spawn_helper(
+        &current, &helper, &staging, install, &backup, &manifest, &result,
+    )
+    .map_err(|e| format!("Não foi possível iniciar o instalador auxiliar: {e}"))?;
+    logger.info(
+        LogCategory::Launcher,
+        format!("Instalador auxiliar iniciado para {}.", offer.tag),
+    );
     Ok(())
 }
 
@@ -613,7 +717,9 @@ fn net_to_user(err: &NetError) -> String {
         NetError::Cancelled => "Download cancelado.".into(),
         NetError::Offline => "Sem conexão. Download interrompido.".into(),
         NetError::Timeout => "Download interrompido: tempo esgotado.".into(),
-        NetError::RateLimited => "GitHub temporariamente indisponível (limite de consultas).".into(),
+        NetError::RateLimited => {
+            "GitHub temporariamente indisponível (limite de consultas).".into()
+        }
         NetError::UnsafeUrl => "URL de download recusada.".into(),
         NetError::Unavailable { detail, .. } => format!("Download interrompido. {detail}"),
     }
@@ -624,9 +730,17 @@ fn failure_text(err: &NetError) -> (&'static str, String) {
     let detail = match err {
         NetError::Offline => "Sem conexão. O launcher continua utilizável.".to_string(),
         NetError::Timeout => "A consulta ao GitHub expirou.".to_string(),
-        NetError::RateLimited => "O GitHub retornou limite de consultas (HTTP 403 ou 429).".to_string(),
-        NetError::Unavailable { status: Some(403), detail } => format!("HTTP 403. {detail}"),
-        NetError::Unavailable { status: Some(code), detail } => format!("HTTP {code}. {detail}"),
+        NetError::RateLimited => {
+            "O GitHub retornou limite de consultas (HTTP 403 ou 429).".to_string()
+        }
+        NetError::Unavailable {
+            status: Some(403),
+            detail,
+        } => format!("HTTP 403. {detail}"),
+        NetError::Unavailable {
+            status: Some(code),
+            detail,
+        } => format!("HTTP {code}. {detail}"),
         NetError::Unavailable { detail, .. } => detail.clone(),
         NetError::Cancelled => "Consulta cancelada.".to_string(),
         NetError::UnsafeUrl => "A URL da API foi recusada.".to_string(),
@@ -690,7 +804,10 @@ fn resolve_installed(install_dir: &Path) -> (SemVer, String) {
     let embedded = SemVer::parse(env!("CARGO_PKG_VERSION")).expect("CARGO_PKG_VERSION é semver");
     let path = install_dir.join("version.json");
     if !path.is_file() {
-        return (embedded, "Versão embutida no executável (não há version.json).".into());
+        return (
+            embedded,
+            "Versão embutida no executável (não há version.json).".into(),
+        );
     }
     match fs::read_to_string(&path).ok().as_deref().and_then(archive::version_from_metadata) {
         Some(text) => match SemVer::parse(&text) {
@@ -718,7 +835,8 @@ fn save_cache(path: &Path, cache: &UpdateCache) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let text = serde_json::to_string_pretty(cache).map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+    let text = serde_json::to_string_pretty(cache)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
     fs::write(path, text)
 }
 
@@ -753,10 +871,22 @@ pub fn open_release(url: &str) -> bool {
     if !github::is_trusted_release_page(url) {
         return false;
     }
+    open_url_in_browser(url)
+}
+
+#[cfg(target_os = "windows")]
+fn open_url_in_browser(url: &str) -> bool {
     std::process::Command::new("cmd.exe")
         .args(["/C", "start", "", url])
         .spawn()
         .is_ok()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn open_url_in_browser(url: &str) -> bool {
+    // Try xdg-open (Linux), then open (macOS)
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    true
 }
 
 #[cfg(test)]
@@ -771,7 +901,11 @@ mod tests {
         let (ver, note) = resolve_installed(&dir);
         assert_eq!(ver.display(), env!("CARGO_PKG_VERSION"));
         assert!(note.contains("não há version.json"));
-        fs::write(dir.join("version.json"), r#"{"version":"deadbeefcafebabe","built_at":"20261204"}"#).unwrap();
+        fs::write(
+            dir.join("version.json"),
+            r#"{"version":"deadbeefcafebabe","built_at":"20261204"}"#,
+        )
+        .unwrap();
         let (ver, note) = resolve_installed(&dir);
         assert_eq!(ver.display(), env!("CARGO_PKG_VERSION"));
         assert!(note.contains("ignorado"), "{note}");

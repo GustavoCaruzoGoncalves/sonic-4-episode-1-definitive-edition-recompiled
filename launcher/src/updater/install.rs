@@ -45,7 +45,11 @@ pub fn apply_plan(req: &ApplyRequest<'_>) -> Result<(), ApplyError> {
     let mut done: Vec<Done> = Vec::new();
     for (index, file) in req.files.iter().enumerate() {
         if !is_installable(&file.relative) {
-            return rollback_err(&done, req, format!("Arquivo fora da lista permitida: {}", file.relative));
+            return rollback_err(
+                &done,
+                req,
+                format!("Arquivo fora da lista permitida: {}", file.relative),
+            );
         }
         if req.fail_before == Some(index) {
             return rollback_err(&done, req, "Falha injetada depois do staging.".to_string());
@@ -53,21 +57,29 @@ pub fn apply_plan(req: &ApplyRequest<'_>) -> Result<(), ApplyError> {
         let src = join_rel(req.staging_dir, &file.relative);
         let dest = join_rel(req.install_dir, &file.relative);
         if !src.is_file() {
-            return rollback_err(&done, req, format!("Arquivo de staging ausente: {}", file.relative));
+            return rollback_err(
+                &done,
+                req,
+                format!("Arquivo de staging ausente: {}", file.relative),
+            );
         }
         let kind = if dest.exists() {
             let backup = join_rel(req.backup_dir, &file.relative);
             if let Some(parent) = backup.parent() {
                 fs::create_dir_all(parent).map_err(|e| ApplyError(e.to_string()))?;
             }
-            fs::copy(&dest, &backup).map_err(|e| ApplyError(format!("Backup falhou ({}): {e}", file.relative)))?;
+            fs::copy(&dest, &backup)
+                .map_err(|e| ApplyError(format!("Backup falhou ({}): {e}", file.relative)))?;
             BackupKind::Replaced
         } else {
             BackupKind::Created
         };
         if let Err(err) = replace_file(&src, &dest) {
             let _ = restore(&done, req);
-            return Err(ApplyError(format!("Falha ao instalar {}: {err}", file.relative)));
+            return Err(ApplyError(format!(
+                "Falha ao instalar {}: {err}",
+                file.relative
+            )));
         }
         done.push(Done {
             relative: file.relative.clone(),
@@ -88,7 +100,8 @@ fn restore(done: &[Done], req: &ApplyRequest<'_>) -> Result<(), ApplyError> {
         match item.kind {
             BackupKind::Replaced => {
                 let backup = join_rel(req.backup_dir, &item.relative);
-                replace_file(&backup, &dest).map_err(|e| ApplyError(format!("Rollback falhou: {e}")))?;
+                replace_file(&backup, &dest)
+                    .map_err(|e| ApplyError(format!("Rollback falhou: {e}")))?;
             }
             BackupKind::Created => {
                 let _ = fs::remove_file(&dest);
@@ -107,7 +120,10 @@ fn replace_file(src: &Path, dest: &Path) -> io::Result<()> {
     if dest.exists() {
         fs::remove_file(dest).or_else(|_| {
             // A locked file surfaces here. Leave the temp name and report the error.
-            Err(io::Error::new(io::ErrorKind::PermissionDenied, "arquivo de destino bloqueado"))
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "arquivo de destino bloqueado",
+            ))
         })?;
     }
     match fs::rename(&tmp, dest) {
@@ -144,7 +160,8 @@ pub fn write_manifest(path: &Path, files: &[PackageFile]) -> io::Result<()> {
     let manifest = Manifest {
         files: files.iter().map(|f| f.relative.clone()).collect(),
     };
-    let text = serde_json::to_string_pretty(&manifest).map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+    let text = serde_json::to_string_pretty(&manifest)
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
     fs::write(path, text)
 }
 
@@ -226,7 +243,12 @@ pub fn run_helper(args: &[String]) -> i32 {
         wait_for_pid(pid.unwrap_or(0));
         let text = fs::read_to_string(manifest_path).map_err(|e| e.to_string())?;
         let manifest: Manifest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        let files: Vec<PackageFile> = manifest.files.iter().cloned().map(|relative| PackageFile { relative }).collect();
+        let files: Vec<PackageFile> = manifest
+            .files
+            .iter()
+            .cloned()
+            .map(|relative| PackageFile { relative })
+            .collect();
         for file in &files {
             if !is_installable(&file.relative) {
                 return Err(format!("manifest recusado: {}", file.relative));
@@ -247,7 +269,9 @@ pub fn run_helper(args: &[String]) -> i32 {
         rolled_back: outcome.is_err(),
         message: match &outcome {
             Ok(()) => "Atualização concluída.".to_string(),
-            Err(err) => format!("Falha na atualização. A instalação anterior foi restaurada. {err}"),
+            Err(err) => {
+                format!("Falha na atualização. A instalação anterior foi restaurada. {err}")
+            }
         },
     };
     if let Some(path) = result {
@@ -259,20 +283,30 @@ pub fn run_helper(args: &[String]) -> i32 {
             let _ = Command::new(exe).spawn();
         }
     }
-    if applied.ok { 0 } else { 1 }
+    if applied.ok {
+        0
+    } else {
+        1
+    }
 }
 
 fn arg<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
 }
 
+#[cfg(target_os = "windows")]
 fn wait_for_pid(pid: u32) {
     if pid == 0 {
         return;
     }
     unsafe {
         use windows_sys::Win32::Foundation::CloseHandle;
-        use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+        };
         let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
         if handle.is_null() {
             return;
@@ -280,6 +314,11 @@ fn wait_for_pid(pid: u32) {
         WaitForSingleObject(handle, 120_000);
         CloseHandle(handle);
     }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn wait_for_pid(_pid: u32) {
+    // Linux: no equivalent wait-by-pid; the helper just proceeds.
 }
 
 #[cfg(test)]
@@ -309,18 +348,30 @@ mod tests {
         fs::create_dir_all(user.join("diagnostics")).unwrap();
 
         fs::write(install.join(LAUNCHER_EXE), b"OLD-LAUNCHER").unwrap();
-        fs::write(install.join("Runtime").join("ps3-native-module.exe"), b"OLD-RUNTIME").unwrap();
+        fs::write(
+            install.join("Runtime").join("ps3-native-module.exe"),
+            b"OLD-RUNTIME",
+        )
+        .unwrap();
         fs::write(install.join("keep.txt"), b"KEEP").unwrap();
         fs::write(install.join("recordings").join("game.rec"), b"RECORDING").unwrap();
         let vulkan = r#"backend = "Vulkan""#;
         let opengl = r#"backend = "OpenGL""#;
         fs::write(user.join("Config").join("launcher_config.toml"), vulkan).unwrap();
         fs::write(user.join("Config").join("opengl.toml"), opengl).unwrap();
-        fs::write(user.join("Games").join("NPEB00153").join("pad_stage1.rec"), b"PAD").unwrap();
+        fs::write(
+            user.join("Games").join("NPEB00153").join("pad_stage1.rec"),
+            b"PAD",
+        )
+        .unwrap();
         fs::write(user.join("diagnostics").join("report.md"), b"DIAG").unwrap();
 
         fs::write(staging.join(LAUNCHER_EXE), b"NEW-LAUNCHER").unwrap();
-        fs::write(staging.join("Runtime").join("ps3-native-module.exe"), b"NEW-RUNTIME").unwrap();
+        fs::write(
+            staging.join("Runtime").join("ps3-native-module.exe"),
+            b"NEW-RUNTIME",
+        )
+        .unwrap();
 
         let files = vec![file(LAUNCHER_EXE), file("Runtime/ps3-native-module.exe")];
         let err = apply_plan(&ApplyRequest {
@@ -332,14 +383,35 @@ mod tests {
         })
         .unwrap_err();
         assert!(err.0.contains("Falha"), "{}", err.0);
-        assert_eq!(fs::read(install.join(LAUNCHER_EXE)).unwrap(), b"OLD-LAUNCHER");
-        assert_eq!(fs::read(install.join("Runtime").join("ps3-native-module.exe")).unwrap(), b"OLD-RUNTIME");
+        assert_eq!(
+            fs::read(install.join(LAUNCHER_EXE)).unwrap(),
+            b"OLD-LAUNCHER"
+        );
+        assert_eq!(
+            fs::read(install.join("Runtime").join("ps3-native-module.exe")).unwrap(),
+            b"OLD-RUNTIME"
+        );
         assert_eq!(fs::read(install.join("keep.txt")).unwrap(), b"KEEP");
-        assert_eq!(fs::read(install.join("recordings").join("game.rec")).unwrap(), b"RECORDING");
-        assert_eq!(fs::read(user.join("Config").join("launcher_config.toml")).unwrap(), vulkan.as_bytes());
-        assert_eq!(fs::read(user.join("Config").join("opengl.toml")).unwrap(), opengl.as_bytes());
-        assert_eq!(fs::read(user.join("Games").join("NPEB00153").join("pad_stage1.rec")).unwrap(), b"PAD");
-        assert_eq!(fs::read(user.join("diagnostics").join("report.md")).unwrap(), b"DIAG");
+        assert_eq!(
+            fs::read(install.join("recordings").join("game.rec")).unwrap(),
+            b"RECORDING"
+        );
+        assert_eq!(
+            fs::read(user.join("Config").join("launcher_config.toml")).unwrap(),
+            vulkan.as_bytes()
+        );
+        assert_eq!(
+            fs::read(user.join("Config").join("opengl.toml")).unwrap(),
+            opengl.as_bytes()
+        );
+        assert_eq!(
+            fs::read(user.join("Games").join("NPEB00153").join("pad_stage1.rec")).unwrap(),
+            b"PAD"
+        );
+        assert_eq!(
+            fs::read(user.join("diagnostics").join("report.md")).unwrap(),
+            b"DIAG"
+        );
 
         apply_plan(&ApplyRequest {
             install_dir: &install,
@@ -349,12 +421,27 @@ mod tests {
             fail_before: None,
         })
         .unwrap();
-        assert_eq!(fs::read(install.join(LAUNCHER_EXE)).unwrap(), b"NEW-LAUNCHER");
-        assert_eq!(fs::read(install.join("Runtime").join("ps3-native-module.exe")).unwrap(), b"NEW-RUNTIME");
+        assert_eq!(
+            fs::read(install.join(LAUNCHER_EXE)).unwrap(),
+            b"NEW-LAUNCHER"
+        );
+        assert_eq!(
+            fs::read(install.join("Runtime").join("ps3-native-module.exe")).unwrap(),
+            b"NEW-RUNTIME"
+        );
         assert_eq!(fs::read(install.join("keep.txt")).unwrap(), b"KEEP");
-        assert_eq!(fs::read(install.join("recordings").join("game.rec")).unwrap(), b"RECORDING");
-        assert_eq!(fs::read(user.join("Config").join("launcher_config.toml")).unwrap(), vulkan.as_bytes());
-        assert_eq!(fs::read(user.join("Config").join("opengl.toml")).unwrap(), opengl.as_bytes());
+        assert_eq!(
+            fs::read(install.join("recordings").join("game.rec")).unwrap(),
+            b"RECORDING"
+        );
+        assert_eq!(
+            fs::read(user.join("Config").join("launcher_config.toml")).unwrap(),
+            vulkan.as_bytes()
+        );
+        assert_eq!(
+            fs::read(user.join("Config").join("opengl.toml")).unwrap(),
+            opengl.as_bytes()
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

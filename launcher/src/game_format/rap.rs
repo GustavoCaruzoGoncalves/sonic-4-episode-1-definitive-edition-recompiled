@@ -33,10 +33,7 @@ pub fn validate_rap(path: &Path, expected_content_id: &str) -> Result<RapValidat
         .unwrap_or(false);
 
     if !ext_ok {
-        return Err(format!(
-            "Arquivo '{}' não possui extensão .rap.",
-            filename
-        ));
+        return Err(format!("Arquivo '{}' não possui extensão .rap.", filename));
     }
 
     let bytes = fs::read(path).map_err(|e| format!("Não foi possível ler o arquivo .RAP: {e}"))?;
@@ -55,14 +52,9 @@ pub fn validate_rap(path: &Path, expected_content_id: &str) -> Result<RapValidat
         return Err("O arquivo .RAP parece vazio ou preenchido com bytes inválidos.".to_string());
     }
 
-    let stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("");
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let matches_exact = stem.eq_ignore_ascii_case(expected_content_id);
-    let matches_tid = stem
-        .to_ascii_uppercase()
-        .contains("NPEB00153");
+    let matches_tid = stem.to_ascii_uppercase().contains("NPEB00153");
 
     let matches_content_id = matches_exact || matches_tid;
     let warning = if !matches_content_id {
@@ -75,11 +67,15 @@ pub fn validate_rap(path: &Path, expected_content_id: &str) -> Result<RapValidat
     };
 
     let summary = if matches_exact {
-        format!("Licença válida (16 bytes) — corresponde exatamente a {}", expected_content_id)
+        format!(
+            "Licença válida (16 bytes) — corresponde exatamente a {}",
+            expected_content_id
+        )
     } else if matches_tid {
         format!("Licença válida (16 bytes) — corresponde ao Title ID NPEB00153")
     } else {
-        "Estrutura válida (16 bytes), mas o nome não corresponde ao Content ID esperado.".to_string()
+        "Estrutura válida (16 bytes), mas o nome não corresponde ao Content ID esperado."
+            .to_string()
     };
 
     Ok(RapValidation {

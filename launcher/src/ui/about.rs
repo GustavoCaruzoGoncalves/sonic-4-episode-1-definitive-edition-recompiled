@@ -3,10 +3,8 @@ use eframe::egui::{self, RichText, Vec2};
 
 pub fn render_about(ui: &mut egui::Ui) {
     let time = ui.input(|i| i.time);
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), 145.0),
-        egui::Sense::hover(),
-    );
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 145.0), egui::Sense::hover());
     theme::paint_sonic_hero_backdrop(ui.painter(), rect, time);
 
     let inner = rect.shrink2(Vec2::new(26.0, 20.0));
@@ -24,7 +22,7 @@ pub fn render_about(ui: &mut egui::Ui) {
                 .color(theme::TEXT_PRIMARY),
         );
         ui.label(
-            RichText::new("Frontend nativo em Rust para Windows x86-64 — Sonic the Hedgehog 4: Episode I (EU Retail / NPEB00153)")
+            RichText::new(about_description())
                 .size(13.5)
                 .color(theme::TEXT_SECONDARY),
         );
@@ -35,9 +33,9 @@ pub fn render_about(ui: &mut egui::Ui) {
     theme::card_frame().show(ui, |ui| {
         ui.label(RichText::new("Arquitetura & Tecnologia").size(16.0).strong());
         ui.add_space(6.0);
-        ui.label("• Launcher nativo em Rust (eframe/egui + Win32 + XInput).");
+        ui.label("• Launcher nativo em Rust (eframe/egui + glutin + XInput).");
         ui.label("• Preparação própria em Rust (sonic4-prep): extração do .pkg, licença .RAP e decriptação do EBOOT, com as chaves fornecidas pelo usuário.");
-        ui.label("• Runtime Windows x64 recompilado estaticamente com ps3-native + ps3recomp (base e85647a3) e renderer Vulkan.");
+        ui.label("• Runtime recompilado estaticamente com ps3-native + ps3recomp (base e85647a3) e renderer Vulkan/OpenGL.");
         ui.label("• Verificação automática de AUDIO_KEY=OK (0x8000CAFE02460300) em cada sessão.");
         ui.label(format!("• Versão Alpha: {} — espere bugs.", env!("CARGO_PKG_VERSION")));
     });
@@ -67,4 +65,22 @@ pub fn render_about(ui: &mut egui::Ui) {
             .color(theme::TEXT_SECONDARY),
         );
     });
+}
+
+#[cfg(target_os = "windows")]
+fn about_description() -> String {
+    "Frontend nativo em Rust para Windows x86-64 — Sonic the Hedgehog 4: Episode I (EU Retail / NPEB00153)".to_string()
+}
+
+#[cfg(target_os = "linux")]
+fn about_description() -> String {
+    "Frontend nativo em Rust para Linux x86-64 — Sonic the Hedgehog 4: Episode I (EU Retail / NPEB00153)".to_string()
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn about_description() -> String {
+    format!(
+        "Frontend nativo em Rust para {} — Sonic the Hedgehog 4: Episode I (EU Retail / NPEB00153)",
+        std::env::consts::OS
+    )
 }

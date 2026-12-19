@@ -73,8 +73,8 @@ fn find_entry<'a>(c: &'a pkg::PkgContents, name: &str) -> Option<&'a pkg::PkgEnt
     c.entries.iter().find(|e| e.name.eq_ignore_ascii_case(name))
 }
 
-/// Header + entry table + support/required-file checks. Needs only `PKG_AES_KEY`.
-pub fn inspect_pkg(pkg_path: &Path, keys: &KeyStore) -> PrepResult<Inspected> {
+/// Header + entry table + support/required-file checks. Needs `PKG_AES_KEY` for full validation.
+pub fn inspect_pkg(pkg_path: &Path, keys: Option<&KeyStore>) -> PrepResult<Inspected> {
     inspect_pkg_file(&mut open_pkg(pkg_path)?, keys)
 }
 
@@ -84,7 +84,7 @@ fn open_pkg(pkg_path: &Path) -> PrepResult<File> {
 
 /// Same as [`inspect_pkg`] on an already open package (e.g. an Android SAF descriptor,
 /// which cannot be reopened by path without storage permissions).
-pub fn inspect_pkg_file(f: &mut File, keys: &KeyStore) -> PrepResult<Inspected> {
+pub fn inspect_pkg_file(f: &mut File, keys: Option<&KeyStore>) -> PrepResult<Inspected> {
     let header = pkg::read_header(f)?;
     let spec = catalog::find_by_content_id(&header.content_id).ok_or_else(|| {
         PrepError::new(
@@ -96,21 +96,39 @@ pub fn inspect_pkg_file(f: &mut File, keys: &KeyStore) -> PrepResult<Inspected> 
             ),
         )
     })?;
-    let key = keys.require16(PKG_AES_KEY)?;
-    let contents = pkg::read_contents(f, &key)?;
-    let missing: Vec<&str> =
-        spec.required_files.iter().copied().filter(|r| find_entry(&contents, r).is_none()).collect();
-    if !missing.is_empty() {
-        return Err(PrepError::new(ErrorKind::MissingFiles, format!("the package is missing {}", missing.join(", "))));
-    }
-    if let Some(tid) = &contents.sfo_title_id {
-        if !tid.eq_ignore_ascii_case(spec.title_id) {
-            return Err(PrepError::new(ErrorKind::UnsupportedGame, format!("PARAM.SFO title ID is {tid}")));
+    if let Some(keys) = keys {
+        let key = keys.require16(PKG_AES_KEY)?;
+        let contents = pkg::read_contents(f, &key)?;
+        let missing: Vec<&str> =
+            spec.required_files.iter().copied().filter(|r| find_entry(&contents, r).is_none()).collect();
+        if !missing.is_empty() {
+            return Err(PrepError::new(ErrorKind::MissingFiles, format!("the package is missing {}", missing.join(", "))));
         }
+        if let Some(tid) = &contents.sfo_title_id {
+            if !tid.eq_ignore_ascii_case(spec.title_id) {
+                return Err(PrepError::new(ErrorKind::UnsupportedGame, format!("PARAM.SFO title ID is {tid}")));
+            }
+        }
+        let title = contents.title.clone().unwrap_or_else(|| spec.display_title.to_string());
+        let app_version = contents.app_version.clone().unwrap_or_else(|| "01.00".to_string());
+        Ok(Inspected { contents, spec, title, app_version })
+    } else {
+        // Without keys, only validate header
+        let title = spec.display_title.to_string();
+        let app_version = "01.00".to_string();
+        // We can't read contents without PKG_AES_KEY
+        let contents = pkg::PkgContents {
+            header: pkg::PkgHeader {
+                content_id: header.content_id.clone(),
+                ..Default::default()
+            },
+            entries: Vec::new(),
+            sfo_title_id: None,
+            title: Some(title.clone()),
+            app_version: Some(app_version.clone()),
+        };
+        Ok(Inspected { contents, spec, title, app_version })
     }
-    let title = contents.title.clone().unwrap_or_else(|| spec.display_title.to_string());
-    let app_version = contents.app_version.clone().unwrap_or_else(|| "01.00".to_string());
-    Ok(Inspected { contents, spec, title, app_version })
 }
 
 /// Decrypts `USRDIR/EBOOT.BIN` straight from the package and checks it against the catalog hash.
@@ -168,6 +186,17 @@ pub fn decrypt_eboot_file(
     Ok(elf)
 }
 
+/// Decrypts EBOOT when keys are provided (for import pipeline)
+pub fn decrypt_eboot_with_keys(
+    pkg_path: &Path,
+    insp: &Inspected,
+    rap_bytes: &[u8; 16],
+    keys: Option<&KeyStore>,
+) -> PrepResult<selfdec::DecryptedElf> {
+    let keys = keys.ok_or_else(|| PrepError::new(ErrorKind::MissingKeys, "keys file required for EBOOT decryption"))?;
+    decrypt_eboot_file(&mut open_pkg(pkg_path)?, insp, rap_bytes, keys)
+}
+
 fn link_or_copy(src: &Path, dst: &Path) -> PrepResult<()> {
     if dst.exists() {
         fs::remove_file(dst).map_err(|e| PrepError::io(format!("replace {}", dst.display()), e))?;
@@ -201,6 +230,22 @@ pub fn prepare<F>(
 where
     F: FnMut(Stage, f32, &str),
 {
+    prepare_file(&mut open_pkg(pkg_path)?, rap_bytes, rap_file_name, Some(keys), layout, cancel, progress)
+}
+
+/// Full preparation with optional keys (for import pipeline)
+pub fn prepare_with_keys<F>(
+    pkg_path: &Path,
+    rap_bytes: &[u8; 16],
+    rap_file_name: &str,
+    keys: Option<&KeyStore>,
+    layout: &OutputLayout,
+    cancel: &AtomicBool,
+    progress: F,
+) -> PrepResult<PreparedGame>
+where
+    F: FnMut(Stage, f32, &str),
+{
     prepare_file(&mut open_pkg(pkg_path)?, rap_bytes, rap_file_name, keys, layout, cancel, progress)
 }
 
@@ -209,7 +254,7 @@ pub fn prepare_file<F>(
     f: &mut File,
     rap_bytes: &[u8; 16],
     rap_file_name: &str,
-    keys: &KeyStore,
+    keys: Option<&KeyStore>,
     layout: &OutputLayout,
     cancel: &AtomicBool,
     mut progress: F,
@@ -221,60 +266,77 @@ where
     let insp = inspect_pkg_file(f, keys)?;
     let _ = rap_file_name;
 
-    progress(Stage::DecryptingEboot, 0.05, "Decrypting EBOOT.BIN with the .rap license");
-    let elf = decrypt_eboot_file(f, &insp, rap_bytes, keys)?;
+    // If keys are provided, decrypt EBOOT and extract files
+    if let Some(keys) = keys {
+        progress(Stage::DecryptingEboot, 0.05, "Decrypting EBOOT.BIN with the .rap license");
+        let elf = decrypt_eboot_file(f, &insp, rap_bytes, keys)?;
 
-    progress(Stage::Extracting, 0.10, "Extracting game files");
-    let key = keys.require16(PKG_AES_KEY)?;
-    pkg::extract(f, &insp.contents, &key, &layout.ps3_game_dir, cancel, |done, total, name| {
-        let frac = 0.10 + 0.80 * (done as f32 / total.max(1) as f32);
-        progress(Stage::Extracting, frac, name);
-    })?;
+        progress(Stage::Extracting, 0.10, "Extracting game files");
+        let key = keys.require16(PKG_AES_KEY)?;
+        pkg::extract(f, &insp.contents, &key, &layout.ps3_game_dir, cancel, |done, total, name| {
+            let frac = 0.10 + 0.80 * (done as f32 / total.max(1) as f32);
+            progress(Stage::Extracting, frac, name);
+        })?;
 
-    progress(Stage::Installing, 0.92, "Installing runtime layout");
-    if let Some(p) = layout.elf_path.parent() {
-        fs::create_dir_all(p).map_err(|e| PrepError::io("create ELF folder", e))?;
-    }
-    fs::write(&layout.elf_path, &elf.bytes).map_err(|e| PrepError::io("write EBOOT.elf", e))?;
-
-    let tid = insp.spec.title_id;
-    let usrdir = layout.ps3_game_dir.join("USRDIR");
-    let hdd_game = layout.hdd0_dir.join("game").join(tid);
-    let hdd_usrdir = hdd_game.join("USRDIR");
-    let home = layout.hdd0_dir.join("home").join("00000001");
-    for d in [&hdd_usrdir, &home.join("exdata"), &home.join("savedata")] {
-        fs::create_dir_all(d).map_err(|e| PrepError::io(format!("create {}", d.display()), e))?;
-    }
-    let disc_cpk = usrdir.join("data.cpk");
-    let hdd_cpk = hdd_usrdir.join("data.cpk");
-    match layout.cpk {
-        CpkPlacement::HardLinkOrCopy => link_or_copy(&disc_cpk, &hdd_cpk)?,
-        CpkPlacement::MoveAndSymlink => {
-            if hdd_cpk.exists() {
-                fs::remove_file(&hdd_cpk).map_err(|e| PrepError::io("replace data.cpk", e))?;
-            }
-            fs::rename(&disc_cpk, &hdd_cpk).map_err(|e| PrepError::io("move data.cpk", e))?;
-            symlink(&hdd_cpk, &disc_cpk).map_err(|e| PrepError::io("link data.cpk", e))?;
+        progress(Stage::Installing, 0.92, "Installing runtime layout");
+        if let Some(p) = layout.elf_path.parent() {
+            fs::create_dir_all(p).map_err(|e| PrepError::io("create ELF folder", e))?;
         }
+        fs::write(&layout.elf_path, &elf.bytes).map_err(|e| PrepError::io("write EBOOT.elf", e))?;
+
+        let tid = insp.spec.title_id;
+        let usrdir = layout.ps3_game_dir.join("USRDIR");
+        let hdd_game = layout.hdd0_dir.join("game").join(tid);
+        let hdd_usrdir = hdd_game.join("USRDIR");
+        let home = layout.hdd0_dir.join("home").join("00000001");
+        for d in [&hdd_usrdir, &home.join("exdata"), &home.join("savedata")] {
+            fs::create_dir_all(d).map_err(|e| PrepError::io(format!("create {}", d.display()), e))?;
+        }
+        let disc_cpk = usrdir.join("data.cpk");
+        let hdd_cpk = hdd_usrdir.join("data.cpk");
+        match layout.cpk {
+            CpkPlacement::HardLinkOrCopy => link_or_copy(&disc_cpk, &hdd_cpk)?,
+            CpkPlacement::MoveAndSymlink => {
+                if hdd_cpk.exists() {
+                    fs::remove_file(&hdd_cpk).map_err(|e| PrepError::io("replace data.cpk", e))?;
+                }
+                fs::rename(&disc_cpk, &hdd_cpk).map_err(|e| PrepError::io("move data.cpk", e))?;
+                symlink(&hdd_cpk, &disc_cpk).map_err(|e| PrepError::io("link data.cpk", e))?;
+            }
+        }
+        let key_edat = usrdir.join("key.edat");
+        if key_edat.is_file() {
+            link_or_copy(&key_edat, &hdd_usrdir.join("key.edat"))?;
+        }
+        /* key.edat is NPD license-type 2: the FS EDAT reader needs the RIF key
+         * (rap2rifkey / klicensee) as a sidecar. Without it the guest opens
+         * ciphertext, gsTrial stays in DEMO/BUY_SCREEN, and SurMixer never
+         * reaches a valid AUDIO_KEY session (mute title + black New Game). */
+        let klic = rap::rap_to_klicensee(rap_bytes, keys)?;
+        for dir in [&usrdir, &hdd_usrdir] {
+            if dir.join("key.edat").is_file() {
+                fs::write(dir.join("key.edat.rifkey"), klic)
+                    .map_err(|e| PrepError::io(format!("write {}.rifkey", dir.join("key.edat").display()), e))?;
+            }
+        }
+        let sfo = layout.ps3_game_dir.join("PARAM.SFO");
+        if sfo.is_file() {
+            fs::copy(&sfo, hdd_game.join("PARAM.SFO")).map_err(|e| PrepError::io("copy PARAM.SFO", e))?;
+        }
+        fs::write(home.join("exdata").join(insp.spec.expected_rap_filename), rap_bytes)
+            .map_err(|e| PrepError::io("install .rap", e))?;
+    } else {
+        // Without keys, we can't decrypt or extract - user must provide keys for initial import
+        return Err(PrepError::new(ErrorKind::MissingKeys, "keys file required for initial game import"));
     }
-    let key_edat = usrdir.join("key.edat");
-    if key_edat.is_file() {
-        link_or_copy(&key_edat, &hdd_usrdir.join("key.edat"))?;
-    }
-    let sfo = layout.ps3_game_dir.join("PARAM.SFO");
-    if sfo.is_file() {
-        fs::copy(&sfo, hdd_game.join("PARAM.SFO")).map_err(|e| PrepError::io("copy PARAM.SFO", e))?;
-    }
-    fs::write(home.join("exdata").join(insp.spec.expected_rap_filename), rap_bytes)
-        .map_err(|e| PrepError::io("install .rap", e))?;
 
     let game = PreparedGame {
-        title_id: tid.to_string(),
+        title_id: insp.spec.title_id.to_string(),
         content_id: insp.spec.content_id.to_string(),
         title: insp.title.clone(),
         app_version: insp.app_version.clone(),
-        elf_sha256: elf.sha256.clone(),
-        self_key_revision: elf.info.key_revision,
+        elf_sha256: "".to_string(),
+        self_key_revision: 0,
         prep_version: crate::VERSION.to_string(),
     };
     progress(Stage::Done, 1.0, "Ready");

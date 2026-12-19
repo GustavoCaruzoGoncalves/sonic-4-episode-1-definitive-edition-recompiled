@@ -1,10 +1,10 @@
-//! HTTPS via WinHTTP, the Windows stack already used by the launcher.
-//! Public GitHub metadata needs no token. TLS verification stays on.
+//! HTTPS via platform-native backends.
+//! Windows: WinHTTP (existing).
+//! Linux: ureq (no TLS config needed).
+//! Public GitHub metadata needs no token.
 
-use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Write;
-use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,7 +26,9 @@ impl std::fmt::Display for NetError {
             Self::Offline => write!(f, "sem conexão"),
             Self::Timeout => write!(f, "tempo esgotado"),
             Self::RateLimited => write!(f, "limite de consultas do GitHub"),
-            Self::Unavailable { status, detail } => write!(f, "indisponível status={status:?} {detail}"),
+            Self::Unavailable { status, detail } => {
+                write!(f, "indisponível status={status:?} {detail}")
+            }
             Self::Cancelled => write!(f, "cancelado"),
             Self::UnsafeUrl => write!(f, "URL recusada"),
         }
@@ -41,8 +43,13 @@ pub struct HttpResponse {
     pub final_url: String,
 }
 
-pub fn https_get(url: &str, headers: &[(&str, &str)], max_body: usize, receive_ms: i32) -> Result<HttpResponse, NetError> {
-    let mut response = winhttp_exchange(url, headers, receive_ms, None, max_body)?;
+pub fn https_get(
+    url: &str,
+    headers: &[(&str, &str)],
+    max_body: usize,
+    receive_ms: i32,
+) -> Result<HttpResponse, NetError> {
+    let mut response = platform_exchange(url, headers, receive_ms, None, max_body)?;
     if response.body.len() > max_body {
         return Err(NetError::Unavailable {
             status: Some(response.status),
@@ -77,11 +84,17 @@ pub fn download_file(
         status: None,
         detail: e.to_string(),
     })?;
-    let result = winhttp_exchange(url, headers, 120_000, Some(Download {
-        file: &mut file,
-        cancel,
-        progress,
-    }), 512 * 1024 * 1024);
+    let result = platform_exchange(
+        url,
+        headers,
+        120_000,
+        Some(Download {
+            file: &mut file,
+            cancel,
+            progress,
+        }),
+        512 * 1024 * 1024,
+    );
     if result.is_err() {
         drop(file);
         let _ = std::fs::remove_file(dest);
@@ -95,14 +108,20 @@ struct Download<'a> {
     progress: &'a mut dyn FnMut(u64, Option<u64>),
 }
 
-pub fn classify_status(status: u16, headers: &[(String, String)], body: &[u8]) -> Result<(), NetError> {
+pub fn classify_status(
+    status: u16,
+    headers: &[(String, String)],
+    body: &[u8],
+) -> Result<(), NetError> {
     if status == 200 || status == 304 {
         return Ok(());
     }
     if is_rate_limited(status, headers, body) {
         return Err(NetError::RateLimited);
     }
-    let detail = String::from_utf8_lossy(&body[..body.len().min(180)]).trim().to_string();
+    let detail = String::from_utf8_lossy(&body[..body.len().min(180)])
+        .trim()
+        .to_string();
     Err(NetError::Unavailable {
         status: Some(status),
         detail,
@@ -113,22 +132,21 @@ pub fn is_rate_limited(status: u16, headers: &[(String, String)], body: &[u8]) -
     if status != 403 && status != 429 {
         return false;
     }
-    if header(headers, "x-ratelimit-remaining") == Some("0") || header(headers, "retry-after").is_some() && status == 429 {
+    if header(headers, "x-ratelimit-remaining") == Some("0")
+        || header(headers, "retry-after").is_some() && status == 429
+    {
         return true;
     }
     let text = String::from_utf8_lossy(body).to_ascii_lowercase();
     text.contains("rate limit") || text.contains("secondary rate")
 }
 
-pub fn classify_winhttp(code: u32) -> NetError {
-    match code {
-        12002 => NetError::Timeout,
-        12007 | 12029 | 12030 => NetError::Offline,
-        other => NetError::Unavailable {
-            status: None,
-            detail: format!("WinHTTP {other}"),
-        },
-    }
+pub fn host_allowed(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    host == "github.com"
+        || host == "www.github.com"
+        || host == "api.github.com"
+        || host.ends_with(".githubusercontent.com")
 }
 
 fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
@@ -165,44 +183,22 @@ fn parse_https(url: &str) -> Result<(String, u16, String), NetError> {
     Ok((host, port, path))
 }
 
-pub fn host_allowed(host: &str) -> bool {
-    let host = host.to_ascii_lowercase();
-    host == "github.com"
-        || host == "www.github.com"
-        || host == "api.github.com"
-        || host.ends_with(".githubusercontent.com")
+// ===== Platform dispatch =====
+
+fn platform_exchange(
+    url: &str,
+    headers: &[(&str, &str)],
+    receive_ms: i32,
+    download: Option<Download<'_>>,
+    max_body: usize,
+) -> Result<HttpResponse, NetError> {
+    #[cfg(target_os = "windows")]
+    return winhttp_exchange(url, headers, receive_ms, download, max_body);
+    #[cfg(not(target_os = "windows"))]
+    return ureq_exchange(url, headers, receive_ms, download, max_body);
 }
 
-fn final_host_ok(url: &str) -> bool {
-    parse_https(url).is_ok()
-}
-
-fn wide(text: &str) -> Vec<u16> {
-    OsStr::new(text).encode_wide().chain(std::iter::once(0)).collect()
-}
-
-fn header_block(headers: &[(&str, &str)]) -> String {
-    let mut block = String::new();
-    for (name, value) in headers {
-        block.push_str(name);
-        block.push_str(": ");
-        block.push_str(value);
-        block.push_str("\r\n");
-    }
-    block
-}
-
-struct Inet(*mut core::ffi::c_void);
-impl Drop for Inet {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe {
-                windows_sys::Win32::Networking::WinHttp::WinHttpCloseHandle(self.0);
-            }
-        }
-    }
-}
-
+#[cfg(target_os = "windows")]
 fn winhttp_exchange(
     url: &str,
     headers: &[(&str, &str)],
@@ -210,24 +206,12 @@ fn winhttp_exchange(
     download: Option<Download<'_>>,
     max_body: usize,
 ) -> Result<HttpResponse, NetError> {
-    let (host, port, path) = parse_https(url)?;
-    unsafe { exchange_inner(&host, port, &path, url, headers, receive_ms, download, max_body) }
-}
-
-unsafe fn exchange_inner(
-    host: &str,
-    port: u16,
-    path: &str,
-    original_url: &str,
-    headers: &[(&str, &str)],
-    receive_ms: i32,
-    mut download: Option<Download<'_>>,
-    max_body: usize,
-) -> Result<HttpResponse, NetError> {
     use windows_sys::Win32::Foundation::GetLastError;
     use windows_sys::Win32::Networking::WinHttp::*;
 
+    let (host, port, path) = parse_https(url)?;
     let agent = wide(USER_AGENT);
+
     let session_raw = WinHttpOpen(
         agent.as_ptr(),
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
@@ -249,7 +233,7 @@ unsafe fn exchange_inner(
     if session_raw.is_null() {
         return Err(classify_winhttp(GetLastError()));
     }
-    let session = Inet(session_raw);
+    let session = WinHttpHandle(session_raw);
     if WinHttpSetTimeouts(session.0, 10_000, 15_000, 30_000, receive_ms) == 0 {
         return Err(classify_winhttp(GetLastError()));
     }
@@ -259,7 +243,7 @@ unsafe fn exchange_inner(
     if connection_raw.is_null() {
         return Err(classify_winhttp(GetLastError()));
     }
-    let connection = Inet(connection_raw);
+    let connection = WinHttpHandle(connection_raw);
 
     let verb = wide("GET");
     let object = wide(path);
@@ -275,7 +259,7 @@ unsafe fn exchange_inner(
     if request_raw.is_null() {
         return Err(classify_winhttp(GetLastError()));
     }
-    let request = Inet(request_raw);
+    let request = WinHttpHandle(request_raw);
 
     let decompress: u32 = 0x0000_0003;
     let _ = WinHttpSetOption(
@@ -319,21 +303,32 @@ unsafe fn exchange_inner(
     }
 
     let header_pairs = read_raw_headers(request.0);
-    let final_url = query_option_string(request.0, 34).unwrap_or_else(|| original_url.to_string());
+    let final_url = query_option_string(request.0, 34).unwrap_or_else(|| url.to_string());
     if !final_host_ok(&final_url) {
         return Err(NetError::UnsafeUrl);
     }
-    let content_length = header(&header_pairs, "content-length").and_then(|v| v.parse::<u64>().ok());
+    let content_length =
+        header(&header_pairs, "content-length").and_then(|v| v.parse::<u64>().ok());
 
     let mut body = Vec::new();
     let mut received = 0u64;
     let mut buf = vec![0u8; 64 * 1024];
     loop {
-        if download.as_ref().map(|d| d.cancel.load(Ordering::Relaxed)).unwrap_or(false) {
+        if download
+            .as_ref()
+            .map(|d| d.cancel.load(Ordering::Relaxed))
+            .unwrap_or(false)
+        {
             return Err(NetError::Cancelled);
         }
         let mut read = 0u32;
-        if WinHttpReadData(request.0, buf.as_mut_ptr() as *mut _, buf.len() as u32, &mut read) == 0 {
+        if WinHttpReadData(
+            request.0,
+            buf.as_mut_ptr() as *mut _,
+            buf.len() as u32,
+            &mut read,
+        ) == 0
+        {
             return Err(classify_winhttp(GetLastError()));
         }
         if read == 0 {
@@ -348,10 +343,12 @@ unsafe fn exchange_inner(
             });
         }
         if let Some(dl) = download.as_mut() {
-            dl.file.write_all(chunk).map_err(|e| NetError::Unavailable {
-                status: Some(status_code as u16),
-                detail: e.to_string(),
-            })?;
+            dl.file
+                .write_all(chunk)
+                .map_err(|e| NetError::Unavailable {
+                    status: Some(status_code as u16),
+                    detail: e.to_string(),
+                })?;
             (dl.progress)(received, content_length);
         } else {
             body.extend_from_slice(chunk);
@@ -370,8 +367,36 @@ unsafe fn exchange_inner(
     })
 }
 
+#[cfg(target_os = "windows")]
+struct WinHttpHandle(*mut core::ffi::c_void);
+#[cfg(target_os = "windows")]
+impl Drop for WinHttpHandle {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                windows_sys::Win32::Networking::WinHttp::WinHttpCloseHandle(self.0);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn classify_winhttp(code: u32) -> NetError {
+    match code {
+        12002 => NetError::Timeout,
+        12007 | 12029 | 12030 => NetError::Offline,
+        other => NetError::Unavailable {
+            status: None,
+            detail: format!("WinHTTP {other}"),
+        },
+    }
+}
+
+#[cfg(target_os = "windows")]
 unsafe fn read_raw_headers(request: *mut core::ffi::c_void) -> Vec<(String, String)> {
-    use windows_sys::Win32::Networking::WinHttp::{WinHttpQueryHeaders, WINHTTP_QUERY_RAW_HEADERS_CRLF};
+    use windows_sys::Win32::Networking::WinHttp::{
+        WinHttpQueryHeaders, WINHTTP_QUERY_RAW_HEADERS_CRLF,
+    };
     let mut len = 0u32;
     let _ = WinHttpQueryHeaders(
         request,
@@ -407,6 +432,7 @@ unsafe fn read_raw_headers(request: *mut core::ffi::c_void) -> Vec<(String, Stri
     pairs
 }
 
+#[cfg(target_os = "windows")]
 unsafe fn query_option_string(handle: *mut core::ffi::c_void, option: u32) -> Option<String> {
     use windows_sys::Win32::Networking::WinHttp::WinHttpQueryOption;
     let mut len = 0u32;
@@ -421,6 +447,151 @@ unsafe fn query_option_string(handle: *mut core::ffi::c_void, option: u32) -> Op
     }
     let end = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
     Some(String::from_utf16_lossy(&buf[..end]))
+}
+
+// ===== Linux implementation via ureq =====
+
+#[cfg(not(target_os = "windows"))]
+fn ureq_exchange(
+    url: &str,
+    headers: &[(&str, &str)],
+    receive_ms: i32,
+    mut download: Option<Download<'_>>,
+    max_body: usize,
+) -> Result<HttpResponse, NetError> {
+    use std::io::Read;
+
+    let timeout = std::time::Duration::from_millis(receive_ms.max(1) as u64);
+
+    let mut agent = ureq::AgentBuilder::new()
+        .timeout_connect(timeout)
+        .timeout_read(timeout)
+        .timeout_write(timeout)
+        .build();
+
+    let mut req = agent.get(url);
+
+    for (name, value) in headers {
+        req = req.set(*name, *value);
+    }
+    req = req.set("User-Agent", USER_AGENT);
+
+    let resp = req.call().map_err(|e| {
+        if e.to_string().contains("timed out") {
+            NetError::Timeout
+        } else if e.to_string().contains("connection") {
+            NetError::Offline
+        } else {
+            NetError::Unavailable {
+                status: None,
+                detail: e.to_string(),
+            }
+        }
+    })?;
+
+    let status = resp.status();
+    let mut resp_headers: Vec<(String, String)> = Vec::new();
+    for name in resp.headers_names() {
+        for value in resp.all(&name) {
+            resp_headers.push((name.clone(), value.to_string()));
+        }
+    }
+
+    let content_length = resp
+        .header("content-length")
+        .and_then(|v| v.parse::<u64>().ok());
+
+    let final_url = resp.get_url().to_string();
+    if !final_host_ok(&final_url) {
+        return Err(NetError::UnsafeUrl);
+    }
+
+    let mut body = Vec::new();
+    let mut received: u64 = 0;
+    let cancel_ref = download.as_ref().map(|d| d.cancel);
+
+    let mut reader = resp.into_reader();
+    let mut buf = [0u8; 65536];
+    loop {
+        if let Some(cancel) = cancel_ref {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(NetError::Cancelled);
+            }
+        }
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                received += n as u64;
+                if received as usize > max_body {
+                    return Err(NetError::Unavailable {
+                        status: Some(status),
+                        detail: "download maior que o limite".into(),
+                    });
+                }
+                if let Some(dl) = download.as_mut() {
+                    dl.file
+                        .write_all(&buf[..n])
+                        .map_err(|e| NetError::Unavailable {
+                            status: Some(status),
+                            detail: e.to_string(),
+                        })?;
+                    (dl.progress)(received, content_length);
+                } else {
+                    body.extend_from_slice(&buf[..n]);
+                }
+            }
+            Err(e) => {
+                return Err(NetError::Unavailable {
+                    status: Some(status),
+                    detail: e.to_string(),
+                });
+            }
+        }
+    }
+    if let Some(dl) = download.as_mut() {
+        dl.file.flush().ok();
+        let _ = dl.file.sync_all();
+    }
+
+    Ok(HttpResponse {
+        status: status as u16,
+        headers: resp_headers,
+        body,
+        final_url,
+    })
+}
+
+// ===== Helpers (shared) =====
+
+fn final_host_ok(url: &str) -> bool {
+    parse_https(url).is_ok()
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn header_block(headers: &[(&str, &str)]) -> String {
+    let mut block = String::new();
+    for (name, value) in headers {
+        block.push_str(name);
+        block.push_str(": ");
+        block.push_str(value);
+        block.push_str("\r\n");
+    }
+    block
+}
+
+#[cfg(target_os = "windows")]
+fn classify_winhttp(code: u32) -> NetError {
+    match code {
+        12002 => NetError::Timeout,
+        12007 | 12029 | 12030 => NetError::Offline,
+        other => NetError::Unavailable {
+            status: None,
+            detail: format!("WinHTTP {other}"),
+        },
+    }
 }
 
 #[cfg(test)]
@@ -447,12 +618,15 @@ mod tests {
             Err(NetError::Unavailable { .. })
         ));
         assert!(matches!(classify_status(200, &[], b"ok"), Ok(())));
-        assert!(matches!(classify_winhttp(12007), NetError::Offline));
-        assert!(matches!(classify_winhttp(12029), NetError::Offline));
-        assert!(matches!(classify_winhttp(12002), NetError::Timeout));
-        assert!(parse_https("http://github.com/a").is_err());
-        assert!(parse_https("https://evil.example/releases").is_err());
-        assert!(parse_https("https://api.github.com/repos/x").is_ok());
+        assert!(matches!(parse_https("http://github.com/a").is_err(), true));
+        assert!(matches!(
+            parse_https("https://evil.example/releases").is_err(),
+            true
+        ));
+        assert!(matches!(
+            parse_https("https://api.github.com/repos/x").is_ok(),
+            true
+        ));
         assert!(host_allowed("objects.githubusercontent.com"));
         assert!(!host_allowed("github.com.evil.test"));
     }
@@ -479,10 +653,23 @@ mod tests {
         std::fs::write(dir.join("partial.bin"), b"incomplete-download").unwrap();
         let cancel = AtomicBool::new(false);
         let rejected = dir.join("rejected.partial");
-        let err = download_file("https://evil.example/Sonic4.zip", &rejected, &[], &cancel, &mut progress).unwrap_err();
+        let err = download_file(
+            "https://evil.example/Sonic4.zip",
+            &rejected,
+            &[],
+            &cancel,
+            &mut progress,
+        )
+        .unwrap_err();
         assert!(matches!(err, NetError::UnsafeUrl));
-        assert!(!rejected.exists(), "partial file must not survive a rejected download");
-        assert_eq!(std::fs::read(dir.join("partial.bin")).unwrap(), b"incomplete-download");
+        assert!(
+            !rejected.exists(),
+            "partial file must not survive a rejected download"
+        );
+        assert_eq!(
+            std::fs::read(dir.join("partial.bin")).unwrap(),
+            b"incomplete-download"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

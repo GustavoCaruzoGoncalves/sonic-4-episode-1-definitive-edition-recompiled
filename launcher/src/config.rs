@@ -296,8 +296,12 @@ impl Rpcs3ShaderMode {
         match self {
             Self::Sync => "Síncrono (Compilação na Thread Principal)",
             Self::AsyncMultiThreaded => "Async (Multi Threaded — 4 Workers)",
-            Self::AsyncLegacy => "Async with Shader Interpreter (Sem suporte — sem interpretador RSX)",
-            Self::InterpreterOnly => "Shader Interpreter Only (Sem suporte — sem interpretador RSX)",
+            Self::AsyncLegacy => {
+                "Async with Shader Interpreter (Sem suporte — sem interpretador RSX)"
+            }
+            Self::InterpreterOnly => {
+                "Shader Interpreter Only (Sem suporte — sem interpretador RSX)"
+            }
         }
     }
 
@@ -357,22 +361,22 @@ pub struct GraphicsConfig {
     pub preset: GraphicsPreset,
     pub backend: GraphicsBackendChoice,
     pub display_mode: DisplayMode,
-    pub ps3_video_res: Ps3VideoResolution,   // PS3_VIDEO_RES=1080p|720p (or Auto)
-    pub width: u32,                          // PS3RECOMP_VK_WIDTH (offscreen + window)
-    pub height: u32,                         // PS3RECOMP_VK_HEIGHT (offscreen + window)
-    pub aspect_ratio: AspectRatioSetting,    // PS3RECOMP_ASPECT_RATIO=auto|16:9|4:3|stretch
-    pub output_filter: OutputScalingFilter,  // PS3RECOMP_VK_OUTPUT_FILTER=linear|nearest
-    pub anisotropic_filter: u32,             // PS3RECOMP_VK_ANISO=0|2|4|8|16
+    pub ps3_video_res: Ps3VideoResolution, // PS3_VIDEO_RES=1080p|720p (or Auto)
+    pub width: u32,                        // PS3RECOMP_VK_WIDTH (offscreen + window)
+    pub height: u32,                       // PS3RECOMP_VK_HEIGHT (offscreen + window)
+    pub aspect_ratio: AspectRatioSetting,  // PS3RECOMP_ASPECT_RATIO=auto|16:9|4:3|stretch
+    pub output_filter: OutputScalingFilter, // PS3RECOMP_VK_OUTPUT_FILTER=linear|nearest
+    pub anisotropic_filter: u32,           // PS3RECOMP_VK_ANISO=0|2|4|8|16
     pub present_mode: PresentModeSetting,
-    pub gpu_sync_strict: bool,               // RSX_VK_SYNC=1|0
-    pub draw_batching: bool,                 // VK_DRAW_BATCH=1|0
-    pub draw_batch_full_barrier: bool,       // VK_DRAW_BATCH_FULL_BARRIER=1|0
-    pub direct_present: bool,                // PS3RECOMP_VK_DIRECT_PRESENT=1|0
-    pub guest_shader_programs: bool,         // PS3RECOMP_VK_GUEST_PROGRAMS=1|0
-    pub pipeline_cache_enabled: bool,        // PS3RECOMP_VK_PIPELINE_CACHE
-    pub fps_logging: bool,                   // PS3RECOMP_VK_FPS=1|0
-    pub vulkan_device_override: String,      // PS3RECOMP_VK_DEVICE (empty = Auto discrete GPU)
-    pub frame_wait_ms: u32,                  // PS3_FRAME_WAIT (0 = native 59.94 Hz pacing)
+    pub gpu_sync_strict: bool,          // RSX_VK_SYNC=1|0
+    pub draw_batching: bool,            // VK_DRAW_BATCH=1|0
+    pub draw_batch_full_barrier: bool,  // VK_DRAW_BATCH_FULL_BARRIER=1|0
+    pub direct_present: bool,           // PS3RECOMP_VK_DIRECT_PRESENT=1|0
+    pub guest_shader_programs: bool,    // PS3RECOMP_VK_GUEST_PROGRAMS=1|0
+    pub pipeline_cache_enabled: bool,   // PS3RECOMP_VK_PIPELINE_CACHE
+    pub fps_logging: bool,              // PS3RECOMP_VK_FPS=1|0
+    pub vulkan_device_override: String, // PS3RECOMP_VK_DEVICE (empty = Auto discrete GPU)
+    pub frame_wait_ms: u32,             // PS3_FRAME_WAIT (0 = native 59.94 Hz pacing)
     // RPCS3-style extended options (not yet supported in backend, preserved in config)
     pub anti_aliasing: AntiAliasingSetting,
     pub shader_mode: Rpcs3ShaderMode,
@@ -575,10 +579,10 @@ impl GraphicsConfig {
 /// Real audio settings connected to `cellAudio.c`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioConfig {
-    pub enabled: bool,              // false -> PS3_NO_AUDIO=1
-    pub muted: bool,                // true -> PS3_MUTE=1
-    pub buffer_ms: u32,             // PS3_AUDIO_BUF_MS (0 = auto)
-    pub downmixer_enabled: bool,    // PS3RECOMP_AUDIO_EXPERIMENTAL_DOWNMIXER1=1
+    pub enabled: bool,           // false -> PS3_NO_AUDIO=1
+    pub muted: bool,             // true -> PS3_MUTE=1
+    pub buffer_ms: u32,          // PS3_AUDIO_BUF_MS (0 = auto)
+    pub downmixer_enabled: bool, // PS3RECOMP_AUDIO_EXPERIMENTAL_DOWNMIXER1=1
 }
 
 impl Default for AudioConfig {
@@ -658,6 +662,25 @@ pub struct UpdateSettings {
     pub dismissed_tag: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinuxOverlayConfig {
+    /// Preload MangoHud only for the game this launcher starts.
+    #[serde(default)]
+    pub mangohud: bool,
+    /// Optional MangoHud config file. Empty keeps the user's default file.
+    #[serde(default)]
+    pub mangohud_config: String,
+}
+
+impl Default for LinuxOverlayConfig {
+    fn default() -> Self {
+        Self {
+            mangohud: false,
+            mangohud_config: String::new(),
+        }
+    }
+}
+
 impl Default for UpdateSettings {
     fn default() -> Self {
         Self {
@@ -684,6 +707,8 @@ pub struct LauncherConfig {
     pub keys_file: Option<String>,
     #[serde(default)]
     pub update: UpdateSettings,
+    #[serde(default)]
+    pub linux_overlay: LinuxOverlayConfig,
 }
 
 impl Default for LauncherConfig {
@@ -701,6 +726,7 @@ impl Default for LauncherConfig {
             installed_games: BTreeMap::new(),
             keys_file: None,
             update: UpdateSettings::default(),
+            linux_overlay: LinuxOverlayConfig::default(),
         }
     }
 }
@@ -747,7 +773,8 @@ impl LauncherConfig {
     /// Atomic TOML write via temp file + replace.
     pub fn save_atomic(&self, path: &Path) -> Result<(), String> {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("Erro ao criar pasta de config: {e}"))?;
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Erro ao criar pasta de config: {e}"))?;
         }
         let encoded =
             toml::to_string_pretty(self).map_err(|e| format!("Erro ao serializar config: {e}"))?;
@@ -874,9 +901,18 @@ selected_controller_slot = 0
         let mut parsed: LauncherConfig = toml::from_str(legacy).expect("legacy config must parse");
         parsed.global_graphics.clamp();
         assert_eq!(parsed.global_graphics.anisotropic_filter, 16);
-        assert_eq!(parsed.global_graphics.anti_aliasing, AntiAliasingSetting::Disabled);
-        assert_eq!(parsed.global_graphics.shader_mode, Rpcs3ShaderMode::AsyncMultiThreaded);
-        assert_eq!(parsed.global_graphics.shader_quality, Rpcs3ShaderQuality::Ultra);
+        assert_eq!(
+            parsed.global_graphics.anti_aliasing,
+            AntiAliasingSetting::Disabled
+        );
+        assert_eq!(
+            parsed.global_graphics.shader_mode,
+            Rpcs3ShaderMode::AsyncMultiThreaded
+        );
+        assert_eq!(
+            parsed.global_graphics.shader_quality,
+            Rpcs3ShaderQuality::Ultra
+        );
         assert!(parsed.global_graphics.write_color_buffers);
         assert!(parsed.global_graphics.read_color_buffers);
         assert!(parsed.global_graphics.write_depth_buffer);
@@ -884,7 +920,10 @@ selected_controller_slot = 0
         assert!(parsed.global_graphics.strict_rendering_mode);
         assert!(parsed.global_graphics.multithreaded_rsx);
         assert!(!parsed.global_graphics.disable_zcull_occlusion);
-        assert_eq!(parsed.global_graphics.backend, GraphicsBackendChoice::Vulkan);
+        assert_eq!(
+            parsed.global_graphics.backend,
+            GraphicsBackendChoice::Vulkan
+        );
         assert!(parsed.update.automatic_checks);
         assert!(!parsed.update.include_prereleases);
         assert!(parsed.update.dismissed_tag.is_none());
@@ -949,7 +988,10 @@ dismissed_tag = "v1.2.0"
 [installed_games]
 "#;
         let parsed: LauncherConfig = toml::from_str(text).expect("opengl config");
-        assert_eq!(parsed.global_graphics.backend, GraphicsBackendChoice::OpenGL);
+        assert_eq!(
+            parsed.global_graphics.backend,
+            GraphicsBackendChoice::OpenGL
+        );
         assert!(!parsed.update.automatic_checks);
         assert!(parsed.update.include_prereleases);
         assert_eq!(parsed.update.dismissed_tag.as_deref(), Some("v1.2.0"));
@@ -960,7 +1002,10 @@ dismissed_tag = "v1.2.0"
         parsed.save_atomic(&path).unwrap();
         let (loaded, warn) = LauncherConfig::load_or_default(&path);
         assert!(warn.is_none());
-        assert_eq!(loaded.global_graphics.backend, GraphicsBackendChoice::OpenGL);
+        assert_eq!(
+            loaded.global_graphics.backend,
+            GraphicsBackendChoice::OpenGL
+        );
         assert_eq!(loaded.global_graphics.width, 1280);
         assert!(!loaded.update.automatic_checks);
         let _ = std::fs::remove_dir_all(&dir);

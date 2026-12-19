@@ -16,7 +16,7 @@ fn main() {
         return;
     }
 
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+    if cfg!(target_os = "windows") {
         let mut res = winresource::WindowsResource::new();
         res.set_icon(ico_path.to_str().unwrap());
         res.set("ProductName", "Sonic 4 Recomp Launcher");
@@ -24,8 +24,14 @@ fn main() {
             "FileDescription",
             "Sonic the Hedgehog 4: Episode I — Native Windows Launcher",
         );
-        res.set("LegalCopyright", "Sonic 4 Recomp contributors (MIT). Not affiliated with SEGA or Sony.");
-        res.set("ProductVersion", &env::var("CARGO_PKG_VERSION").unwrap_or_default());
+        res.set(
+            "LegalCopyright",
+            "Sonic 4 Recomp contributors (MIT). Not affiliated with SEGA or Sony.",
+        );
+        res.set(
+            "ProductVersion",
+            &env::var("CARGO_PKG_VERSION").unwrap_or_default(),
+        );
         res.set("OriginalFilename", "Sonic4RecompLauncher.exe");
         if let Err(e) = res.compile() {
             println!("cargo:warning=winresource compile failed: {e}");

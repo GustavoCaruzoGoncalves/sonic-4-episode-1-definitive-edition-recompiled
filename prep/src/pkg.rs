@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 type Aes128Ctr = ctr::Ctr128BE<aes::Aes128>;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PkgHeader {
     pub revision: u16,
     pub pkg_type: u16,

@@ -134,12 +134,20 @@ impl DiscoveredToolchain {
     pub fn discover_with_options(exe_dir: Option<&Path>, allow_env_override: bool) -> Self {
         let mut tc = Self::default();
         if let Some(dir) = exe_dir {
+            #[cfg(target_os = "windows")]
+            let runtime_candidates = ["ps3-native-module.exe"];
+            #[cfg(target_os = "linux")]
+            let runtime_candidates = ["ps3-native"];
+            #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+            let runtime_candidates = ["ps3-native"];
             for rt_dir_name in ["Runtime", "runtime"] {
-                let bundled_rt = dir.join(rt_dir_name).join("ps3-native-module.exe");
-                if bundled_rt.is_file() {
-                    tc.promoted_runtime_exe = Some(bundled_rt);
-                    tc.bundled_mode = true;
-                    return tc;
+                for rt_name in runtime_candidates {
+                    let bundled_rt = dir.join(rt_dir_name).join(rt_name);
+                    if bundled_rt.is_file() {
+                        tc.promoted_runtime_exe = Some(bundled_rt);
+                        tc.bundled_mode = true;
+                        return tc;
+                    }
                 }
             }
         }

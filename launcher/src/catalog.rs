@@ -61,11 +61,7 @@ pub const SONIC4_EU_RETAIL: SupportedTitleSpec = SupportedTitleSpec {
         None => "",
     },
     expected_audio_notify_key: "0x8000CAFE02460300",
-    required_relative_files: &[
-        "PARAM.SFO",
-        "USRDIR/EBOOT.BIN",
-        "USRDIR/data.cpk",
-    ],
+    required_relative_files: &["PARAM.SFO", "USRDIR/EBOOT.BIN", "USRDIR/data.cpk"],
     optional_relative_files: &[
         "ICON0.PNG",
         "PIC1.PNG",

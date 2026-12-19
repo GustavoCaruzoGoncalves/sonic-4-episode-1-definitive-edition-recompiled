@@ -133,10 +133,7 @@ pub fn paint_sonic_hero_backdrop(painter: &egui::Painter, rect: Rect, time: f64)
         let b = Pos2::new(x2.clamp(rect.left(), rect.right()), y - 8.0);
         painter.line_segment(
             [a, b],
-            Stroke::new(
-                1.5,
-                Color32::from_rgba_unmultiplied(30, 200, 255, 42),
-            ),
+            Stroke::new(1.5, Color32::from_rgba_unmultiplied(30, 200, 255, 42)),
         );
     }
 
@@ -190,12 +187,7 @@ pub fn status_badge(ui: &mut egui::Ui, label: &str, color: Color32) {
         .rounding(Rounding::same(99.0))
         .inner_margin(Margin::symmetric(10.0, 4.0))
         .show(ui, |ui| {
-            ui.label(
-                egui::RichText::new(label)
-                    .color(color)
-                    .size(12.5)
-                    .strong(),
-            );
+            ui.label(egui::RichText::new(label).color(color).size(12.5).strong());
         });
 }
 
@@ -207,7 +199,11 @@ pub fn section_heading(ui: &mut egui::Ui, title: &str, subtitle: &str) {
             .color(TEXT_PRIMARY),
     );
     if !subtitle.is_empty() {
-        ui.label(egui::RichText::new(subtitle).size(13.0).color(TEXT_SECONDARY));
+        ui.label(
+            egui::RichText::new(subtitle)
+                .size(13.0)
+                .color(TEXT_SECONDARY),
+        );
     }
     ui.add_space(6.0);
 }

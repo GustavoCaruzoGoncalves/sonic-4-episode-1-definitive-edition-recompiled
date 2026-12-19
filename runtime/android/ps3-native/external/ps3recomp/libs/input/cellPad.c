@@ -545,12 +545,20 @@ static void pad_shutdown_backend(void)
 
 #if PAD_BACKEND_SDL2
 
-static u8 pad_sdl_axis_to_u8(int raw)
+/* SDL GameController: +X is right, +Y is down. PS3 cellPad uses +X right
+ * and +Y up (up = 0). Invert Y axis to match PS3 convention.
+ * The conversion matches the Linux/Windows SDL path, including the
+ * rounding that keeps a centered stick at 128. */
+static u8 pad_sdl_axis_to_u8(int raw, int invert_y)
 {
     /* SDL axis: -32768..32767 -> 0..255 with center at 128 */
     int val = ((raw + 32768) * 255 + 32767) / 65535;
     if (val < 0) val = 0;
     if (val > 255) val = 255;
+    if (invert_y) {
+        /* Reflect about 128: 256 - val (not 255 - val) so centered stays 128 */
+        val = 256 - val;
+    }
     return (u8)val;
 }
 
@@ -737,11 +745,12 @@ static void pad_poll_sdl2(void)
 
         s_host_state[i].buttons = btns;
 
-        /* Analog sticks */
-        s_host_state[i].analog_lx = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX));
-        s_host_state[i].analog_ly = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY));
-        s_host_state[i].analog_rx = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX));
-        s_host_state[i].analog_ry = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY));
+        /* Analog sticks: SDL is +X right, +Y down. PS3 cellPad is +X right, +Y up.
+         * Invert Y axis to match PS3 convention (up = 0). */
+        s_host_state[i].analog_lx = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX), 0);
+        s_host_state[i].analog_ly = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY), 1);
+        s_host_state[i].analog_rx = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX), 0);
+        s_host_state[i].analog_ry = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY), 1);
 
         /* Triggers */
         s_host_state[i].trigger_l2 = pad_sdl_trigger_to_u8(lt);

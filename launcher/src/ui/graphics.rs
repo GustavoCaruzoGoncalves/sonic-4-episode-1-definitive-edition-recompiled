@@ -20,11 +20,12 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
     theme::section_heading(
         ui,
         "Configurações Gráficas (Estilo RPCS3)",
-        "Filtragem anisotrópica, MSAA hardware, Shader Mode Async MT, Shader Quality, Multithreaded RSX, Strict Mode e coerência de buffers (WCB/WDB/RCB/RDB) estão implementados e validados no runtime Vulkan. Opções sem suporte na arquitetura atual permanecem desabilitadas.",
+        "Resolução, tela cheia, VSync, filtragem anisotrópica e a qualidade dos shaders entram no runtime Vulkan. O MSAA por hardware desta versão Linux ainda desenha em um alvo de 1 amostra; a opção é gravada, mas não muda a imagem.",
     );
 
     let mut changed = false;
     let before = app.config.global_graphics.clone();
+    let overlay_before = app.config.linux_overlay.clone();
     let active_gpu = app
         .hardware
         .active_vulkan_gpu(&app.config.global_graphics.vulkan_device_override)
@@ -67,6 +68,40 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
         );
     });
 
+    ui.add_space(12.0);
+
+    #[cfg(target_os = "linux")]
+    theme::card_frame().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("MangoHud").size(16.0).strong());
+            theme::status_badge(ui, "Só no Linux", theme::RING_GOLD);
+        });
+        ui.add_space(4.0);
+        if ui
+            .checkbox(
+                &mut app.config.linux_overlay.mangohud,
+                "Mostrar MangoHud por cima do jogo (FPS, GPU e frametime)",
+            )
+            .on_hover_text(
+                "O overlay aparece na janela do jogo. Esta tela do launcher não mostra o MangoHud.",
+            )
+            .changed()
+        {
+            changed = true;
+        }
+        if app.config.linux_overlay.mangohud
+            && ui
+                .add_sized(
+                    [ui.available_width(), 22.0],
+                    egui::TextEdit::singleline(&mut app.config.linux_overlay.mangohud_config)
+                        .hint_text("Arquivo opcional do MangoHud (vazio usa o padrão)"),
+                )
+                .changed()
+        {
+            changed = true;
+        }
+    });
+    #[cfg(target_os = "linux")]
     ui.add_space(12.0);
 
     let opengl = app.config.global_graphics.backend == GraphicsBackendChoice::OpenGL;
@@ -823,7 +858,9 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
             app.show_toast("Configurações gráficas salvas com sucesso.", false);
         }
         if ui.button("Restaurar Padrão Recomendado").clicked() {
-            app.config.global_graphics.apply_preset(GraphicsPreset::Balanced);
+            app.config
+                .global_graphics
+                .apply_preset(GraphicsPreset::Balanced);
             app.save_config();
             app.show_toast(
                 "Padrão Equilibrado (1080p Nativo + 4× Aniso + Mailbox) restaurado.",
@@ -832,7 +869,8 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut egui::Ui) {
         }
     });
 
-    if changed && app.config.global_graphics != before {
+    if changed && (app.config.global_graphics != before || app.config.linux_overlay != overlay_before)
+    {
         app.config.global_graphics.clamp();
         if before.preset == app.config.global_graphics.preset
             && app.config.global_graphics.preset != GraphicsPreset::Custom

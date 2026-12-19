@@ -66,7 +66,11 @@ pub fn render_diagnostics(app: &mut LauncherApp, ui: &mut egui::Ui) {
     // Hardware & Compatibility Report
     ui.columns(2, |cols| {
         theme::card_frame().show(&mut cols[0], |ui| {
-            ui.label(RichText::new("Ambiente & Compatibilidade").size(15.5).strong());
+            ui.label(
+                RichText::new("Ambiente & Compatibilidade")
+                    .size(15.5)
+                    .strong(),
+            );
             ui.add_space(6.0);
             kv(ui, "Versão do Launcher", env!("CARGO_PKG_VERSION"));
             kv(
@@ -85,7 +89,11 @@ pub fn render_diagnostics(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     app.hardware.display_resolution, app.hardware.display_refresh_hz
                 ),
             );
-            kv(ui, "Backend Selecionado", app.config.global_graphics.backend.label());
+            kv(
+                ui,
+                "Backend Selecionado",
+                app.config.global_graphics.backend.label(),
+            );
             kv(ui, "Vulkan", &app.hardware.vulkan_status);
             kv(ui, "Desktop OpenGL", &app.hardware.opengl_backend_status);
         });
@@ -94,9 +102,7 @@ pub fn render_diagnostics(app: &mut LauncherApp, ui: &mut egui::Ui) {
             ui.label(RichText::new("GPUs Vulkan Detectadas").size(15.5).strong());
             ui.add_space(6.0);
             if app.hardware.vulkan_gpus.is_empty() {
-                ui.label(
-                    RichText::new("Nenhuma GPU Vulkan detectada.").color(theme::ERR_CRIMSON),
-                );
+                ui.label(RichText::new("Nenhuma GPU Vulkan detectada.").color(theme::ERR_CRIMSON));
             } else {
                 for gpu in &app.hardware.vulkan_gpus {
                     ui.label(RichText::new(format!("[{}] {}", gpu.index, gpu.name)).strong());
@@ -111,7 +117,11 @@ pub fn render_diagnostics(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 }
             }
             ui.add_space(6.0);
-            kv(ui, "Configuração Gráfica", &app.config.global_graphics.summary_line());
+            kv(
+                ui,
+                "Configuração Gráfica",
+                &app.config.global_graphics.summary_line(),
+            );
             if let Some(sess) = app.runtime.current_session() {
                 kv(
                     ui,
@@ -209,7 +219,11 @@ pub fn render_diagnostics(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
 fn kv(ui: &mut egui::Ui, k: &str, v: &str) {
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(format!("{}:", k)).size(12.5).color(theme::TEXT_MUTED));
+        ui.label(
+            RichText::new(format!("{}:", k))
+                .size(12.5)
+                .color(theme::TEXT_MUTED),
+        );
         ui.label(RichText::new(v).size(12.5).color(theme::TEXT_PRIMARY));
     });
 }

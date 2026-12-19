@@ -8,10 +8,13 @@ use crate::runtime::RuntimeController;
 use crate::ui::diagnostics_view::DiagLogTab;
 use crate::ui::import_wizard::{ImportWizardState, WizardStep};
 use crate::ui::{
-    about, audio_input, diagnostics_view, games, graphics, home, import_wizard, theme, updates, welcome,
+    about, audio_input, diagnostics_view, games, graphics, home, import_wizard, theme, updates,
+    welcome,
 };
 use crate::updater::UpdateController;
-use eframe::egui::{self, Color32, ColorImage, Pos2, RichText, Rounding, Stroke, TextureHandle, Vec2};
+use eframe::egui::{
+    self, Color32, ColorImage, Pos2, RichText, Rounding, Stroke, TextureHandle, Vec2,
+};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -68,7 +71,10 @@ impl LauncherApp {
         let logger = AppLogger::new(paths.launcher_logs_dir());
         logger.info(
             LogCategory::Launcher,
-            format!("Sonic 4 Recomp Launcher v{} iniciado.", env!("CARGO_PKG_VERSION")),
+            format!(
+                "Sonic 4 Recomp Launcher v{} iniciado.",
+                env!("CARGO_PKG_VERSION")
+            ),
         );
         if let Some(warn) = load_warn {
             logger.warn(LogCategory::Launcher, warn);
@@ -80,7 +86,11 @@ impl LauncherApp {
             format!(
                 "Runtime: encontrado={} | modo={} | prep v{}",
                 toolchain.promoted_runtime_exe.is_some(),
-                if toolchain.bundled_mode { "Pacote" } else { "Desenvolvimento" },
+                if toolchain.bundled_mode {
+                    "Pacote"
+                } else {
+                    "Desenvolvimento"
+                },
                 sonic4_prep::VERSION
             ),
         );
@@ -100,7 +110,8 @@ impl LauncherApp {
             .ok()
             .and_then(|p| p.parent().map(|d| d.to_path_buf()))
             .unwrap_or_else(|| std::path::PathBuf::from("."));
-        let updates = UpdateController::new(paths.launcher_updates_dir(), install_dir, &config.update);
+        let updates =
+            UpdateController::new(paths.launcher_updates_dir(), install_dir, &config.update);
 
         let mut app = Self {
             config,
@@ -128,7 +139,9 @@ impl LauncherApp {
     }
 
     pub fn selected_game_record(&self) -> Option<&InstalledGameRecord> {
-        self.config.installed_games.get(&self.config.selected_title_id)
+        self.config
+            .installed_games
+            .get(&self.config.selected_title_id)
     }
 
     pub fn save_config(&self) {
@@ -177,6 +190,7 @@ impl LauncherApp {
             &self.config.global_audio,
             &self.config.global_input,
             self.config.keys_file.as_deref().map(Path::new),
+            &self.config.linux_overlay,
             &self.paths,
             &self.toolchain,
             &self.logger,
@@ -363,7 +377,9 @@ impl eframe::App for LauncherApp {
                         theme::TEXT_SECONDARY
                     };
 
-                    let label = if tab == NavTab::Updates && self.updates.notification_visible(&self.config.update) {
+                    let label = if tab == NavTab::Updates
+                        && self.updates.notification_visible(&self.config.update)
+                    {
                         "⬆   Atualizações  •"
                     } else {
                         label
@@ -383,7 +399,7 @@ impl eframe::App for LauncherApp {
                 // Bottom sidebar status footer
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     ui.label(
-                        RichText::new(format!("v{} • Windows x64", env!("CARGO_PKG_VERSION")))
+                        RichText::new(platform_version_string())
                             .size(11.0)
                             .color(theme::TEXT_MUTED),
                     );
@@ -498,3 +514,18 @@ fn load_png_texture(ctx: &egui::Context, name: &str, path: &Path) -> Option<Text
 
 #[allow(dead_code)]
 fn _keep_pos(_: Pos2) {}
+
+#[cfg(target_os = "windows")]
+fn platform_version_string() -> String {
+    format!("v{} • Windows x64", env!("CARGO_PKG_VERSION"))
+}
+
+#[cfg(target_os = "linux")]
+fn platform_version_string() -> String {
+    format!("v{} • Linux", env!("CARGO_PKG_VERSION"))
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn platform_version_string() -> String {
+    format!("v{} • {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS)
+}

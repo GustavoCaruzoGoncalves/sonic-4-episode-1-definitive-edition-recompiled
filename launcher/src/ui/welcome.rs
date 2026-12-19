@@ -6,15 +6,13 @@ pub fn render_welcome(app: &mut LauncherApp, ui: &mut egui::Ui) {
     let time = ui.input(|i| i.time);
 
     // Hero banner
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), 190.0),
-        egui::Sense::hover(),
-    );
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 190.0), egui::Sense::hover());
     theme::paint_sonic_hero_backdrop(ui.painter(), rect, time);
 
     let text_rect = rect.shrink2(Vec2::new(28.0, 24.0));
     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(text_rect), |ui| {
-        theme::status_badge(ui, "WINDOWS NATIVE RECOMPILATION", theme::ELECTRIC_BLUE);
+        theme::status_badge(ui, platform_badge(), theme::ELECTRIC_BLUE);
         ui.add_space(10.0);
         ui.label(
             RichText::new("Bem-vindo ao Sonic 4 Recomp Launcher")
@@ -24,11 +22,9 @@ pub fn render_welcome(app: &mut LauncherApp, ui: &mut egui::Ui) {
         );
         ui.add_space(4.0);
         ui.label(
-            RichText::new(
-                "Sonic the Hedgehog 4: Episode I — EU Retail (NPEB00153) nativo para Windows x86-64 com Vulkan.",
-            )
-            .size(14.0)
-            .color(theme::TEXT_SECONDARY),
+            RichText::new(platform_welcome_desc())
+                .size(14.0)
+                .color(theme::TEXT_SECONDARY),
         );
     });
 
@@ -83,18 +79,28 @@ pub fn render_welcome(app: &mut LauncherApp, ui: &mut egui::Ui) {
     theme::card_frame().show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(
-                RichText::new("GPU Detectada:").strong().color(theme::TEXT_SECONDARY),
+                RichText::new("GPU Detectada:")
+                    .strong()
+                    .color(theme::TEXT_SECONDARY),
             );
             ui.label(RichText::new(app.hardware.primary_gpu_name()).strong());
             ui.separator();
-            ui.label(RichText::new("Vulkan:").strong().color(theme::TEXT_SECONDARY));
+            ui.label(
+                RichText::new("Vulkan:")
+                    .strong()
+                    .color(theme::TEXT_SECONDARY),
+            );
             if app.hardware.vulkan_available {
                 theme::status_badge(ui, "Operacional", theme::EMERALD_OK);
             } else {
                 theme::status_badge(ui, "Indisponível", theme::ERR_CRIMSON);
             }
             ui.separator();
-            ui.label(RichText::new("Monitor:").strong().color(theme::TEXT_SECONDARY));
+            ui.label(
+                RichText::new("Monitor:")
+                    .strong()
+                    .color(theme::TEXT_SECONDARY),
+            );
             ui.label(format!(
                 "{} @ {} Hz",
                 app.hardware.display_resolution, app.hardware.display_refresh_hz
@@ -129,4 +135,34 @@ pub fn render_welcome(app: &mut LauncherApp, ui: &mut egui::Ui) {
             app.active_tab = NavTab::Home;
         }
     });
+}
+
+#[cfg(target_os = "windows")]
+fn platform_badge() -> &'static str {
+    "WINDOWS NATIVE RECOMPILATION"
+}
+
+#[cfg(target_os = "linux")]
+fn platform_badge() -> &'static str {
+    "LINUX NATIVE PORT"
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn platform_badge() -> &'static str {
+    "NATIVE RECOMPILATION"
+}
+
+#[cfg(target_os = "windows")]
+fn platform_welcome_desc() -> &'static str {
+    "Sonic the Hedgehog 4: Episode I — EU Retail (NPEB00153) nativo para Windows x86-64 com Vulkan."
+}
+
+#[cfg(target_os = "linux")]
+fn platform_welcome_desc() -> &'static str {
+    "Sonic the Hedgehog 4: Episode I — EU Retail (NPEB00153) nativo para Linux x86-64 com Vulkan/OpenGL."
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn platform_welcome_desc() -> &'static str {
+    "Sonic the Hedgehog 4: Episode I — EU Retail (NPEB00153) nativo para a sua plataforma com Vulkan/OpenGL."
 }

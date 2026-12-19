@@ -29,9 +29,15 @@ impl std::fmt::Display for ArchiveError {
     }
 }
 
-pub fn inspect_and_extract(zip_path: &Path, staging: &Path, expected_version: &str) -> Result<Vec<PackageFile>, ArchiveError> {
-    let file = File::open(zip_path).map_err(|e| ArchiveError(format!("Não foi possível abrir o ZIP: {e}")))?;
-    let mut archive = ZipArchive::new(file).map_err(|_| ArchiveError("O arquivo baixado não é um ZIP válido.".into()))?;
+pub fn inspect_and_extract(
+    zip_path: &Path,
+    staging: &Path,
+    expected_version: &str,
+) -> Result<Vec<PackageFile>, ArchiveError> {
+    let file = File::open(zip_path)
+        .map_err(|e| ArchiveError(format!("Não foi possível abrir o ZIP: {e}")))?;
+    let mut archive = ZipArchive::new(file)
+        .map_err(|_| ArchiveError("O arquivo baixado não é um ZIP válido.".into()))?;
     if archive.len() > MAX_ENTRIES {
         return Err(ArchiveError("O ZIP tem entradas demais.".into()));
     }
@@ -50,35 +56,52 @@ pub fn inspect_and_extract(zip_path: &Path, staging: &Path, expected_version: &s
             return Err(ArchiveError("O ZIP está criptografado.".into()));
         }
         let canonical = validate_entry_name(&raw_name)?;
-        if planned.iter().any(|p| p.relative.eq_ignore_ascii_case(&canonical)) {
+        if planned
+            .iter()
+            .any(|p| p.relative.eq_ignore_ascii_case(&canonical))
+        {
             return Err(ArchiveError(format!("Entrada duplicada: {canonical}")));
         }
         let uncompressed = entry.size();
         let compressed = entry.compressed_size().max(1);
         total_uncompressed = total_uncompressed.saturating_add(uncompressed);
         if uncompressed > MAX_UNCOMPRESSED || total_uncompressed > MAX_UNCOMPRESSED {
-            return Err(ArchiveError("O ZIP expandido passa do limite de tamanho.".into()));
+            return Err(ArchiveError(
+                "O ZIP expandido passa do limite de tamanho.".into(),
+            ));
         }
         if uncompressed > 8 * 1024 * 1024 && uncompressed / compressed > MAX_RATIO {
-            return Err(ArchiveError("O ZIP tem uma taxa de compressão inesperada.".into()));
+            return Err(ArchiveError(
+                "O ZIP tem uma taxa de compressão inesperada.".into(),
+            ));
         }
         if is_symlink(entry.unix_mode()) {
-            return Err(ArchiveError(format!("Link simbólico recusado: {canonical}")));
+            return Err(ArchiveError(format!(
+                "Link simbólico recusado: {canonical}"
+            )));
         }
-        planned.push(PackageFile { relative: canonical });
+        planned.push(PackageFile {
+            relative: canonical,
+        });
     }
 
     if !planned.iter().any(|p| p.relative == LAUNCHER_EXE) {
-        return Err(ArchiveError("O ZIP não contém Sonic4RecompLauncher.exe.".into()));
+        return Err(ArchiveError(
+            "O ZIP não contém Sonic4RecompLauncher.exe.".into(),
+        ));
     }
     if !planned.iter().any(|p| p.relative == RUNTIME_EXE) {
-        return Err(ArchiveError("O ZIP não contém Runtime/ps3-native-module.exe.".into()));
+        return Err(ArchiveError(
+            "O ZIP não contém Runtime/ps3-native-module.exe.".into(),
+        ));
     }
 
     if staging.exists() {
-        fs::remove_dir_all(staging).map_err(|e| ArchiveError(format!("Não foi possível limpar o staging: {e}")))?;
+        fs::remove_dir_all(staging)
+            .map_err(|e| ArchiveError(format!("Não foi possível limpar o staging: {e}")))?;
     }
-    fs::create_dir_all(staging).map_err(|e| ArchiveError(format!("Não foi possível criar o staging: {e}")))?;
+    fs::create_dir_all(staging)
+        .map_err(|e| ArchiveError(format!("Não foi possível criar o staging: {e}")))?;
 
     for i in 0..archive.len() {
         let mut entry = archive
@@ -99,7 +122,8 @@ pub fn inspect_and_extract(zip_path: &Path, staging: &Path, expected_version: &s
             .write(true)
             .open(&dest)
             .map_err(|e| ArchiveError(format!("Falha ao extrair {canonical}: {e}")))?;
-        copy(&mut entry, &mut out).map_err(|e| ArchiveError(format!("Falha ao extrair {canonical}: {e}")))?;
+        copy(&mut entry, &mut out)
+            .map_err(|e| ArchiveError(format!("Falha ao extrair {canonical}: {e}")))?;
     }
 
     if let Some(meta) = planned.iter().find(|p| p.relative == "version.json") {
@@ -136,7 +160,11 @@ pub fn version_from_metadata(text: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let version = value.get("version")?.as_str()?;
     let parsed = crate::updater::version::SemVer::parse(version).ok()?;
-    if parsed.display() != version.trim().trim_start_matches('v').trim_start_matches('V')
+    if parsed.display()
+        != version
+            .trim()
+            .trim_start_matches('v')
+            .trim_start_matches('V')
         && parsed.display() != version.trim()
     {
         // Accept either display form; reject anything that only parsed by accident.
@@ -169,7 +197,8 @@ fn validate_entry_name(raw: &str) -> Result<String, ArchiveError> {
         return Err(ArchiveError(format!("Caminho inválido no ZIP: {raw}")));
     }
     let joined = parts.join("/");
-    canonicalize_allowed(&joined).ok_or_else(|| ArchiveError(format!("Arquivo inesperado no pacote: {joined}")))
+    canonicalize_allowed(&joined)
+        .ok_or_else(|| ArchiveError(format!("Arquivo inesperado no pacote: {joined}")))
 }
 
 fn canonicalize_allowed(relative: &str) -> Option<String> {
@@ -223,7 +252,8 @@ fn file_token_ok(stem: &str) -> bool {
 fn script_like(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     const BAD: &[&str] = &[
-        ".ps1", ".bat", ".cmd", ".vbs", ".js", ".jse", ".msi", ".scr", ".com", ".reg", ".lnk", ".exe", ".dll",
+        ".ps1", ".bat", ".cmd", ".vbs", ".js", ".jse", ".msi", ".scr", ".com", ".reg", ".lnk",
+        ".exe", ".dll",
     ];
     BAD.iter().any(|ext| lower.ends_with(ext))
 }
@@ -233,10 +263,16 @@ fn is_symlink(unix_mode: Option<u32>) -> bool {
 }
 
 fn ensure_inside(root: &Path, candidate_parent: &Path) -> Result<(), ArchiveError> {
-    let root = root.canonicalize().map_err(|e| ArchiveError(e.to_string()))?;
-    let parent = candidate_parent.canonicalize().map_err(|e| ArchiveError(e.to_string()))?;
+    let root = root
+        .canonicalize()
+        .map_err(|e| ArchiveError(e.to_string()))?;
+    let parent = candidate_parent
+        .canonicalize()
+        .map_err(|e| ArchiveError(e.to_string()))?;
     if !parent.starts_with(&root) {
-        return Err(ArchiveError("Extração bloqueada: o caminho sai da pasta de staging.".into()));
+        return Err(ArchiveError(
+            "Extração bloqueada: o caminho sai da pasta de staging.".into(),
+        ));
     }
     Ok(())
 }
@@ -253,12 +289,17 @@ pub fn write_test_zip(path: &Path, entries: &[(&str, &[u8])]) -> std::io::Result
     }
     let file = File::create(path)?;
     let mut writer = zip::ZipWriter::new(file);
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let opts =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     for (name, data) in entries {
-        writer.start_file(*name, opts).map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+        writer
+            .start_file(*name, opts)
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
         writer.write_all(data)?;
     }
-    writer.finish().map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+    writer
+        .finish()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
     Ok(())
 }
 
@@ -268,7 +309,9 @@ mod tests {
     use std::path::PathBuf;
 
     fn minimal_entries<'a>(version: &'a str) -> Vec<(&'a str, Vec<u8>)> {
-        let meta = format!(r#"{{"schema":1,"name":"Sonic4RecompLauncher","version":"{version}","platform":"windows-x64"}}"#);
+        let meta = format!(
+            r#"{{"schema":1,"name":"Sonic4RecompLauncher","version":"{version}","platform":"windows-x64"}}"#
+        );
         vec![
             (LAUNCHER_EXE, b"MZ-launcher".to_vec()),
             (RUNTIME_EXE, b"MZ-runtime".to_vec()),
@@ -295,36 +338,62 @@ mod tests {
         let staging = dir.join("staging");
         let files = inspect_and_extract(&good, &staging, "0.2.0").unwrap();
         assert!(files.iter().any(|f| f.relative == LAUNCHER_EXE));
-        assert_eq!(fs::read(staging.join(LAUNCHER_EXE)).unwrap(), b"MZ-launcher");
+        assert_eq!(
+            fs::read(staging.join(LAUNCHER_EXE)).unwrap(),
+            b"MZ-launcher"
+        );
 
         let bad = dir.join("bad.zip");
         fs::write(&bad, b"NOT A ZIP ARCHIVE").unwrap();
         let err = inspect_and_extract(&bad, &dir.join("staging-bad"), "0.2.0").unwrap_err();
         assert!(err.0.contains("não é um ZIP"), "{}", err.0);
 
-        let slip = zip_from(&dir, "slip.zip", &[("../evil.exe", b"MZ"), (LAUNCHER_EXE, b"MZ")]);
+        let slip = zip_from(
+            &dir,
+            "slip.zip",
+            &[("../evil.exe", b"MZ"), (LAUNCHER_EXE, b"MZ")],
+        );
         let err = inspect_and_extract(&slip, &dir.join("staging-slip"), "0.2.0").unwrap_err();
-        assert!(err.0.contains("inválido") || err.0.contains("inesperado"), "{}", err.0);
+        assert!(
+            err.0.contains("inválido") || err.0.contains("inesperado"),
+            "{}",
+            err.0
+        );
 
         let nested = zip_from(
             &dir,
             "nested.zip",
-            &[("Runtime/../../Sonic4RecompLauncher.exe", b"MZ"), (RUNTIME_EXE, b"RT")],
+            &[
+                ("Runtime/../../Sonic4RecompLauncher.exe", b"MZ"),
+                (RUNTIME_EXE, b"RT"),
+            ],
         );
         assert!(inspect_and_extract(&nested, &dir.join("staging-nested"), "0.2.0").is_err());
 
         let script = zip_from(
             &dir,
             "script.zip",
-            &[(LAUNCHER_EXE, b"MZ"), (RUNTIME_EXE, b"RT"), ("install.ps1", b"Remove-Item")],
+            &[
+                (LAUNCHER_EXE, b"MZ"),
+                (RUNTIME_EXE, b"RT"),
+                ("install.ps1", b"Remove-Item"),
+            ],
         );
         let err = inspect_and_extract(&script, &dir.join("staging-script"), "0.2.0").unwrap_err();
-        assert!(err.0.contains("inesperado") || err.0.contains("inválido"), "{}", err.0);
+        assert!(
+            err.0.contains("inesperado") || err.0.contains("inválido"),
+            "{}",
+            err.0
+        );
 
         let extra_exe = zip_from(
             &dir,
             "extra.zip",
-            &[(LAUNCHER_EXE, b"MZ"), (RUNTIME_EXE, b"RT"), ("Runtime/helper.exe", b"MZ")],
+            &[
+                (LAUNCHER_EXE, b"MZ"),
+                (RUNTIME_EXE, b"RT"),
+                ("Runtime/helper.exe", b"MZ"),
+            ],
         );
         assert!(inspect_and_extract(&extra_exe, &dir.join("staging-extra"), "0.2.0").is_err());
 
@@ -333,7 +402,10 @@ mod tests {
 
         assert!(version_from_metadata(r#"{"version":"deadbeef"}"#).is_none());
         assert!(version_from_metadata(r#"{"version":"20261204"}"#).is_none());
-        assert_eq!(version_from_metadata(r#"{"version":"v0.2.0","commit":"abc"}"#).as_deref(), Some("0.2.0"));
+        assert_eq!(
+            version_from_metadata(r#"{"version":"v0.2.0","commit":"abc"}"#).as_deref(),
+            Some("0.2.0")
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

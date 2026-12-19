@@ -73,7 +73,19 @@ static void init_default_mappings(void)
         return;
     s_initialized = 1;
 
-    cellfs_add_path_mapping("/dev_hdd0/",  "gamedata/dev_hdd0/");
+    /* Prefer $PS3_HDD0_ROOT — same host tree ppu_fs/sys_fs use. The relative
+     * "gamedata/dev_hdd0/" default quietly points at a parallel empty tree
+     * (cwd/gamedata/...) while data.cpk/key.edat live under
+     * $PS3_HDD0_ROOT/game/<id>/USRDIR. Titles that ContentPermit into
+     * /dev_hdd0/... then poll via this layer see "no data" (mute + black
+     * stage) even when the other FS half opened the CPK fine. */
+    {
+        const char* hdd0 = getenv("PS3_HDD0_ROOT");
+        if (hdd0 && *hdd0)
+            cellfs_add_path_mapping("/dev_hdd0/", hdd0);
+        else
+            cellfs_add_path_mapping("/dev_hdd0/", "gamedata/dev_hdd0/");
+    }
     const char* disc_root = getenv("PS3_VFS_ROOT");
     cellfs_add_path_mapping("/dev_bdvd/",
                            disc_root && *disc_root ? disc_root : "gamedata/dev_bdvd/");

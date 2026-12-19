@@ -22,7 +22,8 @@ impl VulkanGpuInfo {
     }
 
     pub fn supports_aniso(&self, level: u32) -> bool {
-        level <= 1 || (self.sampler_anisotropy && (level as f32) <= self.max_sampler_anisotropy + 0.01)
+        level <= 1
+            || (self.sampler_anisotropy && (level as f32) <= self.max_sampler_anisotropy + 0.01)
     }
 
     pub fn capabilities_summary_pt(&self) -> String {
@@ -47,7 +48,11 @@ impl VulkanGpuInfo {
             self.name,
             aniso_str,
             msaa_str,
-            if self.sample_rate_shading { "Sim" } else { "Não" }
+            if self.sample_rate_shading {
+                "Sim"
+            } else {
+                "Não"
+            }
         )
     }
 }
@@ -67,12 +72,15 @@ pub struct HardwareReport {
 
 impl HardwareReport {
     pub fn detect() -> Self {
-        let (display_resolution, display_refresh_hz, primary_adapter) = detect_windows_display();
+        let (display_resolution, display_refresh_hz, primary_adapter) = detect_display();
         let (vulkan_available, vulkan_status, vulkan_gpus) = detect_vulkan_gpus();
+        #[cfg(target_os = "windows")]
         let opengl_dll_present = unsafe { Library::new("opengl32.dll").is_ok() };
+        #[cfg(not(target_os = "windows"))]
+        let opengl_dll_present = unsafe { Library::new("libGL.so.1").is_ok() };
 
         Self {
-            os_name: format!("Windows x86_64 ({})", std::env::consts::ARCH),
+            os_name: format!("{} ({})", os_name_core(), std::env::consts::ARCH),
             display_resolution,
             display_refresh_hz,
             primary_adapter,
@@ -111,24 +119,44 @@ impl HardwareReport {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn os_name_core() -> String {
+    "Windows".to_string()
+}
+#[cfg(target_os = "linux")]
+fn os_name_core() -> String {
+    "Linux".to_string()
+}
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn os_name_core() -> String {
+    format!("{}", std::env::consts::OS)
+}
+
+fn detect_display() -> (String, u32, String) {
+    #[cfg(target_os = "windows")]
+    return detect_windows_display();
+    #[cfg(not(target_os = "windows"))]
+    return detect_linux_display();
+}
+
+#[cfg(target_os = "windows")]
 fn detect_windows_display() -> (String, u32, String) {
     use windows_sys::Win32::Graphics::Gdi::{
-        EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW,
-        ENUM_CURRENT_SETTINGS,
+        EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW, ENUM_CURRENT_SETTINGS,
     };
 
     unsafe {
         let mut dm: DEVMODEW = std::mem::zeroed();
         dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
-        let (res, hz) = if EnumDisplaySettingsW(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut dm) != 0
-        {
-            (
-                format!("{}×{}", dm.dmPelsWidth, dm.dmPelsHeight),
-                dm.dmDisplayFrequency,
-            )
-        } else {
-            ("Desconhecida".to_string(), 60)
-        };
+        let (res, hz) =
+            if EnumDisplaySettingsW(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut dm) != 0 {
+                (
+                    format!("{}×{}", dm.dmPelsWidth, dm.dmPelsHeight),
+                    dm.dmDisplayFrequency,
+                )
+            } else {
+                ("Desconhecida".to_string(), 60)
+            };
 
         let mut dd: DISPLAY_DEVICEW = std::mem::zeroed();
         dd.cb = std::mem::size_of::<DISPLAY_DEVICEW>() as u32;
@@ -147,7 +175,393 @@ fn detect_windows_display() -> (String, u32, String) {
     }
 }
 
-// Minimal Vulkan C ABI definitions to query physical devices safely from vulkan-1.dll
+#[cfg(target_os = "linux")]
+fn detect_linux_display() -> (String, u32, String) {
+    use std::process::Command;
+
+    // Try xrandr first (X11)
+    let resolution = read_xrandr_resolution();
+    let refresh = read_xrandr_refresh();
+    let adapter = read_linux_gpu_name();
+
+    if !resolution.is_empty() {
+        return (resolution, refresh.unwrap_or(60), adapter);
+    }
+
+    // Fallback: read from /sys/class/drm
+    let sys_res = read_drm_sysfs_resolution();
+    if !sys_res.0.is_empty() {
+        return sys_res;
+    }
+
+    ("Desconhecida".to_string(), 60, adapter)
+}
+
+#[cfg(target_os = "linux")]
+fn read_xrandr_resolution() -> String {
+    use std::process::Command;
+    let output = Command::new("xrandr").args(["--current"]).output();
+    let Ok(out) = output else {
+        return String::new();
+    };
+    if !out.status.success() {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines() {
+        if line.contains(" connected") && line.contains('+') {
+            // Example: "HDMI-1 connected primary 1920x1080+0+0 ..."
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            for part in &parts {
+                if part.contains('x') && !part.starts_with('(') {
+                    return part.to_string();
+                }
+            }
+        }
+        // Also check "1920x1080" pattern in resolution lines
+        if line.trim().starts_with(|c: char| c.is_ascii_digit()) {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.len() >= 2 && fields[0].contains('x') {
+                let dim = fields[0].split('+').next().unwrap_or(fields[0]);
+                return dim.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+#[cfg(target_os = "linux")]
+fn read_xrandr_refresh() -> Option<u32> {
+    use std::process::Command;
+    let output = Command::new("xrandr").args(["--verbose"]).output();
+    let Ok(out) = output else {
+        return None;
+    };
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines() {
+        // Look for active mode lines: "*current" preferred
+        if line.contains("*current") || line.contains(" +") {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            for field in &fields {
+                if field.ends_with("Hz") || field.ends_with("Hz*") {
+                    let hz_str = field.trim_end_matches('*').trim_end_matches("Hz");
+                    if let Ok(hz) = hz_str.parse::<u32>() {
+                        return Some(hz);
+                    }
+                }
+            }
+        }
+    }
+    // Try to find the resolution line's refresh
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with(|c: char| c.is_ascii_digit()) && trimmed.contains('x') {
+            let fields: Vec<&str> = trimmed.split_whitespace().collect();
+            for field in &fields {
+                if field.contains('.') {
+                    let num = field.trim_end_matches('*').trim_end_matches('+');
+                    if let Ok(hz) = num.parse::<f32>() {
+                        return Some(hz as u32);
+                    }
+                }
+            }
+        }
+    }
+    Some(60)
+}
+
+#[cfg(target_os = "linux")]
+fn read_drm_sysfs_resolution() -> (String, u32, String) {
+    use std::fs;
+    if let Ok(entries) = fs::read_dir("/sys/class/drm") {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if !name_str.starts_with("card") || name_str.contains('-') {
+                continue;
+            }
+            let status_path = entry.path().join("device/status");
+            if let Ok(status) = fs::read_to_string(status_path) {
+                if !status.trim().eq_ignore_ascii_case("connected") {
+                    continue;
+                }
+            }
+            // Try to read the EDID to get modes
+            let edid_path = entry.path().join("edid");
+            if let Ok(edid) = fs::read(edid_path) {
+                if let Some(res) = parse_edid_mode(&edid) {
+                    return res;
+                }
+            }
+            // Fallback to modes directory
+            let modes_path = entry.path().join("modes");
+            if let Ok(modes_text) = fs::read_to_string(modes_path) {
+                if let Some(first_mode) = modes_text.lines().next() {
+                    return (first_mode.to_string(), 60, "DRM".to_string());
+                }
+            }
+        }
+    }
+    (String::new(), 60, String::new())
+}
+
+#[cfg(target_os = "linux")]
+fn parse_edid_mode(edid: &[u8]) -> Option<(String, u32, String)> {
+    // Simplified EDID parsing: look for detailed timing descriptors
+    if edid.len() < 128 {
+        return None;
+    }
+    // Preferred timing starts at offset 54 in basic EDID (first detailed timing)
+    // Horizontal active: bytes 58-59 LE, Vertical active: bytes 60-61 LE
+    if edid.len() > 75 {
+        let h_active = u16::from_le_bytes([edid[58], edid[59]]) & 0x0FF0;
+        let v_active = u16::from_le_bytes([edid[60], edid[61]]) & 0x0FF0;
+        let h = ((h_active >> 4) as u32).max(1);
+        let v = ((v_active >> 4) as u32).max(1);
+        if h > 100 && v > 100 {
+            return Some((format!("{h}x{v}"), 60, "EDID".to_string()));
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn read_linux_gpu_name() -> String {
+    use std::fs;
+    use std::process::Command;
+    // Try /sys/class/drm/card0/device/vendor and /sys/class/drm/card0-*/edid
+    if let Ok(entries) = fs::read_dir("/sys/class/drm") {
+        for entry in entries.flatten() {
+            let file_name = entry.file_name();
+            let name_str = file_name.to_str().unwrap_or_default();
+            if !name_str.starts_with("card") || name_str.contains('-') {
+                continue;
+            }
+            let vendor_path = entry.path().join("device/vendor");
+            let device_path = entry.path().join("device/device");
+            let vendor_id = fs::read_to_string(vendor_path)
+                .ok()
+                .and_then(|s| u32::from_str_radix(s.trim(), 16).ok());
+            let device_id = fs::read_to_string(device_path)
+                .ok()
+                .and_then(|s| u32::from_str_radix(s.trim(), 16).ok());
+            if let (Some(vid), Some(did)) = (vendor_id, device_id) {
+                return gpu_name_from_pci_ids(vid, did);
+            }
+        }
+    }
+    "GPU Linux".to_string()
+}
+
+#[cfg(target_os = "linux")]
+fn gpu_name_from_pci_ids(vendor_id: u32, device_id: u32) -> String {
+    // Known GPU vendor IDs
+    match vendor_id {
+        0x10DE => {
+            // NVIDIA — try to read from /sys
+            let _ = device_id;
+            "NVIDIA GPU".to_string()
+        }
+        0x1002 => {
+            // AMD
+            let _ = device_id;
+            "AMD GPU".to_string()
+        }
+        0x8086 => {
+            // Intel
+            let _ = device_id;
+            "Intel GPU".to_string()
+        }
+        0x15AD => "VMware SVGA".to_string(),
+        0x1AB8 => "Parallels GPU".to_string(),
+        _ => format!("GPU (0x{vendor_id:04X}:0x{device_id:04X})"),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn detect_linux_vulkan_gpus() -> (bool, String, Vec<VulkanGpuInfo>) {
+    unsafe {
+        let lib = match Library::new("libvulkan.so.1") {
+            Ok(l) => l,
+            Err(_) => {
+                return (
+                false,
+                "libvulkan.so.1 não encontrada — instale o driver Vulkan (ex: mesa-vulkan-drivers)."
+                    .to_string(),
+                Vec::new(),
+            );
+            }
+        };
+
+        type FnCreateInstance = unsafe extern "system" fn(
+            *const VkInstanceCreateInfo,
+            *const c_void,
+            *mut *mut c_void,
+        ) -> i32;
+        type FnDestroyInstance = unsafe extern "system" fn(*mut c_void, *const c_void);
+        type FnEnumPhysDevs =
+            unsafe extern "system" fn(*mut c_void, *mut u32, *mut *mut c_void) -> i32;
+        type FnGetProps =
+            unsafe extern "system" fn(*mut c_void, *mut VkPhysicalDevicePropertiesRaw);
+        type FnGetFeats = unsafe extern "system" fn(*mut c_void, *mut VkPhysicalDeviceFeaturesRaw);
+
+        let create_inst = match lib.get::<FnCreateInstance>(b"vkCreateInstance\0") {
+            Ok(f) => f,
+            Err(_) => {
+                return (
+                    false,
+                    "libvulkan.so.1 carregada, mas símbolo vkCreateInstance ausente.".to_string(),
+                    Vec::new(),
+                )
+            }
+        };
+        let destroy_inst = match lib.get::<FnDestroyInstance>(b"vkDestroyInstance\0") {
+            Ok(f) => f,
+            Err(_) => {
+                return (
+                    false,
+                    "Símbolo vkDestroyInstance ausente.".to_string(),
+                    Vec::new(),
+                )
+            }
+        };
+        let enum_devs = match lib.get::<FnEnumPhysDevs>(b"vkEnumeratePhysicalDevices\0") {
+            Ok(f) => f,
+            Err(_) => {
+                return (
+                    false,
+                    "Símbolo vkEnumeratePhysicalDevices ausente.".to_string(),
+                    Vec::new(),
+                )
+            }
+        };
+        let get_props = match lib.get::<FnGetProps>(b"vkGetPhysicalDeviceProperties\0") {
+            Ok(f) => f,
+            Err(_) => {
+                return (
+                    false,
+                    "Símbolo vkGetPhysicalDeviceProperties ausente.".to_string(),
+                    Vec::new(),
+                )
+            }
+        };
+        let get_feats = lib.get::<FnGetFeats>(b"vkGetPhysicalDeviceFeatures\0").ok();
+
+        let app_name = b"Sonic4RecompLauncher\0";
+        let app_info = VkApplicationInfo {
+            s_type: 0,
+            p_next: std::ptr::null(),
+            p_application_name: app_name.as_ptr() as *const c_char,
+            application_version: 1,
+            p_engine_name: app_name.as_ptr() as *const c_char,
+            engine_version: 1,
+            api_version: (1 << 22) | (1 << 12),
+        };
+
+        let create_info = VkInstanceCreateInfo {
+            s_type: 1,
+            p_next: std::ptr::null(),
+            flags: 0,
+            p_application_info: &app_info,
+            enabled_layer_count: 0,
+            pp_enabled_layer_names: std::ptr::null(),
+            enabled_extension_count: 0,
+            pp_enabled_extension_names: std::ptr::null(),
+        };
+
+        let mut instance: *mut c_void = std::ptr::null_mut();
+        let res = unsafe { create_inst(&create_info, std::ptr::null(), &mut instance) };
+        if res != 0 || instance.is_null() {
+            return (
+                false,
+                format!("Falha ao inicializar Vulkan (VkResult {}).", res),
+                Vec::new(),
+            );
+        }
+
+        let mut count: u32 = 0;
+        let mut gpus = Vec::new();
+        if unsafe { enum_devs(instance, &mut count, std::ptr::null_mut()) } == 0 && count > 0 {
+            let mut handles = vec![std::ptr::null_mut(); count as usize];
+            if unsafe { enum_devs(instance, &mut count, handles.as_mut_ptr()) } == 0 {
+                for (idx, dev) in handles.into_iter().enumerate() {
+                    let mut props = VkPhysicalDevicePropertiesRaw { raw: [0u8; 1024] };
+                    unsafe { get_props(dev, &mut props) };
+                    let api_raw = read_u32_le(&props.raw, 0);
+                    let drv_raw = read_u32_le(&props.raw, 4);
+                    let vendor_id = read_u32_le(&props.raw, 8);
+                    let dev_type_raw = read_u32_le(&props.raw, 16);
+                    let name = unsafe {
+                        CStr::from_ptr(props.raw.as_ptr().add(20) as *const c_char)
+                            .to_string_lossy()
+                            .to_string()
+                    };
+                    let major = (api_raw >> 22) & 0x7F;
+                    let minor = (api_raw >> 12) & 0x3FF;
+                    let patch = api_raw & 0xFFF;
+                    let api_version = format!("{}.{}.{}", major, minor, patch);
+                    let driver_version = format_driver_version(vendor_id, drv_raw);
+                    let device_type = match dev_type_raw {
+                        1 => "Integrada (iGPU)".to_string(),
+                        2 => "Discreta (dGPU)".to_string(),
+                        3 => "Virtual".to_string(),
+                        4 => "CPU / Software".to_string(),
+                        _ => "Outro".to_string(),
+                    };
+                    let max_aniso = read_f32_le(&props.raw, 568).max(1.0);
+                    let color_samples = read_u32_le(&props.raw, 672);
+                    let depth_samples = read_u32_le(&props.raw, 676);
+                    let msaa_sample_mask = color_samples & depth_samples;
+
+                    let mut sampler_anisotropy = false;
+                    let mut sample_rate_shading = false;
+                    if let Some(ref gf) = get_feats {
+                        let mut feats = VkPhysicalDeviceFeaturesRaw { raw: [0u32; 64] };
+                        unsafe { gf(dev, &mut feats) };
+                        sample_rate_shading = feats.raw[6] != 0;
+                        sampler_anisotropy = feats.raw[19] != 0;
+                    }
+
+                    gpus.push(VulkanGpuInfo {
+                        index: idx,
+                        name,
+                        api_version,
+                        driver_version,
+                        device_type,
+                        vendor_id,
+                        sampler_anisotropy,
+                        max_sampler_anisotropy: if sampler_anisotropy { max_aniso } else { 1.0 },
+                        msaa_sample_mask,
+                        sample_rate_shading,
+                    });
+                }
+            }
+        }
+
+        unsafe {
+            destroy_inst(instance, std::ptr::null());
+        }
+
+        if gpus.is_empty() {
+            (
+                false,
+                "Vulkan carregado, mas nenhuma GPU compatível foi encontrada.".to_string(),
+                gpus,
+            )
+        } else {
+            (
+                true,
+                format!("Vulkan operacional ({} GPU(s) detectada(s))", gpus.len()),
+                gpus,
+            )
+        }
+    }
+}
+
+// Minimal Vulkan C ABI definitions to query physical devices safely
 #[repr(C)]
 struct VkApplicationInfo {
     s_type: u32,
@@ -190,6 +604,14 @@ fn read_f32_le(buf: &[u8], off: usize) -> f32 {
 }
 
 fn detect_vulkan_gpus() -> (bool, String, Vec<VulkanGpuInfo>) {
+    #[cfg(target_os = "windows")]
+    return detect_windows_vulkan_gpus();
+    #[cfg(not(target_os = "windows"))]
+    return detect_linux_vulkan_gpus();
+}
+
+#[cfg(target_os = "windows")]
+fn detect_windows_vulkan_gpus() -> (bool, String, Vec<VulkanGpuInfo>) {
     unsafe {
         let lib = match Library::new("vulkan-1.dll") {
             Ok(l) => l,
@@ -209,15 +631,11 @@ fn detect_vulkan_gpus() -> (bool, String, Vec<VulkanGpuInfo>) {
             *mut *mut c_void,
         ) -> i32;
         type FnDestroyInstance = unsafe extern "system" fn(*mut c_void, *const c_void);
-        type FnEnumPhysDevs = unsafe extern "system" fn(
-            *mut c_void,
-            *mut u32,
-            *mut *mut c_void,
-        ) -> i32;
+        type FnEnumPhysDevs =
+            unsafe extern "system" fn(*mut c_void, *mut u32, *mut *mut c_void) -> i32;
         type FnGetProps =
             unsafe extern "system" fn(*mut c_void, *mut VkPhysicalDevicePropertiesRaw);
-        type FnGetFeats =
-            unsafe extern "system" fn(*mut c_void, *mut VkPhysicalDeviceFeaturesRaw);
+        type FnGetFeats = unsafe extern "system" fn(*mut c_void, *mut VkPhysicalDeviceFeaturesRaw);
 
         let create_inst = match lib.get::<FnCreateInstance>(b"vkCreateInstance\0") {
             Ok(f) => f,
@@ -231,7 +649,13 @@ fn detect_vulkan_gpus() -> (bool, String, Vec<VulkanGpuInfo>) {
         };
         let destroy_inst = match lib.get::<FnDestroyInstance>(b"vkDestroyInstance\0") {
             Ok(f) => f,
-            Err(_) => return (false, "Símbolo vkDestroyInstance ausente.".to_string(), Vec::new()),
+            Err(_) => {
+                return (
+                    false,
+                    "Símbolo vkDestroyInstance ausente.".to_string(),
+                    Vec::new(),
+                )
+            }
         };
         let enum_devs = match lib.get::<FnEnumPhysDevs>(b"vkEnumeratePhysicalDevices\0") {
             Ok(f) => f,
@@ -363,6 +787,18 @@ fn detect_vulkan_gpus() -> (bool, String, Vec<VulkanGpuInfo>) {
                 gpus,
             )
         }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn classify_winhttp(code: u32) -> NetError {
+    match code {
+        12002 => NetError::Timeout,
+        12007 | 12029 | 12030 => NetError::Offline,
+        other => NetError::Unavailable {
+            status: None,
+            detail: format!("WinHTTP {other}"),
+        },
     }
 }
 

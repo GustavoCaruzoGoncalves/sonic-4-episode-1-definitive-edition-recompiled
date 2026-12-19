@@ -31,7 +31,10 @@ impl SemVer {
         if raw.is_empty() {
             return Err(VersionReject::Empty);
         }
-        let stripped = raw.strip_prefix('v').or_else(|| raw.strip_prefix('V')).unwrap_or(raw);
+        let stripped = raw
+            .strip_prefix('v')
+            .or_else(|| raw.strip_prefix('V'))
+            .unwrap_or(raw);
         if looks_like_timestamp(raw) || looks_like_timestamp(stripped) {
             return Err(VersionReject::Timestamp);
         }
@@ -129,7 +132,11 @@ fn looks_like_timestamp(s: &str) -> bool {
 fn parse_semver(s: &str) -> Option<SemVer> {
     let (core, build) = match s.split_once('+') {
         Some((core, build)) => {
-            if build.is_empty() || !build.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+            if build.is_empty()
+                || !build
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+            {
                 return None;
             }
             (core, true)

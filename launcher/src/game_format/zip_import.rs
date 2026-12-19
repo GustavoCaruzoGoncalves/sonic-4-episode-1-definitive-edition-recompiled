@@ -116,10 +116,10 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
         ));
     }
 
-    let file = File::open(zip_path)
-        .map_err(|e| format!("Não foi possível abrir o arquivo ZIP: {e}"))?;
-    let mut archive = ZipArchive::new(file)
-        .map_err(|e| format!("Arquivo ZIP inválido ou corrompido: {e}"))?;
+    let file =
+        File::open(zip_path).map_err(|e| format!("Não foi possível abrir o arquivo ZIP: {e}"))?;
+    let mut archive =
+        ZipArchive::new(file).map_err(|e| format!("Arquivo ZIP inválido ou corrompido: {e}"))?;
 
     let entry_count = archive.len();
     if entry_count == 0 {
@@ -139,9 +139,12 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
     let mut file_entries = 0usize;
 
     for i in 0..entry_count {
-        let entry = archive
-            .by_index(i)
-            .map_err(|e| format!("Erro ao ler entrada #{} do ZIP (arquivo corrompido?): {e}", i))?;
+        let entry = archive.by_index(i).map_err(|e| {
+            format!(
+                "Erro ao ler entrada #{} do ZIP (arquivo corrompido?): {e}",
+                i
+            )
+        })?;
 
         let raw_name = entry.name().to_string();
         let safe_path = validate_zip_entry_path(&raw_name)?;
@@ -243,7 +246,10 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
         let is_retail_ps3 = (pkg_rev & 0x8000) != 0 && pkg_type == 0x0001;
 
         let cid_raw = &hdr[0x30..0x54];
-        let cid_end = cid_raw.iter().position(|&b| b == 0).unwrap_or(cid_raw.len());
+        let cid_end = cid_raw
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(cid_raw.len());
         let content_id = String::from_utf8_lossy(&cid_raw[..cid_end])
             .trim()
             .to_string();
@@ -460,8 +466,8 @@ where
 
     let file = File::open(&inspection.zip_path)
         .map_err(|e| format!("Falha ao abrir ZIP para extração: {e}"))?;
-    let mut archive = ZipArchive::new(file)
-        .map_err(|e| format!("Falha ao ler arquivo ZIP: {e}"))?;
+    let mut archive =
+        ZipArchive::new(file).map_err(|e| format!("Falha ao ler arquivo ZIP: {e}"))?;
 
     let total = inspection.total_required_extract_bytes.max(1);
     let mut written_total: u64 = 0;
@@ -500,8 +506,8 @@ where
         let mut entry = archive
             .by_index(inspection.pkg.candidate.archive_index)
             .map_err(|e| format!("Falha ao ler .PKG do ZIP: {e}"))?;
-        let mut out = File::create(&out_pkg)
-            .map_err(|e| format!("Falha ao criar .PKG temporário: {e}"))?;
+        let mut out =
+            File::create(&out_pkg).map_err(|e| format!("Falha ao criar .PKG temporário: {e}"))?;
         let mut buf = vec![0u8; 256 * 1024];
         let mut pkg_written: u64 = 0;
         let expected_pkg_size = inspection.pkg.candidate.size;
@@ -519,7 +525,9 @@ where
                 break;
             }
             pkg_written = pkg_written.saturating_add(n as u64);
-            if pkg_written > MAX_EXTRACTED_BYTES || pkg_written > expected_pkg_size.saturating_add(1024) {
+            if pkg_written > MAX_EXTRACTED_BYTES
+                || pkg_written > expected_pkg_size.saturating_add(1024)
+            {
                 drop(out);
                 let _ = fs::remove_dir_all(temp_dir);
                 return Err(
@@ -547,6 +555,7 @@ fn extract_title_id_from_cid(cid: &str) -> String {
     String::new()
 }
 
+#[cfg(target_os = "windows")]
 fn available_disk_space_bytes(path: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
@@ -556,17 +565,25 @@ fn available_disk_space_bytes(path: &Path) -> Option<u64> {
     let mut free_avail: u64 = 0;
     let mut total: u64 = 0;
     let mut total_free: u64 = 0;
-    let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            wide.as_ptr(),
-            &mut free_avail,
-            &mut total,
-            &mut total_free,
-        )
-    };
+    let ok =
+        unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free_avail, &mut total, &mut total_free) };
     if ok != 0 {
         Some(free_avail)
     } else {
         None
     }
+}
+
+#[cfg(target_os = "linux")]
+fn available_disk_space_bytes(path: &Path) -> Option<u64> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    let result = unsafe { libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) };
+    if result != 0 {
+        return None;
+    }
+    let stats = unsafe { stats.assume_init() };
+    Some((stats.f_bavail as u64).saturating_mul(stats.f_frsize as u64))
 }

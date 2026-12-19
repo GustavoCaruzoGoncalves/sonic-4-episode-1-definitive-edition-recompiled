@@ -1,4 +1,4 @@
-﻿#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
 mod catalog;
@@ -106,7 +106,9 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     fn env_file(name: &str) -> Option<PathBuf> {
-        std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_file())
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())
     }
 
     #[test]
@@ -117,10 +119,14 @@ mod tests {
         let cfg_path = tmp.join("launcher_config.toml");
 
         let mut cfg = config::LauncherConfig::default();
-        cfg.global_graphics.apply_preset(config::GraphicsPreset::Quality);
+        cfg.global_graphics
+            .apply_preset(config::GraphicsPreset::Quality);
         cfg.keys_file = Some("C:/keys/sonic4.keys".to_string());
         assert_eq!(cfg.global_graphics.width, 2560);
-        assert_eq!(cfg.global_graphics.present_mode, config::PresentModeSetting::Fifo);
+        assert_eq!(
+            cfg.global_graphics.present_mode,
+            config::PresentModeSetting::Fifo
+        );
 
         cfg.save_atomic(&cfg_path).unwrap();
         let (loaded, warn) = config::LauncherConfig::load_or_default(&cfg_path);
@@ -134,9 +140,11 @@ mod tests {
     /// SONIC4_TEST_PKG, SONIC4_TEST_RAP, SONIC4_TEST_KEYS and SONIC4_RUNTIME_EXE are set.
     #[test]
     fn test_end_to_end_pipeline_with_user_files() {
-        let (Some(pkg), Some(rap), Some(keys)) =
-            (env_file("SONIC4_TEST_PKG"), env_file("SONIC4_TEST_RAP"), env_file("SONIC4_TEST_KEYS"))
-        else {
+        let (Some(pkg), Some(rap), Some(keys)) = (
+            env_file("SONIC4_TEST_PKG"),
+            env_file("SONIC4_TEST_RAP"),
+            env_file("SONIC4_TEST_KEYS"),
+        ) else {
             eprintln!("skipped: SONIC4_TEST_PKG / SONIC4_TEST_RAP / SONIC4_TEST_KEYS not set");
             return;
         };
@@ -150,7 +158,10 @@ mod tests {
         let paths = paths::AppPaths::new(tmp_root.clone());
         let logger = logging::AppLogger::new(paths.launcher_logs_dir());
         let req = pipeline::PipelineRequest {
-            input: pipeline::PipelineInput::Manual { source_path: pkg, rap_path: rap },
+            input: pipeline::PipelineInput::Manual {
+                source_path: pkg,
+                rap_path: rap,
+            },
             keys_file: keys,
             paths: paths.clone(),
             toolchain,
@@ -159,23 +170,35 @@ mod tests {
         loop {
             let snap = handle.progress.lock().unwrap().clone();
             if !snap.running {
-                assert_eq!(snap.stage, pipeline::PipelineStage::Completed, "{:?} | {:?}", snap.error, snap.log_lines);
+                assert_eq!(
+                    snap.stage,
+                    pipeline::PipelineStage::Completed,
+                    "{:?} | {:?}",
+                    snap.error,
+                    snap.log_lines
+                );
                 let rec = snap.result.expect("record");
                 assert_eq!(rec.title_id, "NPEB00153");
                 assert_eq!(rec.elf_sha256, catalog::default_title().expected_elf_sha256);
                 assert!(Path::new(&rec.runtime_exe_path).is_file());
-                let hdd_cpk = Path::new(&rec.state_dir).join("dev_hdd0/game/NPEB00153/USRDIR/data.cpk");
+                let hdd_cpk =
+                    Path::new(&rec.state_dir).join("dev_hdd0/game/NPEB00153/USRDIR/data.cpk");
                 assert!(hdd_cpk.metadata().unwrap().len() > 100_000_000);
 
                 let zip_path = tmp_root.join("diag.zip");
                 let mut cfg = config::LauncherConfig::default();
-                cfg.installed_games.insert(rec.title_id.clone(), rec.clone());
+                cfg.installed_games
+                    .insert(rec.title_id.clone(), rec.clone());
                 let hw = hardware::HardwareReport::detect();
                 diagnostics::export_diagnostic_bundle(&zip_path, &cfg, &hw, &paths, None).unwrap();
-                let mut archive = zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
+                let mut archive =
+                    zip::ZipArchive::new(std::fs::File::open(&zip_path).unwrap()).unwrap();
                 for i in 0..archive.len() {
                     let name = archive.by_index(i).unwrap().name().to_ascii_lowercase();
-                    assert!(!name.ends_with(".rap") && !name.ends_with(".keys"), "private file in diagnostics: {name}");
+                    assert!(
+                        !name.ends_with(".rap") && !name.ends_with(".keys"),
+                        "private file in diagnostics: {name}"
+                    );
                 }
                 break;
             }
@@ -236,7 +259,10 @@ mod tests {
             &z_nested,
             &[
                 ("Sonic 4 (Édition Europe)/Sub Dir/SONIC 4 EU.PKG", &eu_pkg),
-                ("Sonic 4 (Édition Europe)/Licenças/EP0177-NPEB00153_00-SONICDL000000000.RAP", &valid_rap),
+                (
+                    "Sonic 4 (Édition Europe)/Licenças/EP0177-NPEB00153_00-SONICDL000000000.RAP",
+                    &valid_rap,
+                ),
                 ("Sonic 4 (Édition Europe)/readme.txt", b"extra"),
             ],
         );
@@ -246,7 +272,10 @@ mod tests {
 
         // 3. Missing PKG
         let z_no_pkg = dir.join("no_pkg.zip");
-        write_test_zip(&z_no_pkg, &[("EP0177-NPEB00153_00-SONICDL000000000.rap", &valid_rap)]);
+        write_test_zip(
+            &z_no_pkg,
+            &[("EP0177-NPEB00153_00-SONICDL000000000.rap", &valid_rap)],
+        );
         assert!(game_format::zip_import::inspect_game_zip(&z_no_pkg).is_err());
 
         // 4. Missing RAP

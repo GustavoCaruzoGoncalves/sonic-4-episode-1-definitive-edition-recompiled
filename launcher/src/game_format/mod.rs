@@ -27,7 +27,10 @@ impl DetectedGameSource {
 
 /// Reads the unencrypted PKG header. With a keys file the entry table and
 /// PARAM.SFO are also checked; without one only the identity is shown.
-pub fn inspect_game_source(path: &Path, keys: Option<&sonic4_prep::keys::KeyStore>) -> Result<DetectedGameSource, String> {
+pub fn inspect_game_source(
+    path: &Path,
+    keys: Option<&sonic4_prep::keys::KeyStore>,
+) -> Result<DetectedGameSource, String> {
     if !path.is_file() {
         return Err("Selecione um arquivo .pkg.".to_string());
     }
@@ -40,7 +43,9 @@ pub fn inspect_game_source(path: &Path, keys: Option<&sonic4_prep::keys::KeyStor
         path: path.to_path_buf(),
         title_id,
         content_id: header.content_id.clone(),
-        title: spec.map(|s| s.display_title.to_string()).unwrap_or_else(|| "Pacote PS3".to_string()),
+        title: spec
+            .map(|s| s.display_title.to_string())
+            .unwrap_or_else(|| "Pacote PS3".to_string()),
         app_version: "—".to_string(),
         supported_spec: spec,
         missing_files: Vec::new(),
@@ -48,7 +53,7 @@ pub fn inspect_game_source(path: &Path, keys: Option<&sonic4_prep::keys::KeyStor
     };
 
     if let (Some(ks), Some(_)) = (keys, spec) {
-        let insp = sonic4_prep::prepare::inspect_pkg(path, ks).map_err(String::from)?;
+        let insp = sonic4_prep::prepare::inspect_pkg(path, Some(ks)).map_err(String::from)?;
         det.title = insp.title;
         det.app_version = insp.app_version;
         det.file_count = insp.contents.entries.len();
@@ -57,7 +62,8 @@ pub fn inspect_game_source(path: &Path, keys: Option<&sonic4_prep::keys::KeyStor
 }
 
 pub fn sha256_file(path: &Path) -> Result<String, String> {
-    let mut file = File::open(path).map_err(|e| format!("Erro ao abrir {}: {e}", path.display()))?;
+    let mut file =
+        File::open(path).map_err(|e| format!("Erro ao abrir {}: {e}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {

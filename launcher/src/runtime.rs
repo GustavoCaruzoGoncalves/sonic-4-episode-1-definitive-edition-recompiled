@@ -1,9 +1,10 @@
 use crate::catalog::{default_title, InstalledGameRecord};
-use crate::config::{AudioConfig, DisplayMode, GraphicsConfig, InputConfig};
+use crate::config::{AudioConfig, DisplayMode, GraphicsConfig, InputConfig, LinuxOverlayConfig};
 use crate::logging::{AppLogger, LogCategory};
 use crate::paths::{AppPaths, DiscoveredToolchain};
 use chrono::Local;
 use std::fs::{self, File};
+#[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -11,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,13 +72,20 @@ impl RuntimeController {
         audio: &AudioConfig,
         input: &InputConfig,
         keys_file: Option<&Path>,
+        overlay: &LinuxOverlayConfig,
         paths: &AppPaths,
         toolchain: &DiscoveredToolchain,
         logger: &AppLogger,
     ) -> Result<u32, String> {
         if self.is_running() || is_runtime_process_already_running() {
+            #[cfg(target_os = "windows")]
+            let proc_name = "ps3-native-module.exe";
+            #[cfg(target_os = "linux")]
+            let proc_name = "ps3-native";
+            #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+            let proc_name = "runtime";
             return Err(
-                "Já existe uma instância do jogo (ps3-native-module.exe) em execução. Feche-a antes de iniciar novamente."
+                format!("Já existe uma instância do jogo ({proc_name}) em execução. Feche-a antes de iniciar novamente.")
                     .to_string(),
             );
         }
@@ -87,8 +96,7 @@ impl RuntimeController {
             if bundled_exe.is_file() && bundled_exe != &exe_path {
                 let needs_sync = match (fs::metadata(bundled_exe), fs::metadata(&exe_path)) {
                     (Ok(src_m), Ok(dst_m)) => {
-                        src_m.len() != dst_m.len()
-                            || src_m.modified().ok() > dst_m.modified().ok()
+                        src_m.len() != dst_m.len() || src_m.modified().ok() > dst_m.modified().ok()
                     }
                     (Ok(_), Err(_)) => true,
                     _ => false,
@@ -118,7 +126,9 @@ impl RuntimeController {
                             if !is_dll {
                                 continue;
                             }
-                            let Some(name) = src.file_name() else { continue };
+                            let Some(name) = src.file_name() else {
+                                continue;
+                            };
                             let dest = dst_dir.join(name);
                             let copy = match (fs::metadata(&src), fs::metadata(&dest)) {
                                 (Ok(s), Ok(d)) => {
@@ -159,6 +169,7 @@ impl RuntimeController {
             );
         }
 
+        #[cfg(target_os = "windows")]
         if let Some(missing) = missing_vc_runtime(exe_path.parent()) {
             return Err(format!(
                 "Microsoft Visual C++ Redistributable 2015-2022 (x64) não encontrado ({missing}). \
@@ -178,8 +189,12 @@ impl RuntimeController {
             .join("USRDIR");
         let hdd_cpk = hdd_usrdir.join("data.cpk");
         if !hdd_cpk.is_file() {
-            fs::create_dir_all(&hdd_usrdir)
-                .map_err(|e| format!("Falha ao preparar dev_hdd0/game/{}/USRDIR: {e}", record.title_id))?;
+            fs::create_dir_all(&hdd_usrdir).map_err(|e| {
+                format!(
+                    "Falha ao preparar dev_hdd0/game/{}/USRDIR: {e}",
+                    record.title_id
+                )
+            })?;
             if fs::hard_link(&disc_cpk, &hdd_cpk).is_err() {
                 fs::copy(&disc_cpk, &hdd_cpk).map_err(|e| {
                     format!(
@@ -196,6 +211,76 @@ impl RuntimeController {
                 ),
             );
         }
+
+        // cellFs's default /dev_hdd0 map is cwd-relative gamedata/dev_hdd0/.
+        // Keep that tree pointed at the real HDD game install so both FS halves
+        // see data.cpk/key.edat (mute title + black New Game when they diverge).
+        let gamedata_hdd0 = state_dir.join("gamedata").join("dev_hdd0");
+        let gamedata_game = gamedata_hdd0.join("game");
+        let real_game = state_dir.join("dev_hdd0").join("game");
+        if real_game.is_dir() {
+            let _ = fs::create_dir_all(&gamedata_hdd0);
+            if !gamedata_game.exists() {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::symlink;
+                    let _ = symlink("../../dev_hdd0/game", &gamedata_game);
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = fs::create_dir_all(&gamedata_game);
+                }
+            }
+        }
+
+        // Mirror decrypted key sidecar onto the disc USRDIR (Proton parity).
+        let disc_usrdir = vfs_root.join("PS3_GAME").join("USRDIR");
+        let hdd_dec = hdd_usrdir.join("key.edat.dec");
+        let disc_dec = disc_usrdir.join("key.edat.dec");
+        if hdd_dec.is_file() && !disc_dec.is_file() {
+            let _ = fs::copy(&hdd_dec, &disc_dec);
+        }
+
+        // key.edat is NPD license-type 2: without key.edat.rifkey the EDAT layer
+        // cannot decrypt it, gsTrial stays in DEMO/BUY_SCREEN, and AUDIO_KEY
+        // never validates (mute title + black New Game). Derive from the stored
+        // .RAP when the sidecar is missing (older prepares omitted it).
+        if let Some(keys_path) = keys_file.filter(|k| k.is_file()) {
+            let spec = crate::catalog::default_title();
+            let rap_path = paths
+                .game_license_dir(&record.title_id)
+                .join(spec.expected_rap_filename);
+            if rap_path.is_file() {
+                if let (Ok(keys), Ok(rap_raw)) = (
+                    sonic4_prep::keys::KeyStore::load(keys_path),
+                    fs::read(&rap_path),
+                ) {
+                    if let Ok(rap) = sonic4_prep::rap::validate_structure(&rap_raw) {
+                        if let Ok(klic) = sonic4_prep::rap::rap_to_klicensee(&rap, &keys) {
+                            for dir in [
+                                vfs_root.join("PS3_GAME").join("USRDIR"),
+                                hdd_usrdir.clone(),
+                            ] {
+                                let edat = dir.join("key.edat");
+                                let side = dir.join("key.edat.rifkey");
+                                if edat.is_file() && !side.is_file() {
+                                    if fs::write(&side, klic).is_ok() {
+                                        logger.info(
+                                            LogCategory::Runtime,
+                                            format!(
+                                                "Licença retail aplicada: {}",
+                                                side.display()
+                                            ),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         let run_stamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
         let run_dir = paths
             .game_logs_dir(&record.title_id)
@@ -207,21 +292,27 @@ impl RuntimeController {
         let stderr_path = run_dir.join("stderr.log");
         let framelog_path = run_dir.join("framelog.txt");
 
-        let stdout_file = File::create(&stdout_path)
-            .map_err(|e| format!("Falha ao criar stdout.log: {e}"))?;
-        let stderr_file = File::create(&stderr_path)
-            .map_err(|e| format!("Falha ao criar stderr.log: {e}"))?;
+        let stdout_file =
+            File::create(&stdout_path).map_err(|e| format!("Falha ao criar stdout.log: {e}"))?;
+        let stderr_file =
+            File::create(&stderr_path).map_err(|e| format!("Falha ao criar stderr.log: {e}"))?;
 
         let mut cmd = Command::new(&exe_path);
         cmd.arg(&elf_path)
             .current_dir(&state_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::from(stdout_file))
-            .stderr(Stdio::from(stderr_file))
-            .creation_flags(CREATE_NO_WINDOW);
+            .stderr(Stdio::from(stderr_file));
+        #[cfg(target_os = "windows")]
+        cmd.creation_flags(CREATE_NO_WINDOW);
 
         // Clear hazardous diagnostic env vars that could interfere
-        for removed in ["PAD_REPLAY", "PAD_RECORD", "PS3_GAMEDATA_ROOT", "PS3_FRAME_WAIT", "PS3RECOMP_KEYS_FILE"] {
+        for removed in [
+            "PAD_REPLAY",
+            "PAD_RECORD",
+            "PS3_FRAME_WAIT",
+            "PS3RECOMP_KEYS_FILE",
+        ] {
             cmd.env_remove(removed);
         }
         // EDAT/SDAT readers in the runtime take keys only from the user's file.
@@ -230,12 +321,18 @@ impl RuntimeController {
         }
 
         // Core PS3 VFS & runtime identity (matches verified launch.ps1)
+        // PS3_GAMEDATA_ROOT must point at Prepared/state/gamedata — clearing it
+        // made saves/trophies fall back to cwd-relative ./gamedata and split the
+        // game-data location from PS3_HDD0_ROOT (black New Game / mute title).
+        let gamedata_root = state_dir.join("gamedata");
+        let _ = fs::create_dir_all(&gamedata_root);
         cmd.env("PS3_VERBOSE", "0")
             .env("PS3_VFS_ROOT", &vfs_root)
             .env("PS3_HDD0_ROOT", state_dir.join("dev_hdd0"))
             .env("PS3_HDD1_ROOT", state_dir.join("dev_hdd1"))
             .env("PS3_FLASH2_ROOT", state_dir.join("dev_flash2"))
             .env("PS3_FLASH3_ROOT", state_dir.join("dev_flash3"))
+            .env("PS3_GAMEDATA_ROOT", &gamedata_root)
             .env("PS3_NATIVE_CONTENT_ID", &record.title_id)
             .env("PS3_TITLE", &record.title)
             // Critical race fix for SurMixer audio notify key (0x8000CAFE02460300)
@@ -251,19 +348,34 @@ impl RuntimeController {
             .env("PS3RECOMP_NATIVE_STOP_HOLD_MS", "600000")
             .env("PS3RECOMP_ENG_VCACHE", "0")
             .env("PS3RECOMP_ENG_VCACHE_STATS", "0")
-            .env("PS3RECOMP_ENG_FEEDBACK_PER_PASS", "1");
+            .env("PS3RECOMP_ENG_FEEDBACK_PER_PASS", "1")
+            // Put stores wake the FIFO walker so a flip executed between
+            // vblanks can complete on the next 59.94 Hz edge.
+            .env("PS3RECOMP_GCM_PPU_PUT_KICK", "1");
 
         // Graphics configuration (Vulkan / OpenGL; default remains Vulkan)
         cmd.env("PS3RECOMP_GRAPHICS_BACKEND", graphics.backend.env_value())
             .env("PS3RECOMP_VK_WINDOW", "1")
             .env("PS3RECOMP_VK_WIDTH", graphics.width.to_string())
             .env("PS3RECOMP_VK_HEIGHT", graphics.height.to_string())
+            .env(
+                "PS3_VIDEO_RES",
+                graphics.ps3_video_res.env_value().unwrap_or(if graphics.height >= 1080 {
+                    "1080p"
+                } else {
+                    "720p"
+                }),
+            )
             .env("PS3RECOMP_GL_WINDOW", "1")
             .env("PS3RECOMP_GL_WIDTH", graphics.width.to_string())
             .env("PS3RECOMP_GL_HEIGHT", graphics.height.to_string())
             .env(
                 "PS3RECOMP_GL_GUEST_PROGRAMS",
-                if graphics.guest_shader_programs { "1" } else { "0" },
+                if graphics.guest_shader_programs {
+                    "1"
+                } else {
+                    "0"
+                },
             )
             .env(
                 "PS3RECOMP_GL_ANISO",
@@ -273,25 +385,48 @@ impl RuntimeController {
                     "auto".to_string()
                 },
             )
-            .env("PS3RECOMP_GL_FPS", if graphics.fps_logging { "1" } else { "0" })
+            .env(
+                "PS3RECOMP_GL_FPS",
+                if graphics.fps_logging { "1" } else { "0" },
+            )
             .env("PS3RECOMP_ASPECT_RATIO", graphics.aspect_ratio.env_value())
-            .env("PS3RECOMP_VK_OUTPUT_FILTER", graphics.output_filter.env_value())
+            .env(
+                "PS3RECOMP_VK_OUTPUT_FILTER",
+                graphics.output_filter.env_value(),
+            )
             .env(
                 "PS3RECOMP_VK_GUEST_PROGRAMS",
-                if graphics.guest_shader_programs { "1" } else { "0" },
+                if graphics.guest_shader_programs {
+                    "1"
+                } else {
+                    "0"
+                },
             )
             .env(
                 "PS3RECOMP_VK_DIRECT_PRESENT",
                 if graphics.direct_present { "1" } else { "0" },
             )
-            .env("PS3RECOMP_VK_FPS", "0")
+            .env(
+                "PS3RECOMP_VK_FPS",
+                if graphics.fps_logging { "1" } else { "0" },
+            )
             .env("PS3RECOMP_OVERLAY", "0")
             .env("RSX_VK_PRESENT_MODE", graphics.present_mode.env_value())
-            .env("RSX_VK_SYNC", if graphics.gpu_sync_strict { "1" } else { "0" })
-            .env("VK_DRAW_BATCH", if graphics.draw_batching { "1" } else { "0" })
+            .env(
+                "RSX_VK_SYNC",
+                if graphics.gpu_sync_strict { "1" } else { "0" },
+            )
+            .env(
+                "VK_DRAW_BATCH",
+                if graphics.draw_batching { "1" } else { "0" },
+            )
             .env(
                 "VK_DRAW_BATCH_FULL_BARRIER",
-                if graphics.draw_batch_full_barrier { "1" } else { "0" },
+                if graphics.draw_batch_full_barrier {
+                    "1"
+                } else {
+                    "0"
+                },
             );
 
         // Validated RPCS3-style graphics features (runtime C/C++ verified in Splash Hill Act 1)
@@ -312,15 +447,27 @@ impl RuntimeController {
         )
         .env(
             "PS3RECOMP_RSX_WCB",
-            if graphics.write_color_buffers { "1" } else { "0" },
+            if graphics.write_color_buffers {
+                "1"
+            } else {
+                "0"
+            },
         )
         .env(
             "PS3RECOMP_RSX_WDB",
-            if graphics.write_depth_buffer { "1" } else { "0" },
+            if graphics.write_depth_buffer {
+                "1"
+            } else {
+                "0"
+            },
         )
         .env(
             "PS3RECOMP_RSX_RCB",
-            if graphics.read_color_buffers { "1" } else { "0" },
+            if graphics.read_color_buffers {
+                "1"
+            } else {
+                "0"
+            },
         )
         .env(
             "PS3RECOMP_RSX_RDB",
@@ -328,7 +475,11 @@ impl RuntimeController {
         )
         .env(
             "PS3RECOMP_RSX_STRICT",
-            if graphics.strict_rendering_mode { "1" } else { "0" },
+            if graphics.strict_rendering_mode {
+                "1"
+            } else {
+                "0"
+            },
         )
         .env(
             "PS3RECOMP_RSX_MT",
@@ -349,7 +500,10 @@ impl RuntimeController {
         }
 
         if !graphics.vulkan_device_override.trim().is_empty() {
-            cmd.env("PS3RECOMP_VK_DEVICE", graphics.vulkan_device_override.trim());
+            cmd.env(
+                "PS3RECOMP_VK_DEVICE",
+                graphics.vulkan_device_override.trim(),
+            );
         }
 
         if graphics.frame_wait_ms > 0 {
@@ -375,6 +529,34 @@ impl RuntimeController {
         cmd.env("PS3_ENTER_BUTTON", input.enter_button.env_value());
         if !input.keyboard_enabled {
             cmd.env("PAD_NO_KEYBOARD", "1");
+        }
+
+        // MangoHud stays out of the process unless this launch asked for it.
+        // LD_PRELOAD keeps the game as the child the launcher already tracks.
+        #[cfg(target_os = "linux")]
+        {
+            if overlay.mangohud {
+                let lib = "/usr/$LIB/mangohud/libMangoHud.so";
+                let preload = match std::env::var("LD_PRELOAD") {
+                    Ok(prev) if !prev.is_empty() => format!("{prev}:{lib}"),
+                    _ => lib.to_string(),
+                };
+                cmd.env("MANGOHUD", "1").env("LD_PRELOAD", preload);
+                let cfg = overlay.mangohud_config.trim();
+                if !cfg.is_empty() {
+                    cmd.env("MANGOHUD_CONFIGFILE", cfg);
+                }
+                logger.info(
+                    LogCategory::Runtime,
+                    "MangoHud ativo só neste processo do jogo.",
+                );
+            } else {
+                cmd.env_remove("MANGOHUD");
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = overlay;
         }
 
         logger.info(
@@ -421,8 +603,8 @@ impl RuntimeController {
         let logger_bg = logger.clone();
         let target_w = graphics.width;
         let target_h = graphics.height;
-        let want_resize = graphics.display_mode == DisplayMode::Windowed
-            && (target_w != 1280 || target_h != 720);
+        let want_resize =
+            graphics.display_mode == DisplayMode::Windowed && (target_w != 1280 || target_h != 720);
         let expected_key = default_title().expected_audio_notify_key.to_string();
 
         thread::spawn(move || {
@@ -439,7 +621,10 @@ impl RuntimeController {
                             let verdict = if found_key.eq_ignore_ascii_case(&expected_key) {
                                 logger_bg.info(
                                     LogCategory::Runtime,
-                                    format!("AUDIO_KEY=OK ({}) — sessão válida com áudio e dados.", found_key),
+                                    format!(
+                                        "AUDIO_KEY=OK ({}) — sessão válida com áudio e dados.",
+                                        found_key
+                                    ),
                                 );
                                 AudioKeyVerdict::Ok(found_key)
                             } else {
@@ -496,7 +681,10 @@ impl RuntimeController {
                 if let Some(code) = exited_code {
                     logger_bg.info(
                         LogCategory::Runtime,
-                        format!("Processo do jogo (PID {}) encerrado com código {}.", pid, code),
+                        format!(
+                            "Processo do jogo (PID {}) encerrado com código {}.",
+                            pid, code
+                        ),
                     );
                     if let Ok(mut s) = session_bg.lock() {
                         if let Some(ref mut act) = *s {
@@ -546,7 +734,10 @@ impl RuntimeController {
                 act.exit_code = Some(0);
             }
         }
-        logger.info(LogCategory::Runtime, "Jogo encerrado pelo usuário via launcher.");
+        logger.info(
+            LogCategory::Runtime,
+            "Jogo encerrado pelo usuário via launcher.",
+        );
         Ok(())
     }
 }
@@ -560,6 +751,7 @@ fn extract_audio_notify_key(stdout: &str) -> Option<String> {
 }
 
 /// The runtime links the dynamic MSVC CRT; it is not bundled with the package.
+#[cfg(target_os = "windows")]
 fn missing_vc_runtime(runtime_dir: Option<&Path>) -> Option<&'static str> {
     ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"]
         .into_iter()
@@ -570,6 +762,7 @@ fn missing_vc_runtime(runtime_dir: Option<&Path>) -> Option<&'static str> {
         })
 }
 
+#[cfg(target_os = "windows")]
 fn set_process_high_priority(pid: u32) {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{
@@ -584,6 +777,7 @@ fn set_process_high_priority(pid: u32) {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn is_runtime_process_already_running() -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -621,6 +815,7 @@ fn is_runtime_process_already_running() -> bool {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn resize_game_window(target_pid: u32, client_w: i32, client_h: i32) -> bool {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -673,6 +868,7 @@ fn resize_game_window(target_pid: u32, client_w: i32, client_h: i32) -> bool {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn send_wm_close_to_pid(target_pid: u32) {
     use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -695,8 +891,58 @@ fn send_wm_close_to_pid(target_pid: u32) {
 }
 
 /// Opens a folder or file in Windows Explorer safely (no shell string concatenation).
+#[cfg(target_os = "windows")]
 pub fn open_in_explorer(path: &Path) {
     if path.exists() {
         let _ = Command::new("explorer.exe").arg(path).spawn();
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn set_process_high_priority(_pid: u32) { /* Linux scheduling priority requires privileges; keep normal priority. */
+}
+
+#[cfg(target_os = "linux")]
+fn is_runtime_process_already_running() -> bool {
+    std::fs::read_dir("/proc")
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .parse::<u32>()
+                .ok()
+                .and_then(|pid| {
+                    std::fs::read_link(entry.path().join("exe"))
+                        .ok()
+                        .map(|exe| (pid, exe))
+                })
+                .map(|(pid, exe)| {
+                    pid != std::process::id()
+                        && exe.file_name().map(|n| n == "ps3-native").unwrap_or(false)
+                })
+                .unwrap_or(false)
+        })
+}
+
+#[cfg(target_os = "linux")]
+fn resize_game_window(_pid: u32, _client_w: i32, _client_h: i32) -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn send_wm_close_to_pid(pid: u32) {
+    let _ = std::process::Command::new("kill")
+        .args(["-TERM", &pid.to_string()])
+        .spawn();
+}
+
+#[cfg(target_os = "linux")]
+pub fn open_in_explorer(path: &Path) {
+    if path.exists() {
+        let _ = Command::new("xdg-open").arg(path).spawn();
     }
 }

@@ -19,8 +19,8 @@ pub fn export_diagnostic_bundle(
     paths: &AppPaths,
     last_session: Option<&ActiveSession>,
 ) -> Result<(), String> {
-    let file =
-        File::create(dest_zip).map_err(|e| format!("Falha ao criar arquivo de diagnóstico: {e}"))?;
+    let file = File::create(dest_zip)
+        .map_err(|e| format!("Falha ao criar arquivo de diagnóstico: {e}"))?;
     let mut zip = ZipWriter::new(file);
     let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
@@ -59,8 +59,18 @@ pub fn export_diagnostic_bundle(
 
     // 3. Game logs (import.log, recomp.log, latest runtime stdout/stderr/framelog)
     let game_logs = paths.game_logs_dir(&config.selected_title_id);
-    add_text_file_if_safe(&mut zip, opts, &game_logs.join("import.log"), "logs/import.log");
-    add_text_file_if_safe(&mut zip, opts, &game_logs.join("recomp.log"), "logs/recomp.log");
+    add_text_file_if_safe(
+        &mut zip,
+        opts,
+        &game_logs.join("import.log"),
+        "logs/import.log",
+    );
+    add_text_file_if_safe(
+        &mut zip,
+        opts,
+        &game_logs.join("recomp.log"),
+        "logs/recomp.log",
+    );
 
     if let Some(sess) = last_session {
         add_text_file_if_safe(&mut zip, opts, &sess.stdout_log, "logs/runtime_stdout.log");
@@ -68,7 +78,8 @@ pub fn export_diagnostic_bundle(
         add_text_file_if_safe(&mut zip, opts, &sess.framelog, "logs/runtime_framelog.txt");
     }
 
-    zip.finish().map_err(|e| format!("Erro ao finalizar ZIP: {e}"))?;
+    zip.finish()
+        .map_err(|e| format!("Erro ao finalizar ZIP: {e}"))?;
     Ok(())
 }
 

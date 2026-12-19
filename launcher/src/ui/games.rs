@@ -67,16 +67,28 @@ pub fn render_games(app: &mut LauncherApp, ui: &mut egui::Ui) {
             });
             ui.add_space(8.0);
 
-            detail_row(ui, "Title ID / Content ID", &format!("{} / {}", rec.title_id, rec.content_id));
+            detail_row(
+                ui,
+                "Title ID / Content ID",
+                &format!("{} / {}", rec.title_id, rec.content_id),
+            );
             detail_row(ui, "Versão do Jogo", &rec.app_version);
-            detail_row(ui, "Origem", &format!("{} ({})", rec.source_path, rec.source_kind));
+            detail_row(
+                ui,
+                "Origem",
+                &format!("{} ({})", rec.source_path, rec.source_kind),
+            );
             detail_row(
                 ui,
                 "Licença .RAP",
                 &format!(
                     "{} ({})",
                     rec.rap_filename.as_deref().unwrap_or("Ausente"),
-                    if rec.rap_valid { "Válida" } else { "Inválida" }
+                    if rec.rap_valid {
+                        "Válida"
+                    } else {
+                        "Inválida"
+                    }
                 ),
             );
             detail_row(ui, "Pasta Preparada", &rec.prepared_dir);
@@ -88,7 +100,10 @@ pub fn render_games(app: &mut LauncherApp, ui: &mut egui::Ui) {
             ui.add_space(12.0);
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add(theme::primary_button("Verificar Integridade", Vec2::new(170.0, 36.0)))
+                    .add(theme::primary_button(
+                        "Verificar Integridade",
+                        Vec2::new(170.0, 36.0),
+                    ))
                     .clicked()
                 {
                     verify_installation(app, &rec.title_id);
@@ -110,7 +125,10 @@ pub fn render_games(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     open_in_explorer(Path::new(&rec.prepared_dir));
                 }
                 if ui
-                    .add(theme::danger_button("Remover Instalação", Vec2::new(160.0, 36.0)))
+                    .add(theme::danger_button(
+                        "Remover Instalação",
+                        Vec2::new(160.0, 36.0),
+                    ))
                     .clicked()
                 {
                     app.confirm_remove_title = Some(rec.title_id.clone());
@@ -276,9 +294,15 @@ fn verify_installation(app: &mut LauncherApp, title_id: &str) {
     if issues.is_empty() {
         app.logger.info(
             LogCategory::Launcher,
-            format!("Verificação de integridade de {} concluída sem erros.", title_id),
+            format!(
+                "Verificação de integridade de {} concluída sem erros.",
+                title_id
+            ),
         );
-        app.show_toast("Integridade validada: todos os arquivos e hashes conferem!", false);
+        app.show_toast(
+            "Integridade validada: todos os arquivos e hashes conferem!",
+            false,
+        );
     } else {
         let msg = format!("Problemas detectados: {}", issues.join("; "));
         app.logger.error(LogCategory::Launcher, msg.clone());
@@ -324,8 +348,10 @@ fn replace_rap(app: &mut LauncherApp, title_id: &str, new_rap: &Path) {
                 rec.rap_valid = true;
             }
             app.save_config();
-            app.logger
-                .info(LogCategory::Launcher, "Licença .RAP substituída e validada com sucesso.");
+            app.logger.info(
+                LogCategory::Launcher,
+                "Licença .RAP substituída e validada com sucesso.",
+            );
             app.show_toast("Licença .RAP substituída e validada!", false);
         }
         Ok(val) => {

@@ -25,7 +25,9 @@ pub fn parse_sha256sums(text: &str) -> Vec<(String, [u8; 32])> {
         }
         let mut parts = line.split_whitespace();
         let Some(hash) = parts.next() else { continue };
-        let Some(mut name) = parts.next() else { continue };
+        let Some(mut name) = parts.next() else {
+            continue;
+        };
         if parts.next().is_some() {
             continue;
         }
@@ -49,7 +51,10 @@ pub fn lookup_sums<'a>(entries: &'a [(String, [u8; 32])], filename: &str) -> Opt
 /// Combines the asset digest GitHub publishes with the project manifest.
 /// A disagreement between the two published values is a conflict, before the
 /// downloaded bytes are trusted.
-pub fn expected_sha256(asset: &RemoteFile, sums_entry: Option<[u8; 32]>) -> Result<Option<[u8; 32]>, Integrity> {
+pub fn expected_sha256(
+    asset: &RemoteFile,
+    sums_entry: Option<[u8; 32]>,
+) -> Result<Option<[u8; 32]>, Integrity> {
     match (asset.sha256, sums_entry) {
         (Some(a), Some(b)) if a != b => Err(Integrity::Conflict),
         (Some(a), _) => Ok(Some(a)),
@@ -103,8 +108,15 @@ fb1b612abf9e3643edfe2f23c5e7cb4e17ba941f0bb65c02d8ba5def2bd6a341  Sonic4Recomp_A
 ";
         let entries = parse_sha256sums(text);
         assert_eq!(entries.len(), 2);
-        let zip = lookup_sums(&entries, "Sonic4RecompLauncher_Windows_x64_v0.1.0-alpha.1.zip").unwrap();
-        assert_eq!(hex::encode(zip), "85884eb2aa39ffd376edb3061fd0e5f5c35124b494ad4b6e4cd12cf8727b0316");
+        let zip = lookup_sums(
+            &entries,
+            "Sonic4RecompLauncher_Windows_x64_v0.1.0-alpha.1.zip",
+        )
+        .unwrap();
+        assert_eq!(
+            hex::encode(zip),
+            "85884eb2aa39ffd376edb3061fd0e5f5c35124b494ad4b6e4cd12cf8727b0316"
+        );
     }
 
     #[test]
@@ -115,12 +127,27 @@ fb1b612abf9e3643edfe2f23c5e7cb4e17ba941f0bb65c02d8ba5def2bd6a341  Sonic4Recomp_A
             size: 1,
             sha256: Some([1u8; 32]),
         };
-        assert_eq!(expected_sha256(&file, Some([1u8; 32])).unwrap(), Some([1u8; 32]));
-        assert_eq!(expected_sha256(&file, Some([2u8; 32])), Err(Integrity::Conflict));
-        let bare = RemoteFile { sha256: None, ..file.clone() };
+        assert_eq!(
+            expected_sha256(&file, Some([1u8; 32])).unwrap(),
+            Some([1u8; 32])
+        );
+        assert_eq!(
+            expected_sha256(&file, Some([2u8; 32])),
+            Err(Integrity::Conflict)
+        );
+        let bare = RemoteFile {
+            sha256: None,
+            ..file.clone()
+        };
         assert_eq!(expected_sha256(&bare, None).unwrap(), None);
-        assert_eq!(integrity_of([1u8; 32], Some([1u8; 32])), Integrity::Verified);
-        assert_eq!(integrity_of([1u8; 32], Some([2u8; 32])), Integrity::Mismatch);
+        assert_eq!(
+            integrity_of([1u8; 32], Some([1u8; 32])),
+            Integrity::Verified
+        );
+        assert_eq!(
+            integrity_of([1u8; 32], Some([2u8; 32])),
+            Integrity::Mismatch
+        );
         assert_eq!(integrity_of([1u8; 32], None), Integrity::Missing);
 
         let dir = std::env::temp_dir().join("sonic4_checksum_mismatch");
