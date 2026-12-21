@@ -411,6 +411,7 @@
   "diag.empty": "이 범주에 기록이 없습니다.",
   "updates.title": "업데이트",
   "updates.subtitle": "공식 릴리스는 GitHub에서 가져옵니다. 확인 없이 설치되지 않습니다.",
+  "updates.hosted": "RecompLauncher가 이 설치를 최신으로 유지합니다. RecompLauncher에서 실행하는 동안 내장 업데이터는 꺼집니다.",
   "updates.available": "업데이트 있음",
   "updates.experimental": "실험판",
   "updates.notice": "GitHub에 새 버전이 있습니다. 게임은 중단되지 않습니다.",

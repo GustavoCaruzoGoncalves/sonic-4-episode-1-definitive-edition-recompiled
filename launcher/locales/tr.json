@@ -411,6 +411,7 @@
   "diag.empty": "Bu kategoride kayıt yok.",
   "updates.title": "Güncellemeler",
   "updates.subtitle": "Resmi sürümler GitHub'dan gelir. Onayınız olmadan hiçbir şey yüklenmez.",
+  "updates.hosted": "RecompLauncher bu kurulumu güncel tutar. Oyun RecompLauncher üzerinden başlatıldığında yerleşik güncelleyici kapalı kalır.",
   "updates.available": "Güncelleme var",
   "updates.experimental": "Deneysel",
   "updates.notice": "GitHub'da daha yeni bir sürüm var. Oyun kesilmez.",

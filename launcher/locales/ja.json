@@ -411,6 +411,7 @@
   "diag.empty": "このカテゴリに記録はありません。",
   "updates.title": "アップデート",
   "updates.subtitle": "公式リリースは GitHub から取得します。確認なしにインストールされることはありません。",
+  "updates.hosted": "RecompLauncher がこのインストールを更新します。RecompLauncher から起動している間、内蔵アップデーターは停止します。",
   "updates.available": "アップデートがあります",
   "updates.experimental": "実験版",
   "updates.notice": "GitHub に新しいバージョンがあります。ゲームは中断されません。",

@@ -11,6 +11,7 @@ mod input;
 mod logging;
 mod paths;
 mod pipeline;
+mod recomp_cli;
 mod runtime;
 mod ui;
 mod updater;
@@ -22,6 +23,9 @@ fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--apply-update") {
         std::process::exit(updater::install::run_helper(&args));
+    }
+    if let Some(code) = recomp_cli::try_run(&args) {
+        std::process::exit(code);
     }
 
     let default_paths = paths::AppPaths::new(paths::AppPaths::default_data_root());

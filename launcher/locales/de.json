@@ -411,6 +411,7 @@
   "diag.empty": "Keine Einträge in dieser Kategorie.",
   "updates.title": "Aktualisierungen",
   "updates.subtitle": "Offizielle Releases kommen von GitHub. Nichts wird ohne Ihre Bestätigung installiert.",
+  "updates.hosted": "RecompLauncher hält diese Installation aktuell. Der eingebaute Updater bleibt aus, solange das Spiel über RecompLauncher gestartet wird.",
   "updates.available": "Update verfügbar",
   "updates.experimental": "Experimentell",
   "updates.notice": "Eine neuere Version liegt auf GitHub. Das Spiel wird nicht unterbrochen.",

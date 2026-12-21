@@ -411,6 +411,7 @@
   "diag.empty": "Nessun record in questa categoria.",
   "updates.title": "Aggiornamenti",
   "updates.subtitle": "Le release ufficiali arrivano da GitHub. Nulla viene installato senza la tua conferma.",
+  "updates.hosted": "RecompLauncher mantiene aggiornata questa installazione. L aggiornamento interno resta spento mentre il gioco viene avviato da RecompLauncher.",
   "updates.available": "Aggiornamento disponibile",
   "updates.experimental": "Sperimentale",
   "updates.notice": "C'è una versione più recente su GitHub. Il gioco non viene interrotto.",

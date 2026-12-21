@@ -411,6 +411,7 @@
   "diag.empty": "Geen records in deze categorie.",
   "updates.title": "Updates",
   "updates.subtitle": "Officiële releases komen van GitHub. Niets wordt geïnstalleerd zonder uw bevestiging.",
+  "updates.hosted": "RecompLauncher houdt deze installatie up-to-date. De ingebouwde updater blijft uit zolang het spel vanuit RecompLauncher wordt gestart.",
   "updates.available": "Update beschikbaar",
   "updates.experimental": "Experimenteel",
   "updates.notice": "Er staat een nieuwere versie op GitHub. Het spel wordt niet onderbroken.",

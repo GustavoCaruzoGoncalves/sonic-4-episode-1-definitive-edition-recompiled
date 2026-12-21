@@ -411,6 +411,7 @@
   "diag.empty": "В этой категории нет записей.",
   "updates.title": "Обновления",
   "updates.subtitle": "Официальные релизы берутся с GitHub. Ничего не устанавливается без вашего подтверждения.",
+  "updates.hosted": "RecompLauncher обновляет эту установку. Встроенное обновление отключено, пока игра запускается из RecompLauncher.",
   "updates.available": "Доступно обновление",
   "updates.experimental": "Экспериментальная",
   "updates.notice": "На GitHub есть новая версия. Игра не прерывается.",

@@ -45,6 +45,17 @@ pub fn render_updates(app: &mut LauncherApp, ui: &mut egui::Ui) {
     let subtitle = i18n::t("updates.subtitle");
     theme::section_heading(ui, &title, &subtitle);
 
+    if crate::recomp_cli::hosted_by_recomplauncher() {
+        theme::card_frame().show(ui, |ui| {
+            ui.label(
+                RichText::new(i18n::t("updates.hosted"))
+                    .size(16.0)
+                    .color(theme::TEXT_PRIMARY),
+            );
+        });
+        return;
+    }
+
     let (badge, color) = status_badge(&snap.status);
     theme::card_frame().show(ui, |ui| {
         ui.horizontal(|ui| {

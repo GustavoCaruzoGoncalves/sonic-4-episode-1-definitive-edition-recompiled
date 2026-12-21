@@ -11,6 +11,12 @@ pub struct AppPaths {
 
 impl AppPaths {
     pub fn default_data_root() -> PathBuf {
+        if let Ok(hosted) = std::env::var("RECOMPLAUNCHER_DATA") {
+            let trimmed = hosted.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed);
+            }
+        }
         if let Some(local) = dirs::data_local_dir() {
             return local.join("Sonic4Recomp");
         }
@@ -77,17 +83,29 @@ impl AppPaths {
     }
 
     pub fn shader_cache_dir(&self) -> PathBuf {
-        self.data_root.join("ShaderCache")
+        if hosted_data_root() {
+            self.data_root.join("cache").join("shaders")
+        } else {
+            self.data_root.join("ShaderCache")
+        }
     }
 
     /// Cache of the downloaded RPCS3 `key_vault` sources. Not a user keys file.
     pub fn platform_cache_dir(&self) -> PathBuf {
-        self.data_root.join("Cache").join("rpcs3-keyvault")
+        self.cache_root().join("rpcs3-keyvault")
     }
 
     /// Application-generated INI consumed by the runtime EDAT reader.
     pub fn platform_runtime_ini(&self) -> PathBuf {
-        self.data_root.join("Cache").join("platform_runtime.ini")
+        self.cache_root().join("platform_runtime.ini")
+    }
+
+    fn cache_root(&self) -> PathBuf {
+        if hosted_data_root() {
+            self.data_root.join("cache")
+        } else {
+            self.data_root.join("Cache")
+        }
     }
 
     pub fn pipeline_cache_file(&self) -> PathBuf {
@@ -105,7 +123,7 @@ impl AppPaths {
             self.launcher_logs_dir(),
             self.shader_cache_dir(),
             self.backups_dir(),
-            self.data_root.join("Cache"),
+            self.cache_root(),
         ] {
             fs::create_dir_all(dir)?;
         }
@@ -171,6 +189,13 @@ impl DiscoveredToolchain {
         }
         tc
     }
+}
+
+fn hosted_data_root() -> bool {
+    std::env::var("RECOMPLAUNCHER_DATA")
+        .ok()
+        .map(|value| !value.trim().is_empty())
+        .unwrap_or(false)
 }
 
 /// Prevents path traversal when building subdirectories from user/metadata strings.

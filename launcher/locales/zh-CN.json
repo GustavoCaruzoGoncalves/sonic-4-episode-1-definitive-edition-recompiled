@@ -411,6 +411,7 @@
   "diag.empty": "此类别中没有记录。",
   "updates.title": "更新",
   "updates.subtitle": "官方版本来自 GitHub。未经您确认不会安装任何内容。",
+  "updates.hosted": "RecompLauncher 会保持此安装为最新。从 RecompLauncher 启动时，内置更新程序保持关闭。",
   "updates.available": "有可用更新",
   "updates.experimental": "实验版",
   "updates.notice": "GitHub 上有新版本。游戏不会被中断。",

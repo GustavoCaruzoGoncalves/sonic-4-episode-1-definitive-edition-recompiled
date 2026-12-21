@@ -1,0 +1,147 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Sonic 4 Episode 1 Definitive Edition Recompiled",
+  "repo": "GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Sonic the Hedgehog 4: Episode I EU copy (NPEB00153): the PSN .pkg, or a ZIP with the .pkg and its .rap.",
+      "help": "The first setup needs a network connection. No .keys file is requested.",
+      "formats": [
+        { "type": "file", "extensions": ["pkg"], "requires": ["rap"] },
+        { "type": "file", "extensions": ["zip"] }
+      ],
+      "check": { "ids": ["NPEB00153"] }
+    },
+    {
+      "id": "rap",
+      "label": "The .rap licence for that PSN copy (EP0177-NPEB00153_00-SONICDL000000000.rap).",
+      "help": "Asked only when you pick a .pkg. A ZIP that already contains the matching .rap does not need this file.",
+      "role": "other",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["rap"] }]
+    }
+  ],
+  "start": {
+    "program": [
+      "Sonic4RecompLauncher.exe",
+      "Sonic4-Recompiled-Linux-x86_64.AppImage",
+      "Sonic4RecompLauncher"
+    ],
+    "args": ["--recomplauncher-play", "--data={data}"]
+  },
+  "prepare": {
+    "program": [
+      "Sonic4RecompLauncher.exe",
+      "Sonic4-Recompiled-Linux-x86_64.AppImage",
+      "Sonic4RecompLauncher"
+    ],
+    "args": [
+      "--recomplauncher-prepare",
+      "--game={input:game}",
+      "--rap={input:rap}",
+      "--data={data}"
+    ],
+    "label": "Decrypt and prepare your PKG and RAP",
+    "done": ["{data}/Games/NPEB00153/Prepared/self/EU_Retail.ELF"],
+    "keeps_copy": true
+  },
+  "saves": [
+    "{data}/Games/NPEB00153/Prepared/state/dev_hdd0/home/00000001/savedata"
+  ],
+  "android_saves_shared": true,
+  "config": [
+    {
+      "id": "main",
+      "format": "toml",
+      "file": [{ "path": "{data}/Config/launcher_config.toml" }],
+      "new": {
+        "schema_version": "1",
+        "first_launch_completed": "true",
+        "selected_title_id": "\"NPEB00153\""
+      }
+    }
+  ],
+  "settings": [
+    {
+      "id": "display",
+      "label": "Display",
+      "help": "Windowed or borderless fullscreen.",
+      "group": "Graphics",
+      "choices": [
+        { "label": "Windowed", "set": { "global_graphics/display_mode": "\"Windowed\"" } },
+        { "label": "Borderless", "set": { "global_graphics/display_mode": "\"BorderlessFullscreen\"" } }
+      ],
+      "defaults": { "global_graphics/display_mode": "\"Windowed\"" }
+    },
+    {
+      "id": "backend",
+      "label": "Graphics backend",
+      "help": "Vulkan is the default. OpenGL is available when Vulkan is not usable.",
+      "group": "Graphics",
+      "choices": [
+        { "label": "Vulkan", "set": { "global_graphics/backend": "\"Vulkan\"" } },
+        { "label": "OpenGL", "set": { "global_graphics/backend": "\"OpenGL\"" } }
+      ],
+      "defaults": { "global_graphics/backend": "\"Vulkan\"" }
+    },
+    {
+      "id": "resolution",
+      "label": "Resolution",
+      "help": "Internal window size used by the runtime.",
+      "group": "Graphics",
+      "choices": [
+        { "label": "1280x720", "set": { "global_graphics/width": "1280", "global_graphics/height": "720" } },
+        { "label": "1920x1080", "set": { "global_graphics/width": "1920", "global_graphics/height": "1080" } },
+        { "label": "2560x1440", "set": { "global_graphics/width": "2560", "global_graphics/height": "1440" } }
+      ],
+      "defaults": { "global_graphics/width": "1920", "global_graphics/height": "1080" }
+    },
+    {
+      "id": "present",
+      "label": "V-Sync",
+      "help": "FIFO waits for the display. Mailbox keeps the newest frame. Immediate does not wait.",
+      "group": "Graphics",
+      "choices": [
+        { "label": "On (FIFO)", "set": { "global_graphics/present_mode": "\"Fifo\"" } },
+        { "label": "Mailbox", "set": { "global_graphics/present_mode": "\"Mailbox\"" } },
+        { "label": "Off", "set": { "global_graphics/present_mode": "\"Immediate\"" } }
+      ],
+      "defaults": { "global_graphics/present_mode": "\"Mailbox\"" }
+    },
+    {
+      "id": "audio",
+      "label": "Audio",
+      "help": "Turns game audio on or off.",
+      "group": "Audio",
+      "choices": [
+        { "label": "On", "set": { "global_audio/enabled": "true" } },
+        { "label": "Off", "set": { "global_audio/enabled": "false" } }
+      ],
+      "defaults": { "global_audio/enabled": "true" }
+    }
+  ],
+  "folders": {
+    "game": [{ "path": "{data}/Games/NPEB00153/Prepared" }],
+    "logs": [
+      { "path": "{data}/Launcher/Logs" },
+      { "path": "{data}/Games/NPEB00153/Logs" }
+    ],
+    "cache": [{ "path": "{data}/cache" }]
+  },
+  "looks": {
+    "graphics_key": "global_graphics/backend",
+    "in": "main"
+  },
+  "mods": false,
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.0", "opengl": "3.3" } },
+    "linux": { "graphics": { "vulkan": "1.0", "opengl": "3.3" } },
+    "minimum": {
+      "os": "Windows 10/11 x64, or Linux x86-64",
+      "gpu": "A GPU with Vulkan or OpenGL 3.3"
+    },
+    "notes": "Android needs Android 10+, ARM64 and Vulkan. EU edition only (NPEB00153)."
+  }
+}

@@ -218,6 +218,9 @@ impl UpdateController {
     }
 
     pub fn tick(&mut self, settings: &UpdateSettings, logger: &AppLogger) {
+        if crate::recomp_cli::hosted_by_recomplauncher() {
+            return;
+        }
         self.recompute_if_channel_changed(settings);
         if let Ok(mut guard) = self.shared.lock() {
             if guard.schedule_retry {
@@ -245,6 +248,9 @@ impl UpdateController {
     }
 
     pub fn check_now(&mut self, settings: &UpdateSettings, logger: &AppLogger) {
+        if crate::recomp_cli::hosted_by_recomplauncher() {
+            return;
+        }
         self.start_check(settings, logger, true);
     }
 
@@ -253,6 +259,9 @@ impl UpdateController {
     }
 
     pub fn notification_visible(&self, settings: &UpdateSettings) -> bool {
+        if crate::recomp_cli::hosted_by_recomplauncher() {
+            return false;
+        }
         let snap = self.snapshot();
         if snap.status != UpdateStatus::UpdateAvailable || snap.latest_version.is_empty() {
             return false;
@@ -279,6 +288,9 @@ impl UpdateController {
         logger: &AppLogger,
         game_running: bool,
     ) -> Result<(), String> {
+        if crate::recomp_cli::hosted_by_recomplauncher() {
+            return Err(crate::i18n::t("updates.hosted"));
+        }
         if game_running {
             return Err(crate::i18n::t("updates.err_game_running"));
         }

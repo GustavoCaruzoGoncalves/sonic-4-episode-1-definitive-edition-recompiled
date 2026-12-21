@@ -574,6 +574,7 @@ impl GraphicsConfig {
 
 /// Real audio settings connected to `cellAudio.c`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AudioConfig {
     pub enabled: bool,           // false -> PS3_NO_AUDIO=1
     pub muted: bool,             // true -> PS3_MUTE=1
@@ -594,6 +595,7 @@ impl Default for AudioConfig {
 
 /// Real input settings connected to `cellPad.c`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct InputConfig {
     pub keyboard_enabled: bool, // false -> PAD_NO_KEYBOARD=1
     pub enter_button: EnterButton,
@@ -611,6 +613,7 @@ impl Default for InputConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WindowPrefs {
     pub width: f32,
     pub height: f32,
@@ -688,6 +691,7 @@ impl Default for UpdateSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LauncherConfig {
     pub schema_version: u32,
     pub first_launch_completed: bool,
@@ -799,6 +803,12 @@ impl LauncherConfig {
     }
 
     pub fn effective_paths(&self) -> AppPaths {
+        if let Ok(hosted) = std::env::var("RECOMPLAUNCHER_DATA") {
+            let trimmed = hosted.trim();
+            if !trimmed.is_empty() {
+                return AppPaths::new(PathBuf::from(trimmed));
+            }
+        }
         if let Some(ref custom) = self.custom_data_dir {
             let p = PathBuf::from(custom);
             if !custom.trim().is_empty() {
