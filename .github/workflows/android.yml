@@ -33,7 +33,11 @@ jobs:
       - name: Build libsonic4prep.so
         run: |
           BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          # ring/cc look for aarch64-linux-android-clang. NDK 28 only ships the
+          # API-level wrappers, so point the C compiler and archiver at those.
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android29-clang"
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android29-clang"
+          export AR_aarch64_linux_android="$BIN/llvm-ar"
           (cd android/prepffi && cargo build --locked --release --target aarch64-linux-android)
           mkdir -p build/android/jniLibs/arm64-v8a
           "$BIN/clang" --target=aarch64-linux-android29 -shared -fPIC -O2 -Wall \

@@ -88,6 +88,9 @@ cmake -S "$REPO_DIR/runtime/android/ps3-native" -B "$MAIN_BUILD" "${COMMON[@]}" 
 cmake --build "$MAIN_BUILD" --target ps3-native-module --parallel "$JOBS"
 
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android29-clang"
+# ring/cc look for aarch64-linux-android-clang. NDK 28 only ships API-level wrappers.
+export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android29-clang"
+export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
 (
     cd "$REPO_DIR/android/prepffi"
     cargo build --release --target aarch64-linux-android

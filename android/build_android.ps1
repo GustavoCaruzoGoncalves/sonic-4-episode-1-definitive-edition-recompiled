@@ -106,6 +106,9 @@ Run 'libmain build' { & $CMake --build $MainBuild --target ps3-native-module @pa
 # 4. libsonic4prep.so -------------------------------------------------------------------
 $Ffi = Join-Path $Here 'prepffi'
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = Join-Path $NdkBin 'aarch64-linux-android29-clang.cmd'
+# ring/cc look for aarch64-linux-android-clang. NDK 28 only ships API-level wrappers.
+$env:CC_aarch64_linux_android = Join-Path $NdkBin 'aarch64-linux-android29-clang.cmd'
+$env:AR_aarch64_linux_android = Join-Path $NdkBin 'llvm-ar.exe'
 Push-Location $Ffi
 try { Run 'prepffi cargo build' { cargo build --release --locked --target aarch64-linux-android } } finally { Pop-Location }
 $PrepSo = Join-Path $BuildDir 'libsonic4prep.so'
