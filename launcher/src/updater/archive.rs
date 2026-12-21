@@ -9,8 +9,14 @@ use std::io::copy;
 use std::path::{Component, Path};
 use zip::ZipArchive;
 
+#[cfg(target_os = "windows")]
 pub const LAUNCHER_EXE: &str = "Sonic4RecompLauncher.exe";
+#[cfg(not(target_os = "windows"))]
+pub const LAUNCHER_EXE: &str = "Sonic4RecompLauncher";
+#[cfg(target_os = "windows")]
 pub const RUNTIME_EXE: &str = "Runtime/ps3-native-module.exe";
+#[cfg(not(target_os = "windows"))]
+pub const RUNTIME_EXE: &str = "Runtime/ps3-native";
 const MAX_ENTRIES: usize = 64;
 const MAX_UNCOMPRESSED: u64 = 256 * 1024 * 1024;
 const MAX_RATIO: u64 = 80;
@@ -35,11 +41,11 @@ pub fn inspect_and_extract(
     expected_version: &str,
 ) -> Result<Vec<PackageFile>, ArchiveError> {
     let file = File::open(zip_path)
-        .map_err(|e| ArchiveError(format!("Não foi possível abrir o ZIP: {e}")))?;
+        .map_err(|e| ArchiveError(crate::i18n::tf("archive.open_fail", &[("err", &e.to_string())])))?;
     let mut archive = ZipArchive::new(file)
-        .map_err(|_| ArchiveError("O arquivo baixado não é um ZIP válido.".into()))?;
+        .map_err(|_| ArchiveError(crate::i18n::t("archive.invalid")))?;
     if archive.len() > MAX_ENTRIES {
-        return Err(ArchiveError("O ZIP tem entradas demais.".into()));
+        return Err(ArchiveError(crate::i18n::t("archive.too_many")));
     }
 
     let mut planned: Vec<PackageFile> = Vec::new();
@@ -47,37 +53,37 @@ pub fn inspect_and_extract(
     for i in 0..archive.len() {
         let entry = archive
             .by_index(i)
-            .map_err(|e| ArchiveError(format!("Entrada ZIP ilegível: {e}")))?;
+            .map_err(|e| ArchiveError(crate::i18n::tf("archive.entry_fail", &[("err", &e.to_string())])))?;
         let raw_name = entry.name().replace('\\', "/");
         if raw_name.ends_with('/') {
             continue;
         }
         if entry.encrypted() {
-            return Err(ArchiveError("O ZIP está criptografado.".into()));
+            return Err(ArchiveError(crate::i18n::t("archive.encrypted")));
         }
         let canonical = validate_entry_name(&raw_name)?;
         if planned
             .iter()
             .any(|p| p.relative.eq_ignore_ascii_case(&canonical))
         {
-            return Err(ArchiveError(format!("Entrada duplicada: {canonical}")));
+            return Err(ArchiveError(crate::i18n::tf(
+                "archive.duplicate",
+                &[("name", &canonical)],
+            )));
         }
         let uncompressed = entry.size();
         let compressed = entry.compressed_size().max(1);
         total_uncompressed = total_uncompressed.saturating_add(uncompressed);
         if uncompressed > MAX_UNCOMPRESSED || total_uncompressed > MAX_UNCOMPRESSED {
-            return Err(ArchiveError(
-                "O ZIP expandido passa do limite de tamanho.".into(),
-            ));
+            return Err(ArchiveError(crate::i18n::t("archive.too_big")));
         }
         if uncompressed > 8 * 1024 * 1024 && uncompressed / compressed > MAX_RATIO {
-            return Err(ArchiveError(
-                "O ZIP tem uma taxa de compressão inesperada.".into(),
-            ));
+            return Err(ArchiveError(crate::i18n::t("archive.ratio")));
         }
         if is_symlink(entry.unix_mode()) {
-            return Err(ArchiveError(format!(
-                "Link simbólico recusado: {canonical}"
+            return Err(ArchiveError(crate::i18n::tf(
+                "archive.symlink",
+                &[("name", &canonical)],
             )));
         }
         planned.push(PackageFile {
@@ -87,26 +93,26 @@ pub fn inspect_and_extract(
 
     if !planned.iter().any(|p| p.relative == LAUNCHER_EXE) {
         return Err(ArchiveError(
-            "O ZIP não contém Sonic4RecompLauncher.exe.".into(),
+            crate::i18n::t("archive.missing_launcher"),
         ));
     }
     if !planned.iter().any(|p| p.relative == RUNTIME_EXE) {
         return Err(ArchiveError(
-            "O ZIP não contém Runtime/ps3-native-module.exe.".into(),
+            crate::i18n::t("archive.missing_runtime"),
         ));
     }
 
     if staging.exists() {
         fs::remove_dir_all(staging)
-            .map_err(|e| ArchiveError(format!("Não foi possível limpar o staging: {e}")))?;
+            .map_err(|e| ArchiveError(crate::i18n::tf("pipeline.error", &[("err", &e.to_string())])))?;
     }
     fs::create_dir_all(staging)
-        .map_err(|e| ArchiveError(format!("Não foi possível criar o staging: {e}")))?;
+        .map_err(|e| ArchiveError(crate::i18n::tf("pipeline.error", &[("err", &e.to_string())])))?;
 
     for i in 0..archive.len() {
         let mut entry = archive
             .by_index(i)
-            .map_err(|e| ArchiveError(format!("Entrada ZIP ilegível: {e}")))?;
+            .map_err(|e| ArchiveError(crate::i18n::tf("archive.entry_fail", &[("err", &e.to_string())])))?;
         let raw_name = entry.name().replace('\\', "/");
         if raw_name.ends_with('/') {
             continue;
@@ -121,25 +127,26 @@ pub fn inspect_and_extract(
             .create_new(true)
             .write(true)
             .open(&dest)
-            .map_err(|e| ArchiveError(format!("Falha ao extrair {canonical}: {e}")))?;
+            .map_err(|e| ArchiveError(crate::i18n::tf("pipeline.error", &[("err", &e.to_string())])))?;
         copy(&mut entry, &mut out)
-            .map_err(|e| ArchiveError(format!("Falha ao extrair {canonical}: {e}")))?;
+            .map_err(|e| ArchiveError(crate::i18n::tf("pipeline.error", &[("err", &e.to_string())])))?;
     }
 
     if let Some(meta) = planned.iter().find(|p| p.relative == "version.json") {
         let text = fs::read_to_string(staging.join("version.json"))
-            .map_err(|e| ArchiveError(format!("version.json ilegível: {e}")))?;
+            .map_err(|e| ArchiveError(crate::i18n::tf("pipeline.error", &[("err", &e.to_string())])))?;
         match version_from_metadata(&text) {
             Some(found) if found == expected_version => {}
             Some(found) => {
-                return Err(ArchiveError(format!(
-                    "version.json diz {found}, mas a release é {expected_version}."
+                return Err(ArchiveError(crate::i18n::tf(
+                    "archive.version_mismatch",
+                    &[("found", &found), ("expected", expected_version)],
                 )))
             }
             None => {
                 let _ = meta;
                 return Err(ArchiveError(
-                    "version.json não tem uma versão semver (hash ou timestamp não servem).".into(),
+                    crate::i18n::t("archive.version_bad"),
                 ));
             }
         }
@@ -147,11 +154,99 @@ pub fn inspect_and_extract(
 
     let launcher = staging.join(LAUNCHER_EXE);
     if fs::metadata(&launcher).map(|m| m.len()).unwrap_or(0) == 0 {
-        return Err(ArchiveError("Sonic4RecompLauncher.exe está vazio.".into()));
+        return Err(ArchiveError(crate::i18n::t("archive.empty_launcher")));
     }
-    let runtime = staging.join("Runtime").join("ps3-native-module.exe");
+    let runtime = staging.join(RUNTIME_EXE.replace('/', std::path::MAIN_SEPARATOR_STR));
     if fs::metadata(&runtime).map(|m| m.len()).unwrap_or(0) == 0 {
-        return Err(ArchiveError("ps3-native-module.exe está vazio.".into()));
+        return Err(ArchiveError(crate::i18n::t("archive.empty_runtime")));
+    }
+    Ok(planned)
+}
+
+/// Extracts a Linux portable `.tar.gz` after the same path allowlist used for ZIP updates.
+pub fn inspect_and_extract_tar_gz(
+    tar_path: &Path,
+    staging: &Path,
+    expected_version: &str,
+) -> Result<Vec<PackageFile>, ArchiveError> {
+    let listing = std::process::Command::new("tar")
+        .args(["-tzf", &tar_path.to_string_lossy()])
+        .output()
+        .map_err(|e| ArchiveError(crate::i18n::tf("archive.open_fail", &[("err", &e.to_string())])))?;
+    if !listing.status.success() {
+        return Err(ArchiveError(crate::i18n::t("archive.invalid")));
+    }
+    let text = String::from_utf8_lossy(&listing.stdout);
+    let mut planned: Vec<PackageFile> = Vec::new();
+    for raw in text.lines() {
+        let raw_name = raw.trim().trim_end_matches('/').replace('\\', "/");
+        if raw_name.is_empty() {
+            continue;
+        }
+        // Portable archives wrap files in a single top-level directory.
+        let relative = raw_name
+            .split_once('/')
+            .map(|(_, rest)| rest)
+            .filter(|rest| !rest.is_empty())
+            .unwrap_or(raw_name.as_str());
+        if relative.is_empty() || raw_name.ends_with('/') {
+            continue;
+        }
+        let canonical = validate_entry_name(relative)?;
+        if planned.iter().any(|p| p.relative == canonical) {
+            return Err(ArchiveError(crate::i18n::tf(
+                "archive.duplicate",
+                &[("name", &canonical)],
+            )));
+        }
+        planned.push(PackageFile {
+            relative: canonical,
+        });
+    }
+    if planned.len() > MAX_ENTRIES {
+        return Err(ArchiveError(crate::i18n::t("archive.too_many")));
+    }
+    if !planned.iter().any(|p| p.relative == LAUNCHER_EXE) {
+        return Err(ArchiveError(crate::i18n::t("archive.missing_launcher")));
+    }
+    if !planned.iter().any(|p| p.relative == RUNTIME_EXE) {
+        return Err(ArchiveError(crate::i18n::t("archive.missing_runtime")));
+    }
+    if staging.exists() {
+        fs::remove_dir_all(staging)
+            .map_err(|e| ArchiveError(crate::i18n::tf("pipeline.error", &[("err", &e.to_string())])))?;
+    }
+    fs::create_dir_all(staging)
+        .map_err(|e| ArchiveError(crate::i18n::tf("pipeline.error", &[("err", &e.to_string())])))?;
+    let extract = std::process::Command::new("tar")
+        .args([
+            "-xzf",
+            &tar_path.to_string_lossy(),
+            "-C",
+            &staging.to_string_lossy(),
+            "--strip-components=1",
+        ])
+        .output()
+        .map_err(|e| ArchiveError(e.to_string()))?;
+    if !extract.status.success() {
+        return Err(ArchiveError(crate::i18n::t("archive.invalid")));
+    }
+    if let Some(meta) = planned.iter().find(|p| p.relative == "version.json") {
+        let text = fs::read_to_string(staging.join("version.json"))
+            .map_err(|e| ArchiveError(crate::i18n::tf("pipeline.error", &[("err", &e.to_string())])))?;
+        match version_from_metadata(&text) {
+            Some(found) if found == expected_version => {}
+            Some(found) => {
+                return Err(ArchiveError(crate::i18n::tf(
+                    "archive.version_mismatch",
+                    &[("found", &found), ("expected", expected_version)],
+                )))
+            }
+            None => {
+                let _ = meta;
+                return Err(ArchiveError(crate::i18n::t("archive.version_bad")));
+            }
+        }
     }
     Ok(planned)
 }
@@ -174,11 +269,11 @@ pub fn version_from_metadata(text: &str) -> Option<String> {
 
 fn validate_entry_name(raw: &str) -> Result<String, ArchiveError> {
     if raw.is_empty() || raw.contains('\0') || raw.contains(':') {
-        return Err(ArchiveError(format!("Caminho inválido no ZIP: {raw}")));
+        return Err(ArchiveError(crate::i18n::tf("archive.bad_path", &[("name", raw)])));
     }
     let path = Path::new(raw);
     if path.is_absolute() {
-        return Err(ArchiveError(format!("Caminho absoluto recusado: {raw}")));
+        return Err(ArchiveError(crate::i18n::tf("archive.abs_path", &[("name", raw)])));
     }
     let mut parts: Vec<String> = Vec::new();
     for comp in path.components() {
@@ -186,24 +281,24 @@ fn validate_entry_name(raw: &str) -> Result<String, ArchiveError> {
             Component::Normal(s) => {
                 let s = s.to_string_lossy();
                 if s == "." || s == ".." || s.contains("..") {
-                    return Err(ArchiveError(format!("Caminho inválido no ZIP: {raw}")));
+                    return Err(ArchiveError(crate::i18n::tf("archive.bad_path", &[("name", raw)])));
                 }
                 parts.push(s.to_string());
             }
-            _ => return Err(ArchiveError(format!("Caminho inválido no ZIP: {raw}"))),
+            _ => return Err(ArchiveError(crate::i18n::tf("archive.bad_path", &[("name", raw)]))),
         }
     }
     if parts.is_empty() {
-        return Err(ArchiveError(format!("Caminho inválido no ZIP: {raw}")));
+        return Err(ArchiveError(crate::i18n::tf("archive.bad_path", &[("name", raw)])));
     }
     let joined = parts.join("/");
     canonicalize_allowed(&joined)
-        .ok_or_else(|| ArchiveError(format!("Arquivo inesperado no pacote: {joined}")))
+        .ok_or_else(|| ArchiveError(crate::i18n::tf("archive.unexpected", &[("name", &joined)])))
 }
 
 fn canonicalize_allowed(relative: &str) -> Option<String> {
     let lower = relative.to_ascii_lowercase();
-    if lower == "sonic4recomplauncher.exe" {
+    if lower == "sonic4recomplauncher.exe" || lower == "sonic4recomplauncher" {
         return Some(LAUNCHER_EXE.to_string());
     }
     if lower == "readme.txt" {
@@ -212,7 +307,13 @@ fn canonicalize_allowed(relative: &str) -> Option<String> {
     if lower == "version.json" {
         return Some("version.json".to_string());
     }
-    if lower == "runtime/ps3-native-module.exe" {
+    if lower == "install-kind.json" {
+        return Some("install-kind.json".to_string());
+    }
+    if lower == "check-deps.sh" {
+        return Some("check-deps.sh".to_string());
+    }
+    if lower == "runtime/ps3-native-module.exe" || lower == "runtime/ps3-native" {
         return Some(RUNTIME_EXE.to_string());
     }
     if let Some(rest) = lower.strip_prefix("runtime/") {
@@ -271,7 +372,7 @@ fn ensure_inside(root: &Path, candidate_parent: &Path) -> Result<(), ArchiveErro
         .map_err(|e| ArchiveError(e.to_string()))?;
     if !parent.starts_with(&root) {
         return Err(ArchiveError(
-            "Extração bloqueada: o caminho sai da pasta de staging.".into(),
+            crate::i18n::t("archive.escape"),
         ));
     }
     Ok(())
@@ -345,8 +446,10 @@ mod tests {
 
         let bad = dir.join("bad.zip");
         fs::write(&bad, b"NOT A ZIP ARCHIVE").unwrap();
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::set_language("en");
         let err = inspect_and_extract(&bad, &dir.join("staging-bad"), "0.2.0").unwrap_err();
-        assert!(err.0.contains("não é um ZIP"), "{}", err.0);
+        assert!(err.0.to_ascii_lowercase().contains("not a valid zip"), "{}", err.0);
 
         let slip = zip_from(
             &dir,
@@ -355,7 +458,8 @@ mod tests {
         );
         let err = inspect_and_extract(&slip, &dir.join("staging-slip"), "0.2.0").unwrap_err();
         assert!(
-            err.0.contains("inválido") || err.0.contains("inesperado"),
+            err.0.to_ascii_lowercase().contains("invalid")
+                || err.0.to_ascii_lowercase().contains("unexpected"),
             "{}",
             err.0
         );
@@ -381,7 +485,8 @@ mod tests {
         );
         let err = inspect_and_extract(&script, &dir.join("staging-script"), "0.2.0").unwrap_err();
         assert!(
-            err.0.contains("inesperado") || err.0.contains("inválido"),
+            err.0.to_ascii_lowercase().contains("invalid")
+                || err.0.to_ascii_lowercase().contains("unexpected"),
             "{}",
             err.0
         );

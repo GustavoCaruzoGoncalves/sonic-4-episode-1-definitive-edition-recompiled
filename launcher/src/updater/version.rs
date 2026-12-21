@@ -35,6 +35,7 @@ impl SemVer {
             .strip_prefix('v')
             .or_else(|| raw.strip_prefix('V'))
             .unwrap_or(raw);
+        let stripped = strip_platform_suffix(stripped);
         if looks_like_timestamp(raw) || looks_like_timestamp(stripped) {
             return Err(VersionReject::Timestamp);
         }
@@ -65,6 +66,15 @@ impl SemVer {
     pub fn is_prerelease(&self) -> bool {
         !self.pre.is_empty()
     }
+}
+
+fn strip_platform_suffix(input: &str) -> &str {
+    for suffix in ["-linux", "-windows", "-android"] {
+        if let Some(stripped) = input.strip_suffix(suffix) {
+            return stripped;
+        }
+    }
+    input
 }
 
 impl PartialOrd for SemVer {
@@ -232,6 +242,17 @@ mod tests {
         let v = SemVer::parse("v0.1.0-alpha.1").unwrap();
         assert_eq!(v.display(), "0.1.0-alpha.1");
         assert!(v.is_prerelease());
+    }
+
+    #[test]
+    fn platform_release_tags_parse_to_the_same_beta_version() {
+        let linux = SemVer::parse("v0.9.0-beta.1-linux").unwrap();
+        let windows = SemVer::parse("v0.9.0-beta.1-windows").unwrap();
+        let android = SemVer::parse("v0.9.0-beta.1-android").unwrap();
+        assert_eq!(linux.display(), "0.9.0-beta.1");
+        assert_eq!(linux, windows);
+        assert_eq!(windows, android);
+        assert!(linux.is_prerelease());
     }
 
     #[test]

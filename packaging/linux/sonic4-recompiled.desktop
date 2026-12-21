@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Sonic 4 Recompiled
+GenericName=Game Launcher
+Comment=Beta launcher for the unofficial Sonic the Hedgehog 4 Episode I recompilation
+Comment[pt_BR]=Launcher Beta da recompilação não oficial de Sonic the Hedgehog 4 Episode I
+Exec=sonic4-recompiled
+Icon=sonic4-recompiled
+Terminal=false
+Categories=Game;ActionGame;
+Keywords=Sonic;PS3;Recomp;Launcher;
+StartupNotify=true
+StartupWMClass=Sonic4RecompLauncher

@@ -1,0 +1,29 @@
+#!/bin/sh
+# Desktop/menu wrapper for the installed Sonic 4 Recompiled launcher.
+set -eu
+
+PREFIX="${SONIC4_PREFIX:-/opt/sonic4-recompiled}"
+LAUNCHER="$PREFIX/Sonic4RecompLauncher"
+RUNTIME="$PREFIX/Runtime/ps3-native"
+
+if [ ! -x "$LAUNCHER" ]; then
+    echo "Sonic 4 Recompiled: launcher not found at $LAUNCHER" >&2
+    exit 1
+fi
+if [ ! -x "$RUNTIME" ]; then
+    echo "Sonic 4 Recompiled: game runtime not found at $RUNTIME" >&2
+    exit 1
+fi
+
+missing="$(ldd "$RUNTIME" 2>/dev/null | awk '/not found/ {print $1}' || true)"
+if [ -n "$missing" ]; then
+    echo "Sonic 4 Recompiled cannot start because required libraries are missing:" >&2
+    echo "$missing" | sed 's/^/  - /' >&2
+    echo "Install the missing packages with your distribution package manager and try again." >&2
+    echo "Debian/Ubuntu/Mint: sudo apt install libsdl2-2.0-0 libvulkan1 libgl1 libopengl0 libspirv-cross-c-shared0" >&2
+    echo "Fedora: sudo dnf install SDL2 vulkan-loader mesa-libGL spirv-cross" >&2
+    exit 1
+fi
+
+export SONIC4_INSTALL_KIND="${SONIC4_INSTALL_KIND:-linux-installed}"
+exec "$LAUNCHER" "$@"

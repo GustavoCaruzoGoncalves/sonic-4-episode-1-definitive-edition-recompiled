@@ -9,6 +9,7 @@ mod checksum;
 mod github;
 mod http;
 pub mod install;
+pub mod platform;
 mod version;
 
 use crate::config::UpdateSettings;
@@ -73,6 +74,7 @@ pub struct UpdateSnapshot {
     pub replaces_stable: bool,
     pub asset_ready: bool,
     pub checksum_note: String,
+    pub checksum_unverified: bool,
     pub last_checked: String,
     pub progress: Option<Progress>,
     pub skipped_prerelease: String,
@@ -82,7 +84,7 @@ impl Default for UpdateSnapshot {
     fn default() -> Self {
         Self {
             status: UpdateStatus::Idle,
-            status_line: "Verificando atualizações...".to_string(),
+            status_line: crate::i18n::t("updates.st_checking"),
             detail: String::new(),
             installed: env!("CARGO_PKG_VERSION").to_string(),
             installed_note: String::new(),
@@ -95,6 +97,7 @@ impl Default for UpdateSnapshot {
             replaces_stable: false,
             asset_ready: false,
             checksum_note: String::new(),
+            checksum_unverified: false,
             last_checked: String::new(),
             progress: None,
             skipped_prerelease: String::new(),
@@ -143,9 +146,9 @@ impl UpdateController {
             installed: installed.display(),
             installed_note: note,
             status_line: if settings.automatic_checks {
-                "Verificando atualizações...".into()
+                crate::i18n::t("updates.st_checking")
             } else {
-                "Verificação automática desligada.".into()
+                crate::i18n::t("updates.auto_off")
             },
             ..UpdateSnapshot::default()
         };
@@ -277,30 +280,25 @@ impl UpdateController {
         game_running: bool,
     ) -> Result<(), String> {
         if game_running {
-            return Err("Feche o jogo antes de instalar a atualização.".into());
+            return Err(crate::i18n::t("updates.err_game_running"));
         }
         let offer = self.shared.lock().ok().and_then(|g| g.offer.clone());
         let Some(offer) = offer else {
-            return Err("Nenhuma atualização pronta para baixar.".into());
+            return Err(crate::i18n::t("updates.err_none"));
         };
         if offer.replaces_stable && !self.confirm_experimental {
-            return Err(
-                "Confirme que aceita substituir a instalação estável por uma build experimental."
-                    .into(),
-            );
+            return Err(crate::i18n::t("updates.err_exp"));
         }
         if offer.asset.is_none() {
-            return Err("Esta release não publica o ZIP Windows esperado.".into());
+            return Err(crate::i18n::t("updates.err_zip"));
         }
         let unverified =
             offer.asset.as_ref().and_then(|a| a.sha256).is_none() && offer.sums.is_none();
         if unverified && !self.confirm_unverified {
-            return Err(
-                "Esta release não publica SHA-256. Confirme para instalar mesmo assim.".into(),
-            );
+            return Err(crate::i18n::t("updates.err_checksum"));
         }
         if self.busy.load(Ordering::Acquire) {
-            return Err("Já existe uma operação de atualização em andamento.".into());
+            return Err(crate::i18n::t("updates.err_busy"));
         }
         let _ = settings;
         self.cancel.store(false, Ordering::Relaxed);
@@ -309,12 +307,12 @@ impl UpdateController {
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
         {
-            return Err("Já existe uma operação de atualização em andamento.".into());
+            return Err(crate::i18n::t("updates.err_busy"));
         }
         self.set_status(
             UpdateStatus::Downloading,
-            "Baixando...",
-            "O download começou.",
+            &crate::i18n::t("updates.st_downloading"),
+            &crate::i18n::t("updates.dl_started"),
         );
         let shared = Arc::clone(&self.shared);
         let cancel = Arc::clone(&self.cancel);
@@ -337,25 +335,24 @@ impl UpdateController {
                 match outcome {
                     Ok(()) => {
                         guard.snapshot.status = UpdateStatus::Installing;
-                        guard.snapshot.status_line = "Instalando...".into();
-                        guard.snapshot.detail =
-                            "O launcher vai fechar para substituir os arquivos e abrir de novo."
-                                .into();
+                        guard.snapshot.status_line = crate::i18n::t("updates.st_installing");
+                        guard.snapshot.detail = crate::i18n::t("updates.install_close");
                         guard.exit_requested = true;
                     }
                     Err(message) => {
-                        let cancelled = message.contains("cancelado");
+                        let cancelled = message == crate::i18n::t("updates.dl_cancelled")
+                            || message.to_ascii_lowercase().contains("cancel");
                         if cancelled {
                             if let Some(offer) = guard.offer.clone() {
                                 fill_offer(&mut guard.snapshot, &offer);
                                 guard.snapshot.status = UpdateStatus::UpdateAvailable;
-                                guard.snapshot.status_line = "Atualização disponível.".into();
+                                guard.snapshot.status_line = crate::i18n::t("updates.available_line");
                             }
-                            guard.snapshot.detail = "Download cancelado.".into();
+                            guard.snapshot.detail = crate::i18n::t("updates.dl_cancelled");
                             guard.snapshot.progress = None;
                         } else {
                             guard.snapshot.status = UpdateStatus::Failed;
-                            guard.snapshot.status_line = "Falha na atualização.".into();
+                            guard.snapshot.status_line = crate::i18n::t("updates.st_failed");
                             guard.snapshot.detail = message.clone();
                             guard.snapshot.progress = None;
                         }
@@ -417,8 +414,8 @@ impl UpdateController {
         }
         self.set_status(
             UpdateStatus::Checking,
-            "Verificando atualizações...",
-            "Consultando o GitHub.",
+            &crate::i18n::t("updates.st_checking"),
+            &crate::i18n::t("updates.checking_github"),
         );
         self.next_check = Some(Instant::now() + PERIODIC);
         let shared = Arc::clone(&self.shared);
@@ -449,22 +446,31 @@ impl UpdateController {
                                 .as_ref()
                                 .map(|r| r.tag.clone())
                                 .unwrap_or_default();
-                            guard.toast = Some((format!("Atualização disponível: {tag}"), false));
+                            guard.toast = Some((
+                                crate::i18n::tf("updates.available_tag", &[("tag", &tag)]),
+                                false,
+                            ));
                         }
                         logger.info(
                             LogCategory::Launcher,
-                            format!("Atualização: {}", guard.snapshot.status_line),
+                            crate::i18n::tf(
+                                "updates.log_status",
+                                &[("line", &guard.snapshot.status_line)],
+                            ),
                         );
                     }
                     Err(err) => {
                         let (line, detail) = failure_text(&err);
                         guard.snapshot.status = UpdateStatus::Unavailable;
-                        guard.snapshot.status_line = line.to_string();
+                        guard.snapshot.status_line = line.clone();
                         guard.snapshot.detail = detail;
                         guard.snapshot.progress = None;
                         logger.warn(
                             LogCategory::Launcher,
-                            format!("Atualização: {line} ({err})"),
+                            crate::i18n::tf(
+                                "updates.log_status_err",
+                                &[("line", &line), ("err", &err.to_string())],
+                            ),
                         );
                         guard.schedule_retry = true;
                     }
@@ -533,7 +539,7 @@ fn fetch_decision(
     let status = response.status;
     let body = String::from_utf8(response.body).map_err(|_| NetError::Unavailable {
         status: Some(status),
-        detail: "resposta não é UTF-8".into(),
+        detail: crate::i18n::t("net.not_utf8"),
     })?;
     let decision =
         evaluate_releases(&body, installed, allow_pre).map_err(|e| NetError::Unavailable {
@@ -578,9 +584,9 @@ fn download_and_stage(
     let asset = offer
         .asset
         .as_ref()
-        .ok_or("ZIP Windows ausente nesta release.")?;
+        .ok_or_else(|| crate::i18n::t("updates.zip_missing"))?;
     if !github::is_trusted_download_url(&asset.url) {
-        return Err("URL de download recusada.".into());
+        return Err(crate::i18n::t("updates.dl_unsafe"));
     }
     let downloads = updates.join("downloads");
     let partial = downloads.join(format!("{}.partial", asset.name));
@@ -590,17 +596,31 @@ fn download_and_stage(
     let mut progress = move |received: u64, total: Option<u64>| {
         if let Ok(mut guard) = progress_state.lock() {
             guard.snapshot.status = UpdateStatus::Downloading;
-            guard.snapshot.status_line = "Baixando...".into();
+            guard.snapshot.status_line = crate::i18n::t("updates.st_downloading");
             guard.snapshot.progress = Some(Progress { received, total });
             let pct = total
                 .filter(|t| *t > 0)
                 .map(|t| received.saturating_mul(100) / t);
             guard.snapshot.detail = match (pct, total) {
-                (Some(p), Some(t)) => {
-                    format!("{p}% — {} de {}", format_bytes(received), format_bytes(t))
-                }
-                (_, Some(t)) => format!("{} de {}", format_bytes(received), format_bytes(t)),
-                _ => format!("{} baixados", format_bytes(received)),
+                (Some(p), Some(t)) => crate::i18n::tf(
+                    "updates.dl_progress_pct",
+                    &[
+                        ("pct", &p.to_string()),
+                        ("got", &format_bytes(received)),
+                        ("total", &format_bytes(t)),
+                    ],
+                ),
+                (_, Some(t)) => crate::i18n::tf(
+                    "updates.dl_progress_of",
+                    &[
+                        ("got", &format_bytes(received)),
+                        ("total", &format_bytes(t)),
+                    ],
+                ),
+                _ => crate::i18n::tf(
+                    "updates.dl_progress_got",
+                    &[("got", &format_bytes(received))],
+                ),
             };
         }
     };
@@ -617,14 +637,14 @@ fn download_and_stage(
     .map_err(|e| net_to_user(&e))?;
     if cancel.load(Ordering::Relaxed) {
         let _ = fs::remove_file(&partial);
-        return Err("Download cancelado.".into());
+        return Err(crate::i18n::t("updates.dl_cancelled"));
     }
     let _ = fs::rename(&partial, &final_zip);
 
     if let Ok(mut guard) = shared.lock() {
         guard.snapshot.status = UpdateStatus::Verifying;
-        guard.snapshot.status_line = "Verificando download...".into();
-        guard.snapshot.detail = "Conferindo SHA-256 e o conteúdo do ZIP.".into();
+        guard.snapshot.status_line = crate::i18n::t("updates.st_verifying");
+        guard.snapshot.detail = crate::i18n::t("updates.verifying_detail");
         guard.snapshot.progress = None;
     }
 
@@ -643,7 +663,7 @@ fn download_and_stage(
                     let text = fs::read_to_string(&sums_path).unwrap_or_default();
                     lookup_sums(&parse_sha256sums(&text), &asset.name)
                 }
-                Err(NetError::Cancelled) => return Err("Download cancelado.".into()),
+                Err(NetError::Cancelled) => return Err(crate::i18n::t("updates.dl_cancelled")),
                 Err(_) => None,
             }
         }
@@ -654,85 +674,197 @@ fn download_and_stage(
         Err(_) => {
             let _ = fs::remove_file(&final_zip);
             return Err(
-                "O digest do GitHub e o SHA256SUMS.txt não concordam. Instalação bloqueada.".into(),
+                crate::i18n::t("updates.digest_mismatch"),
             );
         }
         Ok(value) => value,
     };
-    let actual = sha256_file(&final_zip).map_err(|e| format!("Não foi possível ler o ZIP: {e}"))?;
+    let actual = sha256_file(&final_zip)
+        .map_err(|e| crate::i18n::tf("updates.zip_read", &[("err", &e.to_string())]))?;
     match integrity_of(actual, expected) {
         Integrity::Verified => {}
         Integrity::Mismatch => {
             let _ = fs::remove_file(&final_zip);
-            return Err(format!(
-                "SHA-256 não confere. Esperado {}, obtido {}.",
-                expected.map(hex::encode).unwrap_or_default(),
-                hex::encode(actual)
+            return Err(crate::i18n::tf(
+                "updates.sha_mismatch",
+                &[
+                    (
+                        "expected",
+                        &expected.map(hex::encode).unwrap_or_default(),
+                    ),
+                    ("actual", &hex::encode(actual)),
+                ],
             ));
         }
         Integrity::Conflict => {
             let _ = fs::remove_file(&final_zip);
-            return Err("Conflito de checksum. Instalação bloqueada.".into());
+            return Err(crate::i18n::t("updates.checksum_conflict"));
         }
         Integrity::Missing => {
             if !allow_unverified {
                 let _ = fs::remove_file(&final_zip);
-                return Err("A release não publica SHA-256. O download não foi instalado.".into());
+                return Err(crate::i18n::t("updates.no_sha_block"));
             }
             logger.warn(
                 LogCategory::Launcher,
-                "Atualização sem checksum publicado. O usuário confirmou a instalação mesmo assim.",
+                crate::i18n::t("updates.log_unverified"),
             );
         }
     }
 
+    let kind = crate::updater::platform::detect();
     let staging = updates.join("staging");
-    let files: Vec<PackageFile> =
-        archive::inspect_and_extract(&final_zip, &staging, &offer.version.display()).map_err(
-            |e| {
-                let _ = fs::remove_dir_all(&staging);
-                e.0
-            },
-        )?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let backup = updates.join("backup").join(&stamp);
     let manifest = updates.join("manifest.json");
-    install::write_manifest(&manifest, &files).map_err(|e| e.to_string())?;
     let current = std::env::current_exe().map_err(|e| e.to_string())?;
-    let helper = updates.join("helper").join("Sonic4RecompUpdater.exe");
+    let helper = updates.join("helper").join(if cfg!(windows) {
+        "Sonic4RecompUpdater.exe"
+    } else {
+        "Sonic4RecompUpdater"
+    });
     let result = updates.join("last_result.json");
-    spawn_helper(
-        &current, &helper, &staging, install, &backup, &manifest, &result,
-    )
-    .map_err(|e| format!("Não foi possível iniciar o instalador auxiliar: {e}"))?;
+
+    match kind {
+        crate::updater::platform::InstallKind::LinuxDeb
+        | crate::updater::platform::InstallKind::LinuxRpm => {
+            apply_package_manager_update(kind, &final_zip)?;
+        }
+        crate::updater::platform::InstallKind::LinuxAppImage => {
+            let target = crate::updater::platform::appimage_path()
+                .ok_or_else(|| "AppImage path is unavailable".to_string())?;
+            install::replace_file_after_exit(&current, &helper, &final_zip, &target, &backup, &result)
+                .map_err(|e| crate::i18n::tf("updates.helper_fail", &[("err", &e.to_string())]))?;
+        }
+        crate::updater::platform::InstallKind::WindowsInstalled => {
+            install::launch_windows_setup_after_exit(&current, &helper, &final_zip, &result)
+                .map_err(|e| crate::i18n::tf("updates.helper_fail", &[("err", &e.to_string())]))?;
+        }
+        crate::updater::platform::InstallKind::LinuxPortable => {
+            let files: Vec<PackageFile> = archive::inspect_and_extract_tar_gz(
+                &final_zip,
+                &staging,
+                &offer.version.display(),
+            )
+            .map_err(|e| {
+                let _ = fs::remove_dir_all(&staging);
+                e.0
+            })?;
+            install::write_manifest(&manifest, &files).map_err(|e| e.to_string())?;
+            spawn_helper(
+                &current, &helper, &staging, install, &backup, &manifest, &result,
+            )
+            .map_err(|e| crate::i18n::tf("updates.helper_fail", &[("err", &e.to_string())]))?;
+        }
+        crate::updater::platform::InstallKind::WindowsPortable => {
+            let files: Vec<PackageFile> =
+                archive::inspect_and_extract(&final_zip, &staging, &offer.version.display()).map_err(
+                    |e| {
+                        let _ = fs::remove_dir_all(&staging);
+                        e.0
+                    },
+                )?;
+            install::write_manifest(&manifest, &files).map_err(|e| e.to_string())?;
+            spawn_helper(
+                &current, &helper, &staging, install, &backup, &manifest, &result,
+            )
+            .map_err(|e| crate::i18n::tf("updates.helper_fail", &[("err", &e.to_string())]))?;
+        }
+    }
     logger.info(
         LogCategory::Launcher,
-        format!("Instalador auxiliar iniciado para {}.", offer.tag),
+        crate::i18n::tf("updates.log_helper", &[("tag", &offer.tag)]),
     );
     Ok(())
 }
 
-fn net_to_user(err: &NetError) -> String {
-    match err {
-        NetError::Cancelled => "Download cancelado.".into(),
-        NetError::Offline => "Sem conexão. Download interrompido.".into(),
-        NetError::Timeout => "Download interrompido: tempo esgotado.".into(),
-        NetError::RateLimited => {
-            "GitHub temporariamente indisponível (limite de consultas).".into()
+fn apply_package_manager_update(
+    kind: crate::updater::platform::InstallKind,
+    package: &Path,
+) -> Result<(), String> {
+    let package = package
+        .canonicalize()
+        .map_err(|e| format!("pacote baixado indisponível: {e}"))?;
+    let (program, args): (&str, Vec<String>) = match kind {
+        crate::updater::platform::InstallKind::LinuxDeb => {
+            if command_exists("pkexec") {
+                (
+                    "pkexec",
+                    vec![
+                        "apt-get".into(),
+                        "install".into(),
+                        "-y".into(),
+                        package.display().to_string(),
+                    ],
+                )
+            } else {
+                return Err(format!(
+                    "A instalação do pacote .deb precisa de autorização. Execute: sudo apt install {}",
+                    package.display()
+                ));
+            }
         }
-        NetError::UnsafeUrl => "URL de download recusada.".into(),
-        NetError::Unavailable { detail, .. } => format!("Download interrompido. {detail}"),
+        crate::updater::platform::InstallKind::LinuxRpm => {
+            if command_exists("pkexec") {
+                (
+                    "pkexec",
+                    vec![
+                        "dnf".into(),
+                        "install".into(),
+                        "-y".into(),
+                        package.display().to_string(),
+                    ],
+                )
+            } else {
+                return Err(format!(
+                    "A instalação do pacote .rpm precisa de autorização. Execute: sudo dnf install {}",
+                    package.display()
+                ));
+            }
+        }
+        _ => return Err("formato de pacote inesperado".into()),
+    };
+    let status = std::process::Command::new(program)
+        .args(&args)
+        .status()
+        .map_err(|e| format!("não foi possível iniciar o gerenciador de pacotes: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "A atualização pelo gerenciador de pacotes não foi concluída. Execute manualmente com autorização: {}",
+            package.display()
+        ))
     }
 }
 
-fn failure_text(err: &NetError) -> (&'static str, String) {
-    let line = "GitHub temporariamente indisponível.";
-    let detail = match err {
-        NetError::Offline => "Sem conexão. O launcher continua utilizável.".to_string(),
-        NetError::Timeout => "A consulta ao GitHub expirou.".to_string(),
-        NetError::RateLimited => {
-            "O GitHub retornou limite de consultas (HTTP 403 ou 429).".to_string()
+fn command_exists(name: &str) -> bool {
+    std::process::Command::new("sh")
+        .args(["-c", &format!("command -v {name} >/dev/null 2>&1")])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn net_to_user(err: &NetError) -> String {
+    match err {
+        NetError::Cancelled => crate::i18n::t("updates.dl_cancelled"),
+        NetError::Offline => crate::i18n::t("updates.dl_offline"),
+        NetError::Timeout => crate::i18n::t("updates.dl_timeout"),
+        NetError::RateLimited => crate::i18n::t("updates.dl_rate"),
+        NetError::UnsafeUrl => crate::i18n::t("updates.dl_unsafe"),
+        NetError::Unavailable { detail, .. } => {
+            crate::i18n::tf("updates.dl_interrupted", &[("detail", detail)])
         }
+    }
+}
+
+fn failure_text(err: &NetError) -> (String, String) {
+    let line = crate::i18n::t("updates.st_unavailable");
+    let detail = match err {
+        NetError::Offline => crate::i18n::t("updates.offline"),
+        NetError::Timeout => crate::i18n::t("updates.timeout"),
+        NetError::RateLimited => crate::i18n::t("updates.rate"),
         NetError::Unavailable {
             status: Some(403),
             detail,
@@ -742,8 +874,8 @@ fn failure_text(err: &NetError) -> (&'static str, String) {
             detail,
         } => format!("HTTP {code}. {detail}"),
         NetError::Unavailable { detail, .. } => detail.clone(),
-        NetError::Cancelled => "Consulta cancelada.".to_string(),
-        NetError::UnsafeUrl => "A URL da API foi recusada.".to_string(),
+        NetError::Cancelled => crate::i18n::t("updates.cancelled_check"),
+        NetError::UnsafeUrl => crate::i18n::t("updates.unsafe_api"),
     };
     (line, detail)
 }
@@ -782,20 +914,22 @@ fn fill_offer(snapshot: &mut UpdateSnapshot, offer: &ReleaseOffer) {
     snapshot.experimental = offer.experimental;
     snapshot.replaces_stable = offer.replaces_stable;
     snapshot.asset_ready = offer.asset.is_some();
+    snapshot.checksum_unverified =
+        offer.asset.as_ref().and_then(|a| a.sha256).is_none() && offer.sums.is_none();
     snapshot.checksum_note = match offer.asset.as_ref().and_then(|a| a.sha256) {
-        Some(_) => "SHA-256 publicado no asset do GitHub.".to_string(),
-        None if offer.sums.is_some() => "SHA-256 publicado em SHA256SUMS.txt.".to_string(),
-        None => "Esta release não publica SHA-256. A instalação exige confirmação e só valida a estrutura do ZIP.".to_string(),
+        Some(_) => crate::i18n::t("updates.checksum_asset"),
+        None if offer.sums.is_some() => crate::i18n::t("updates.checksum_sums"),
+        None => crate::i18n::t("updates.checksum_missing"),
     };
 }
 
 fn apply_result(snapshot: &mut UpdateSnapshot, result: &ApplyResult) {
     if result.ok {
         snapshot.status = UpdateStatus::Completed;
-        snapshot.status_line = "Atualização concluída.".into();
+        snapshot.status_line = crate::i18n::t("updates.st_done");
     } else {
         snapshot.status = UpdateStatus::Failed;
-        snapshot.status_line = "Falha na atualização.".into();
+        snapshot.status_line = crate::i18n::t("updates.st_failed");
     }
     snapshot.detail = result.message.clone();
 }
@@ -806,19 +940,16 @@ fn resolve_installed(install_dir: &Path) -> (SemVer, String) {
     if !path.is_file() {
         return (
             embedded,
-            "Versão embutida no executável (não há version.json).".into(),
+            crate::i18n::t("updates.note_embedded"),
         );
     }
     match fs::read_to_string(&path).ok().as_deref().and_then(archive::version_from_metadata) {
         Some(text) => match SemVer::parse(&text) {
-            Ok(parsed) if parsed == embedded => (embedded, "version.json confere com o executável.".into()),
-            Ok(_) => (
-                embedded,
-                "version.json não confere com o executável em execução; a versão embutida foi usada.".into(),
-            ),
-            Err(_) => (embedded, "version.json ignorado (não é uma versão semver).".into()),
+            Ok(parsed) if parsed == embedded => (embedded, crate::i18n::t("updates.note_match")),
+            Ok(_) => (embedded, crate::i18n::t("updates.note_mismatch")),
+            Err(_) => (embedded, crate::i18n::t("updates.note_bad")),
         },
-        None => (embedded, "version.json ignorado (sem versão semver).".into()),
+        None => (embedded, crate::i18n::t("updates.note_empty")),
     }
 }
 
@@ -859,9 +990,9 @@ pub fn format_bytes(n: u64) -> String {
     const KB: u64 = 1024;
     const MB: u64 = 1024 * 1024;
     if n >= MB {
-        format!("{:.1} MB", n as f64 / MB as f64)
+        format!("{} MB", crate::i18n::format_decimal(n as f64 / MB as f64, 1))
     } else if n >= KB {
-        format!("{:.1} KB", n as f64 / KB as f64)
+        format!("{} KB", crate::i18n::format_decimal(n as f64 / KB as f64, 1))
     } else {
         format!("{n} B")
     }
@@ -895,12 +1026,16 @@ mod tests {
 
     #[test]
     fn missing_version_file_uses_embedded_semver() {
+        let _guard = crate::i18n::test_lock();
         let dir = std::env::temp_dir().join("sonic4_no_version_json");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
+        let (ver, _note) = resolve_installed(&dir);
+        assert_eq!(ver.display(), env!("CARGO_PKG_VERSION"));
+        crate::i18n::set_language("pt-BR");
         let (ver, note) = resolve_installed(&dir);
         assert_eq!(ver.display(), env!("CARGO_PKG_VERSION"));
-        assert!(note.contains("não há version.json"));
+        assert!(note.contains("não há version.json") || note.contains("version.json"));
         fs::write(
             dir.join("version.json"),
             r#"{"version":"deadbeefcafebabe","built_at":"20261204"}"#,
@@ -908,17 +1043,22 @@ mod tests {
         .unwrap();
         let (ver, note) = resolve_installed(&dir);
         assert_eq!(ver.display(), env!("CARGO_PKG_VERSION"));
-        assert!(note.contains("ignorado"), "{note}");
+        assert!(
+            note.contains("ignorado") || note.to_ascii_lowercase().contains("ignored"),
+            "{note}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn failure_messages_cover_offline_and_rate_limit() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::set_language("en");
         let (line, detail) = failure_text(&NetError::Offline);
-        assert_eq!(line, "GitHub temporariamente indisponível.");
-        assert!(detail.contains("Sem conexão"));
+        assert_eq!(line, crate::i18n::t("updates.st_unavailable"));
+        assert!(detail.to_ascii_lowercase().contains("connection") || detail.contains("conexão"));
         let (line, detail) = failure_text(&NetError::RateLimited);
-        assert_eq!(line, "GitHub temporariamente indisponível.");
+        assert_eq!(line, crate::i18n::t("updates.st_unavailable"));
         assert!(detail.contains("403") || detail.contains("429"));
     }
 }

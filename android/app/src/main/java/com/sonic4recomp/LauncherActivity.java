@@ -39,12 +39,11 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * First-run setup and home screen: keys file, game import (ZIP or PKG + RAP
+ * First-run setup and home screen: game import (ZIP or PKG + RAP
  * through the Storage Access Framework), native preparation, Play, replace,
  * clear data and logs. No storage permission is requested.
  */
 public class LauncherActivity extends Activity {
-    private static final int REQ_KEYS = 1;
     private static final int REQ_ZIP = 2;
     private static final int REQ_PKG = 3;
     private static final int REQ_RAP = 4;
@@ -113,6 +112,9 @@ public class LauncherActivity extends Activity {
         Button licenses = button(getString(R.string.licenses), BG, MUTED);
         licenses.setOnClickListener(v -> showLicenses());
         col.addView(licenses, fullWidth());
+        Button update = button(getString(R.string.update_check), BG, MUTED);
+        update.setOnClickListener(v -> UpdateChecker.check(this));
+        col.addView(update, fullWidth());
         // targetSdk 35 is edge-to-edge: keep content clear of the system bars and cutout.
         scroll.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -155,6 +157,9 @@ public class LauncherActivity extends Activity {
         Button clear = button(getString(R.string.clear_data), CARD, ERROR);
         clear.setOnClickListener(v -> confirmClear());
         tools.addView(clear, fullWidth());
+        Button update = button(getString(R.string.update_check), CARD, Color.WHITE);
+        update.setOnClickListener(v -> UpdateChecker.check(this));
+        tools.addView(update, fullWidth());
     }
 
     private void renderSetup(LinearLayout col) {
@@ -163,15 +168,6 @@ public class LauncherActivity extends Activity {
         card.addView(text(getString(replacing || installed ? R.string.replace_title : R.string.setup_title),
                 20, Color.WHITE, true));
         space(card, 10);
-
-        boolean keysOk = GameInstall.keys(this).isFile();
-        card.addView(text(getString(R.string.step_keys), 16, Color.WHITE, true));
-        card.addView(status(keysOk ? getString(R.string.keys_ok) : getString(R.string.keys_missing), keysOk));
-        Button keys = button(getString(keysOk ? R.string.replace_keys : R.string.select_keys), ACCENT, Color.WHITE);
-        keys.setOnClickListener(v -> pick(REQ_KEYS));
-        keys.setEnabled(!busy);
-        card.addView(keys, fullWidth());
-        space(card, 14);
 
         card.addView(text(getString(R.string.step_game), 16, Color.WHITE, true));
         LinearLayout modes = new LinearLayout(this);
@@ -198,7 +194,7 @@ public class LauncherActivity extends Activity {
         }
         space(card, 14);
 
-        boolean ready = keysOk && (zipMode ? zipUri != null : (pkgUri != null && rapUri != null));
+        boolean ready = zipMode ? zipUri != null : (pkgUri != null && rapUri != null);
         if (busy) {
             progressLabel = text(progressText, 14, Color.WHITE, false);
             card.addView(progressLabel);
@@ -248,7 +244,7 @@ public class LauncherActivity extends Activity {
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType(req == REQ_ZIP ? "application/zip" : "*/*");
         if (req == REQ_ZIP) i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
-                "application/zip", "application/x-zip-compressed", "application/octet-stream" });
+                "application/zip", "application/x-zip-compressed" });
         startActivityForResult(i, req);
     }
 
@@ -258,43 +254,35 @@ public class LauncherActivity extends Activity {
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         lastError = null;
+        String name = displayName(uri).toLowerCase(Locale.ROOT);
         switch (req) {
-            case REQ_KEYS: importKeys(uri); break;
-            case REQ_ZIP: zipUri = uri; break;
-            case REQ_PKG: pkgUri = uri; break;
-            case REQ_RAP: rapUri = uri; break;
+            case REQ_ZIP:
+                if (!name.endsWith(".zip")) {
+                    zipUri = null;
+                    Toast.makeText(this, R.string.err_wrong_zip, Toast.LENGTH_LONG).show();
+                } else {
+                    zipUri = uri;
+                }
+                break;
+            case REQ_PKG:
+                if (!name.endsWith(".pkg")) {
+                    pkgUri = null;
+                    Toast.makeText(this, R.string.err_wrong_pkg, Toast.LENGTH_LONG).show();
+                } else {
+                    pkgUri = uri;
+                }
+                break;
+            case REQ_RAP:
+                if (!name.endsWith(".rap")) {
+                    rapUri = null;
+                    Toast.makeText(this, R.string.err_wrong_rap, Toast.LENGTH_LONG).show();
+                } else {
+                    rapUri = uri;
+                }
+                break;
             default: break;
         }
         render();
-    }
-
-    private void importKeys(Uri uri) {
-        File tmp = new File(getCacheDir(), "keys.tmp");
-        try (InputStream in = getContentResolver().openInputStream(uri);
-             OutputStream out = new FileOutputStream(tmp)) {
-            if (in == null) throw new IOException("no stream");
-            byte[] buf = new byte[16384];
-            long total = 0;
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                total += n;
-                if (total > MB) throw new IOException("keys file is larger than 1 MiB");
-                out.write(buf, 0, n);
-            }
-        } catch (IOException e) {
-            GameInstall.deleteTree(tmp);
-            lastError = getString(R.string.err_invalid_keys) + "\n" + e.getMessage();
-            return;
-        }
-        String r = PrepNative.checkKeys(tmp.getAbsolutePath());
-        if (r.startsWith("OK:")) {
-            File dst = GameInstall.keys(this);
-            GameInstall.deleteTree(dst);
-            if (!tmp.renameTo(dst)) lastError = getString(R.string.err_io);
-        } else {
-            GameInstall.deleteTree(tmp);
-            lastError = describeError(r.substring(4));
-        }
     }
 
     // ---- Preparation ---------------------------------------------------------
@@ -350,7 +338,7 @@ public class LauncherActivity extends Activity {
                     zipFd != null ? zipFd.getFd() : -1,
                     pkgFd != null ? pkgFd.getFd() : -1,
                     rapFd != null ? rapFd.getFd() : -1,
-                    GameInstall.keys(this).getAbsolutePath(),
+                    "",
                     GameInstall.root(this).getAbsolutePath(),
                     (stage, fraction, detail) -> post(stageLabel(stage), fraction));
         } catch (Throwable t) {

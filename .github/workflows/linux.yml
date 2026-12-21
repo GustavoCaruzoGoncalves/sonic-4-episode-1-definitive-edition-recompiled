@@ -1,0 +1,28 @@
+name: Linux
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux packaging tools
+        run: sudo apt-get update && sudo apt-get install -y rpm dpkg-dev
+      - name: cargo test (launcher)
+        working-directory: launcher
+        run: cargo test --locked --release
+      - name: cargo build (launcher)
+        working-directory: launcher
+        run: cargo build --locked --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sonic4RecompLauncher-linux-no-runtime
+          path: launcher/target/release/Sonic4RecompLauncher
+          retention-days: 7

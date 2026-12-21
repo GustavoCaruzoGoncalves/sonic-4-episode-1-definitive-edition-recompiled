@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+HERE="$(dirname "$(readlink -f "$0")")"
+export SONIC4_INSTALL_KIND=linux-appimage
+if [ -n "${APPIMAGE:-}" ]; then
+    export SONIC4_APPIMAGE="$APPIMAGE"
+fi
+exec "$HERE/usr/bin/Sonic4RecompLauncher" "$@"

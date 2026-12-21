@@ -2,8 +2,9 @@
 //!
 //! Owner and name come from the git remote
 //! `https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled`.
-//! Asset names follow the files already published on `v0.1.0-alpha.1`.
+//! Asset names follow the Beta packages published per platform.
 
+use crate::updater::platform::InstallKind;
 use crate::updater::version::SemVer;
 use serde::Deserialize;
 
@@ -16,7 +17,42 @@ pub fn releases_api_url() -> String {
 }
 
 pub fn windows_asset_name(version: &str) -> String {
+    platform_asset_name(version, InstallKind::WindowsPortable)
+}
+
+pub fn platform_asset_name(version: &str, kind: InstallKind) -> String {
+    match kind {
+        InstallKind::WindowsPortable => {
+            format!("Sonic4-Recompiled-Windows-x64-Portable-v{version}.zip")
+        }
+        InstallKind::WindowsInstalled => {
+            format!("Sonic4-Recompiled-Windows-x64-Setup-v{version}.exe")
+        }
+        InstallKind::LinuxPortable => {
+            format!("Sonic4-Recompiled-Linux-x86_64-Portable-v{version}.tar.gz")
+        }
+        InstallKind::LinuxAppImage => {
+            format!("Sonic4-Recompiled-Linux-x86_64-v{version}.AppImage")
+        }
+        InstallKind::LinuxDeb => format!("Sonic4-Recompiled-Linux-x86_64-v{version}.deb"),
+        InstallKind::LinuxRpm => format!("Sonic4-Recompiled-Linux-x86_64-v{version}.rpm"),
+    }
+}
+
+pub fn legacy_windows_asset_name(version: &str) -> String {
     format!("Sonic4RecompLauncher_Windows_x64_v{version}.zip")
+}
+
+pub fn tag_matches_kind(tag: &str, kind: InstallKind) -> bool {
+    let lower = tag.to_ascii_lowercase();
+    if lower.ends_with("-linux") || lower.ends_with("-windows") || lower.ends_with("-android") {
+        return lower.ends_with(&format!("-{}", kind.platform_suffix()));
+    }
+    // Legacy Alpha tags published a Windows ZIP only.
+    matches!(
+        kind,
+        InstallKind::WindowsPortable | InstallKind::WindowsInstalled
+    )
 }
 
 pub fn release_page_for_tag(tag: &str) -> Option<String> {
@@ -79,7 +115,7 @@ pub struct UpdateDecision {
     pub kind: DecisionKind,
     pub release: Option<ReleaseOffer>,
     pub skipped_prerelease: Option<ReleaseOffer>,
-    pub status_line: &'static str,
+    pub status_line: String,
     pub detail: String,
 }
 
@@ -116,25 +152,54 @@ pub fn evaluate_releases(
     allow_prerelease: bool,
 ) -> Result<UpdateDecision, ParseReleasesError> {
     let releases: Vec<GhRelease> = serde_json::from_str(json).map_err(|e| {
-        ParseReleasesError(format!(
-            "Resposta do GitHub não é uma lista de releases: {e}"
+        ParseReleasesError(crate::i18n::tf(
+            "updates.github_list",
+            &[("err", &e.to_string())],
         ))
     })?;
-    Ok(decide(&releases, installed, allow_prerelease))
+    Ok(decide(
+        &releases,
+        installed,
+        allow_prerelease,
+        crate::updater::platform::detect(),
+    ))
 }
 
-fn decide(releases: &[GhRelease], installed: &SemVer, allow_prerelease: bool) -> UpdateDecision {
+pub fn evaluate_releases_for_kind(
+    json: &str,
+    installed: &SemVer,
+    allow_prerelease: bool,
+    kind: InstallKind,
+) -> Result<UpdateDecision, ParseReleasesError> {
+    let releases: Vec<GhRelease> = serde_json::from_str(json).map_err(|e| {
+        ParseReleasesError(crate::i18n::tf(
+            "updates.github_list",
+            &[("err", &e.to_string())],
+        ))
+    })?;
+    Ok(decide(&releases, installed, allow_prerelease, kind))
+}
+
+fn decide(
+    releases: &[GhRelease],
+    installed: &SemVer,
+    allow_prerelease: bool,
+    kind: InstallKind,
+) -> UpdateDecision {
     let mut stable: Vec<ReleaseOffer> = Vec::new();
     let mut experimental: Vec<ReleaseOffer> = Vec::new();
     for rel in releases {
         if rel.draft {
             continue;
         }
+        if !tag_matches_kind(&rel.tag_name, kind) {
+            continue;
+        }
         let Ok(version) = SemVer::parse(&rel.tag_name) else {
             continue;
         };
         let is_experimental = rel.prerelease || version.is_prerelease();
-        let mut offer = offer_from(rel, version);
+        let mut offer = offer_from(rel, version, kind);
         offer.experimental = is_experimental;
         if is_experimental {
             experimental.push(offer);
@@ -159,21 +224,20 @@ fn decide(releases: &[GhRelease], installed: &SemVer, allow_prerelease: bool) ->
             Some(mut offer) if offer.version > *installed => {
                 offer.replaces_stable = offer.experimental && !installed.is_prerelease();
                 let detail = if offer.replaces_stable {
-                    format!(
-                        "A release {} é experimental e substituiria a instalação estável {}.",
-                        offer.tag,
-                        installed.display()
+                    crate::i18n::tf(
+                        "updates.detail_replace",
+                        &[("tag", &offer.tag), ("installed", &installed.display())],
                     )
                 } else if offer.experimental {
-                    format!("Release experimental {}.", offer.tag)
+                    crate::i18n::tf("updates.detail_exp", &[("tag", &offer.tag)])
                 } else {
-                    format!("Release estável {}.", offer.tag)
+                    crate::i18n::tf("updates.detail_stable", &[("tag", &offer.tag)])
                 };
                 UpdateDecision {
                     kind: DecisionKind::UpdateAvailable,
                     release: Some(offer),
                     skipped_prerelease: None,
-                    status_line: "Atualização disponível.",
+                    status_line: crate::i18n::t("updates.available_line"),
                     detail,
                 }
             }
@@ -190,8 +254,8 @@ fn decide(releases: &[GhRelease], installed: &SemVer, allow_prerelease: bool) ->
             kind: DecisionKind::UpdateAvailable,
             release: Some(offer),
             skipped_prerelease: None,
-            status_line: "Atualização disponível.",
-            detail: "Há uma release estável mais nova.".to_string(),
+            status_line: crate::i18n::t("updates.available_line"),
+            detail: crate::i18n::t("updates.detail_newer_stable"),
         },
         _ => up_to_date(installed, newer_pre, false),
     }
@@ -203,37 +267,41 @@ fn up_to_date(
     prerelease_channel: bool,
 ) -> UpdateDecision {
     let mut detail = if prerelease_channel {
-        "Canal experimental ligado. Nenhuma release mais nova.".to_string()
+        crate::i18n::t("updates.detail_pre_on")
     } else if installed.is_prerelease() {
-        format!(
-            "Canal estável. Esta instalação é experimental ({}). Prereleases mais novas ficam ocultas até você ligar o canal experimental.",
-            installed.display()
+        crate::i18n::tf(
+            "updates.detail_pre_hidden",
+            &[("installed", &installed.display())],
         )
     } else {
-        "Canal estável. Versões experimentais estão desligadas.".to_string()
+        crate::i18n::t("updates.detail_stable_off")
     };
     if let Some(ref pre) = skipped {
-        detail = format!(
-            "Há uma versão experimental mais nova ({}), mas ela não substitui esta instalação enquanto o canal experimental estiver desligado.",
-            pre.tag
-        );
+        detail = crate::i18n::tf("updates.detail_pre_available", &[("tag", &pre.tag)]);
     }
     UpdateDecision {
         kind: DecisionKind::UpToDate,
         release: None,
         skipped_prerelease: skipped,
-        status_line: "Você está atualizado.",
+        status_line: crate::i18n::t("updates.uptodate"),
         detail,
     }
 }
 
-fn offer_from(rel: &GhRelease, version: SemVer) -> ReleaseOffer {
+fn offer_from(rel: &GhRelease, version: SemVer, kind: InstallKind) -> ReleaseOffer {
     let version_text = version.display();
-    let expected = windows_asset_name(&version_text);
+    let expected = platform_asset_name(&version_text, kind);
+    let legacy = legacy_windows_asset_name(&version_text);
     let asset = rel
         .assets
         .iter()
-        .find(|a| a.name.eq_ignore_ascii_case(&expected))
+        .find(|a| {
+            a.name.eq_ignore_ascii_case(&expected)
+                || (matches!(
+                    kind,
+                    InstallKind::WindowsPortable | InstallKind::WindowsInstalled
+                ) && a.name.eq_ignore_ascii_case(&legacy))
+        })
         .and_then(|a| {
             if !is_trusted_download_url(&a.browser_download_url) {
                 return None;
@@ -304,13 +372,13 @@ pub fn decode_sha256_hex(hex_text: &str) -> Option<[u8; 32]> {
 
 pub fn format_published(raw: &str) -> String {
     if raw.is_empty() {
-        return "data não informada".to_string();
+        return crate::i18n::t("updates.no_date");
     }
     chrono::DateTime::parse_from_rfc3339(raw)
         .map(|dt| {
-            dt.with_timezone(&chrono::Local)
-                .format("%d/%m/%Y %H:%M")
-                .to_string()
+            let local = dt.with_timezone(&chrono::Local);
+            let fmt = crate::i18n::datetime_pattern().replace(":%S", "");
+            local.format(&fmt).to_string()
         })
         .unwrap_or_else(|_| raw.to_string())
 }
@@ -320,15 +388,15 @@ mod tests {
     use super::*;
 
     fn release_json(tag: &str, prerelease: bool, draft: bool, asset: bool) -> String {
-        let version = tag.trim_start_matches('v');
+        let version = SemVer::parse(tag).unwrap().display();
         let asset_json = if asset {
             format!(
                 r#"{{"name":"{}","browser_download_url":"https://github.com/{}/{}/releases/download/{}/{}","size":120,"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}"#,
-                windows_asset_name(version),
+                windows_asset_name(&version),
                 GITHUB_OWNER,
                 GITHUB_REPO,
                 tag,
-                windows_asset_name(version)
+                windows_asset_name(&version)
             )
         } else {
             String::new()
@@ -351,7 +419,15 @@ mod tests {
     #[test]
     fn asset_name_matches_published_alpha() {
         assert_eq!(
-            windows_asset_name("0.1.0-alpha.1"),
+            windows_asset_name("0.9.0-beta.1"),
+            "Sonic4-Recompiled-Windows-x64-Portable-v0.9.0-beta.1.zip"
+        );
+        assert_eq!(
+            platform_asset_name("0.9.0-beta.1", InstallKind::LinuxDeb),
+            "Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.deb"
+        );
+        assert_eq!(
+            legacy_windows_asset_name("0.1.0-alpha.1"),
             "Sonic4RecompLauncher_Windows_x64_v0.1.0-alpha.1.zip"
         );
         assert!(is_trusted_download_url(
@@ -369,7 +445,7 @@ mod tests {
     fn same_version_is_up_to_date() {
         let installed = SemVer::parse("0.1.0-alpha.1").unwrap();
         let json = format!("[{}]", release_json("v0.1.0-alpha.1", true, false, true));
-        let d = evaluate_releases(&json, &installed, false).unwrap();
+        let d = evaluate_releases_for_kind(&json, &installed, false, InstallKind::WindowsPortable).unwrap();
         assert_eq!(d.kind, DecisionKind::UpToDate);
         assert!(d.release.is_none());
     }
@@ -382,14 +458,14 @@ mod tests {
             release_json("v0.1.0-alpha.1", true, false, true),
             release_json("v0.2.0", false, false, true)
         );
-        let d = evaluate_releases(&json, &installed, false).unwrap();
+        let d = evaluate_releases_for_kind(&json, &installed, false, InstallKind::WindowsPortable).unwrap();
         assert_eq!(d.kind, DecisionKind::UpdateAvailable);
         let rel = d.release.unwrap();
         assert_eq!(rel.tag, "v0.2.0");
         assert!(!rel.experimental);
         assert_eq!(
             rel.asset.unwrap().name,
-            "Sonic4RecompLauncher_Windows_x64_v0.2.0.zip"
+            "Sonic4-Recompiled-Windows-x64-Portable-v0.2.0.zip"
         );
     }
 
@@ -397,12 +473,12 @@ mod tests {
     fn prerelease_hidden_unless_enabled() {
         let installed = SemVer::parse("0.1.0").unwrap();
         let json = format!("[{}]", release_json("v0.2.0-alpha.1", true, false, true));
-        let hidden = evaluate_releases(&json, &installed, false).unwrap();
+        let hidden = evaluate_releases_for_kind(&json, &installed, false, InstallKind::WindowsPortable).unwrap();
         assert_eq!(hidden.kind, DecisionKind::UpToDate);
         assert_eq!(hidden.skipped_prerelease.unwrap().tag, "v0.2.0-alpha.1");
-        assert!(hidden.status_line.contains("atualizado"));
+        assert_eq!(hidden.status_line, crate::i18n::t("updates.uptodate"));
 
-        let shown = evaluate_releases(&json, &installed, true).unwrap();
+        let shown = evaluate_releases_for_kind(&json, &installed, true, InstallKind::WindowsPortable).unwrap();
         assert_eq!(shown.kind, DecisionKind::UpdateAvailable);
         let rel = shown.release.unwrap();
         assert!(rel.experimental);
@@ -416,7 +492,7 @@ mod tests {
             r#"[{},{{"tag_name":"deadbeefcafebabe","name":"hash","body":"","draft":false,"prerelease":false,"assets":[]}},{{"tag_name":"20261204","name":"time","body":"","draft":false,"prerelease":false,"assets":[]}}]"#,
             release_json("v1.1.0", false, true, true)
         );
-        let d = evaluate_releases(&json, &installed, true).unwrap();
+        let d = evaluate_releases_for_kind(&json, &installed, true, InstallKind::WindowsPortable).unwrap();
         assert_eq!(d.kind, DecisionKind::UpToDate);
     }
 
@@ -433,7 +509,8 @@ mod tests {
             20_000,
         ) {
             Ok(response) => response,
-            Err(crate::updater::http::NetError::RateLimited) => return,
+            Err(crate::updater::http::NetError::RateLimited)
+            | Err(crate::updater::http::NetError::Offline) => return,
             Err(err) => panic!("consulta ao GitHub falhou: {err}"),
         };
         assert_eq!(
@@ -458,7 +535,11 @@ mod tests {
             assert!(rel.version > installed);
             if let Some(asset) = &rel.asset {
                 assert!(is_trusted_download_url(&asset.url));
-                assert!(asset.name.starts_with("Sonic4RecompLauncher_Windows_x64_v"));
+                assert!(
+                    asset.name.starts_with("Sonic4-Recompiled-")
+                        || asset.name.starts_with("Sonic4RecompLauncher_Windows_x64_v")
+                        || asset.name.starts_with("Sonic4Recomp_Android_ARM64_v")
+                );
             }
         }
     }
@@ -468,8 +549,27 @@ mod tests {
         let installed = SemVer::parse("0.1.0").unwrap();
         // GitHub prerelease flag false, but the tag itself is a prerelease.
         let json = format!("[{}]", release_json("v0.2.0-rc.1", false, false, true));
-        let d = evaluate_releases(&json, &installed, false).unwrap();
+        let d = evaluate_releases_for_kind(&json, &installed, false, InstallKind::WindowsPortable).unwrap();
         assert_eq!(d.kind, DecisionKind::UpToDate);
         assert!(d.skipped_prerelease.is_some());
+    }
+
+    #[test]
+    fn linux_deb_selects_deb_asset_and_ignores_windows_tag() {
+        let installed = SemVer::parse("0.9.0-beta.1").unwrap();
+        let linux = release_json("v0.9.0-beta.2-linux", true, false, false).replace(
+            r#""assets":[{"name":"SHA256SUMS.txt""#,
+            r#""assets":[{"name":"Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.deb","browser_download_url":"https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/download/v0.9.0-beta.2-linux/Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.deb","size":120,"digest":null},{"name":"SHA256SUMS.txt""#,
+        );
+        let windows = release_json("v0.9.0-beta.3-windows", true, false, true);
+        let json = format!("[{linux},{windows}]");
+        let d = evaluate_releases_for_kind(&json, &installed, true, InstallKind::LinuxDeb).unwrap();
+        assert_eq!(d.kind, DecisionKind::UpdateAvailable);
+        let rel = d.release.unwrap();
+        assert_eq!(rel.tag, "v0.9.0-beta.2-linux");
+        assert_eq!(
+            rel.asset.unwrap().name,
+            "Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.deb"
+        );
     }
 }

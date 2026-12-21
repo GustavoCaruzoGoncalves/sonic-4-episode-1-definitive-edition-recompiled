@@ -25,7 +25,7 @@ if (-not $OutDir) { $OutDir = Join-Path $RepoRoot "build\dist" }
 
 $Version = (Select-String -Path (Join-Path $LauncherRoot "Cargo.toml") -Pattern '^version\s*=\s*"([^"]+)"' |
     Select-Object -First 1).Matches[0].Groups[1].Value
-$PackageName = "Sonic4RecompLauncher_Windows_x64_v$Version"
+$PackageName = "Sonic4-Recompiled-Windows-x64-Portable-v$Version"
 $Stage = Join-Path $OutDir $PackageName
 $ZipPath = Join-Path $OutDir "$PackageName.zip"
 
@@ -112,7 +112,7 @@ $ZipHash = (Get-FileHash $ZipPath -Algorithm SHA256).Hash.ToLower()
 $SumsPath = Join-Path $OutDir "SHA256SUMS.txt"
 $ZipLeaf = Split-Path $ZipPath -Leaf
 $SumLines = @("$ZipHash  $ZipLeaf")
-$Apk = Get-ChildItem -Path $OutDir -Filter "Sonic4Recomp_Android_ARM64_v$Version.apk" -ErrorAction SilentlyContinue | Select-Object -First 1
+$Apk = Get-ChildItem -Path $OutDir -Filter "Sonic4-Recompiled-Android-ARM64-v$Version.apk" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($Apk) {
     $ApkHash = (Get-FileHash $Apk.FullName -Algorithm SHA256).Hash.ToLower()
     $SumLines += "$ApkHash  $($Apk.Name)"

@@ -5,6 +5,8 @@
 //! restores the backup if a copy fails.
 
 use crate::updater::archive::{PackageFile, LAUNCHER_EXE};
+#[cfg(test)]
+use crate::updater::archive::RUNTIME_EXE;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -35,10 +37,10 @@ pub struct ApplyRequest<'a> {
 
 pub fn apply_plan(req: &ApplyRequest<'_>) -> Result<(), ApplyError> {
     if req.files.is_empty() {
-        return Err(ApplyError("Nenhum arquivo para instalar.".into()));
+        return Err(ApplyError(crate::i18n::t("install.no_files")));
     }
     if same_dir(req.install_dir, req.staging_dir) || same_dir(req.install_dir, req.backup_dir) {
-        return Err(ApplyError("Pasta de instalação inválida.".into()));
+        return Err(ApplyError(crate::i18n::t("install.bad_dir")));
     }
     fs::create_dir_all(req.backup_dir).map_err(|e| ApplyError(e.to_string()))?;
 
@@ -48,11 +50,11 @@ pub fn apply_plan(req: &ApplyRequest<'_>) -> Result<(), ApplyError> {
             return rollback_err(
                 &done,
                 req,
-                format!("Arquivo fora da lista permitida: {}", file.relative),
+                crate::i18n::tf("install.not_allowed", &[("name", &file.relative)]),
             );
         }
         if req.fail_before == Some(index) {
-            return rollback_err(&done, req, "Falha injetada depois do staging.".to_string());
+            return rollback_err(&done, req, crate::i18n::t("install.injected"));
         }
         let src = join_rel(req.staging_dir, &file.relative);
         let dest = join_rel(req.install_dir, &file.relative);
@@ -60,7 +62,7 @@ pub fn apply_plan(req: &ApplyRequest<'_>) -> Result<(), ApplyError> {
             return rollback_err(
                 &done,
                 req,
-                format!("Arquivo de staging ausente: {}", file.relative),
+                crate::i18n::tf("install.missing_stage", &[("name", &file.relative)]),
             );
         }
         let kind = if dest.exists() {
@@ -69,16 +71,21 @@ pub fn apply_plan(req: &ApplyRequest<'_>) -> Result<(), ApplyError> {
                 fs::create_dir_all(parent).map_err(|e| ApplyError(e.to_string()))?;
             }
             fs::copy(&dest, &backup)
-                .map_err(|e| ApplyError(format!("Backup falhou ({}): {e}", file.relative)))?;
+                .map_err(|e| {
+                    ApplyError(crate::i18n::tf(
+                        "install.backup_fail",
+                        &[("name", &file.relative), ("err", &e.to_string())],
+                    ))
+                })?;
             BackupKind::Replaced
         } else {
             BackupKind::Created
         };
         if let Err(err) = replace_file(&src, &dest) {
             let _ = restore(&done, req);
-            return Err(ApplyError(format!(
-                "Falha ao instalar {}: {err}",
-                file.relative
+            return Err(ApplyError(crate::i18n::tf(
+                "install.apply_fail",
+                &[("name", &file.relative), ("err", &err.to_string())],
             )));
         }
         done.push(Done {
@@ -101,7 +108,9 @@ fn restore(done: &[Done], req: &ApplyRequest<'_>) -> Result<(), ApplyError> {
             BackupKind::Replaced => {
                 let backup = join_rel(req.backup_dir, &item.relative);
                 replace_file(&backup, &dest)
-                    .map_err(|e| ApplyError(format!("Rollback falhou: {e}")))?;
+                    .map_err(|e| {
+                        ApplyError(crate::i18n::tf("install.rollback_fail", &[("err", &e.to_string())]))
+                    })?;
             }
             BackupKind::Created => {
                 let _ = fs::remove_file(&dest);
@@ -122,7 +131,7 @@ fn replace_file(src: &Path, dest: &Path) -> io::Result<()> {
             // A locked file surfaces here. Leave the temp name and report the error.
             Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "arquivo de destino bloqueado",
+                crate::i18n::t("install.locked"),
             ))
         })?;
     }
@@ -231,6 +240,75 @@ pub fn run_helper(args: &[String]) -> i32 {
     let result = arg(args, "--result");
     let pid = arg(args, "--wait-pid").and_then(|p| p.parse::<u32>().ok());
     let relaunch = args.iter().any(|a| a == "--relaunch");
+    let relaunch_file = arg(args, "--relaunch-file");
+
+    if let Some(setup) = arg(args, "--run-setup") {
+        if let Some(pid) = pid {
+            wait_for_pid(pid);
+        }
+        let outcome = Command::new(setup).status().map_err(|e| e.to_string());
+        let applied = ApplyResult {
+            ok: matches!(&outcome, Ok(status) if status.success()),
+            rolled_back: false,
+            message: match &outcome {
+                Ok(status) if status.success() => crate::i18n::t("install.done"),
+                Ok(_) => "O instalador da atualização não concluiu.".into(),
+                Err(err) => err.clone(),
+            },
+        };
+        if let Some(path) = result {
+            let _ = write_result(Path::new(path), &applied);
+        }
+        return if applied.ok { 0 } else { 1 };
+    }
+
+    if let (Some(staged), Some(target)) = (arg(args, "--replace-file"), arg(args, "--target")) {
+        if let Some(pid) = pid {
+            wait_for_pid(pid);
+        }
+        let outcome = (|| -> Result<(), String> {
+            let backup_dir = backup.ok_or("backup ausente")?;
+            fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
+            let target_path = Path::new(target);
+            if target_path.exists() {
+                let backup_file = Path::new(backup_dir).join(
+                    target_path
+                        .file_name()
+                        .unwrap_or_else(|| std::ffi::OsStr::new("previous.AppImage")),
+                );
+                fs::copy(target_path, &backup_file).map_err(|e| e.to_string())?;
+            }
+            let tmp = target_path.with_extension("updating");
+            fs::copy(staged, &tmp).map_err(|e| e.to_string())?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mut perms = fs::metadata(&tmp).map_err(|e| e.to_string())?.permissions();
+                perms.set_mode(0o755);
+                fs::set_permissions(&tmp, perms).map_err(|e| e.to_string())?;
+            }
+            fs::rename(&tmp, target_path).map_err(|e| e.to_string())?;
+            Ok(())
+        })();
+        let applied = ApplyResult {
+            ok: outcome.is_ok(),
+            rolled_back: outcome.is_err(),
+            message: match &outcome {
+                Ok(()) => crate::i18n::t("install.done"),
+                Err(err) => crate::i18n::tf("install.failed_restored", &[("err", err)]),
+            },
+        };
+        if let Some(path) = result {
+            let _ = write_result(Path::new(path), &applied);
+        }
+        if applied.ok {
+            if let Some(file) = relaunch_file {
+                let _ = Command::new(file).spawn();
+            }
+            return 0;
+        }
+        return 1;
+    }
 
     let outcome = (|| -> Result<(), String> {
         let staging = staging.ok_or("staging ausente")?;
@@ -251,7 +329,10 @@ pub fn run_helper(args: &[String]) -> i32 {
             .collect();
         for file in &files {
             if !is_installable(&file.relative) {
-                return Err(format!("manifest recusado: {}", file.relative));
+                return Err(crate::i18n::tf(
+                    "install.manifest_rejected",
+                    &[("name", &file.relative)],
+                ));
             }
         }
         apply_plan(&ApplyRequest {
@@ -268,10 +349,8 @@ pub fn run_helper(args: &[String]) -> i32 {
         ok: outcome.is_ok(),
         rolled_back: outcome.is_err(),
         message: match &outcome {
-            Ok(()) => "Atualização concluída.".to_string(),
-            Err(err) => {
-                format!("Falha na atualização. A instalação anterior foi restaurada. {err}")
-            }
+            Ok(()) => crate::i18n::t("install.done"),
+            Err(err) => crate::i18n::tf("install.failed_restored", &[("err", err)]),
         },
     };
     if let Some(path) = result {
@@ -280,7 +359,8 @@ pub fn run_helper(args: &[String]) -> i32 {
     if relaunch {
         if let Some(install) = install {
             let exe = Path::new(install).join(LAUNCHER_EXE);
-            let _ = Command::new(exe).spawn();
+            let _ = Command::new(&exe).spawn();
+            let _ = exe;
         }
     }
     if applied.ok {
@@ -317,8 +397,70 @@ fn wait_for_pid(pid: u32) {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn wait_for_pid(_pid: u32) {
-    // Linux: no equivalent wait-by-pid; the helper just proceeds.
+fn wait_for_pid(pid: u32) {
+    if pid == 0 {
+        return;
+    }
+    let proc_path = format!("/proc/{pid}");
+    for _ in 0..1200 {
+        if !Path::new(&proc_path).exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// Replaces a single verified file (AppImage) after the UI exits, keeping a backup.
+pub fn replace_file_after_exit(
+    current_exe: &Path,
+    helper_path: &Path,
+    staged_file: &Path,
+    target: &Path,
+    backup_dir: &Path,
+    result: &Path,
+) -> io::Result<std::process::Child> {
+    if let Some(parent) = helper_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::copy(current_exe, helper_path)?;
+    Command::new(helper_path)
+        .arg("--apply-update")
+        .arg("--replace-file")
+        .arg(staged_file)
+        .arg("--target")
+        .arg(target)
+        .arg("--backup")
+        .arg(backup_dir)
+        .arg("--wait-pid")
+        .arg(std::process::id().to_string())
+        .arg("--result")
+        .arg(result)
+        .arg("--relaunch-file")
+        .arg(target)
+        .spawn()
+}
+
+/// Starts the verified Windows setup after this process exits so the installer
+/// never overwrites a running executable.
+pub fn launch_windows_setup_after_exit(
+    current_exe: &Path,
+    helper_path: &Path,
+    setup: &Path,
+    result: &Path,
+) -> io::Result<std::process::Child> {
+    if let Some(parent) = helper_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::copy(current_exe, helper_path)?;
+    Command::new(helper_path)
+        .arg("--apply-update")
+        .arg("--run-setup")
+        .arg(setup)
+        .arg("--wait-pid")
+        .arg(std::process::id().to_string())
+        .arg("--result")
+        .arg(result)
+        .spawn()
 }
 
 #[cfg(test)]
@@ -348,11 +490,7 @@ mod tests {
         fs::create_dir_all(user.join("diagnostics")).unwrap();
 
         fs::write(install.join(LAUNCHER_EXE), b"OLD-LAUNCHER").unwrap();
-        fs::write(
-            install.join("Runtime").join("ps3-native-module.exe"),
-            b"OLD-RUNTIME",
-        )
-        .unwrap();
+        fs::write(install.join(RUNTIME_EXE), b"OLD-RUNTIME").unwrap();
         fs::write(install.join("keep.txt"), b"KEEP").unwrap();
         fs::write(install.join("recordings").join("game.rec"), b"RECORDING").unwrap();
         let vulkan = r#"backend = "Vulkan""#;
@@ -367,13 +505,11 @@ mod tests {
         fs::write(user.join("diagnostics").join("report.md"), b"DIAG").unwrap();
 
         fs::write(staging.join(LAUNCHER_EXE), b"NEW-LAUNCHER").unwrap();
-        fs::write(
-            staging.join("Runtime").join("ps3-native-module.exe"),
-            b"NEW-RUNTIME",
-        )
-        .unwrap();
+        fs::write(staging.join(RUNTIME_EXE), b"NEW-RUNTIME").unwrap();
 
-        let files = vec![file(LAUNCHER_EXE), file("Runtime/ps3-native-module.exe")];
+        let files = vec![file(LAUNCHER_EXE), file(RUNTIME_EXE)];
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::set_language("en");
         let err = apply_plan(&ApplyRequest {
             install_dir: &install,
             staging_dir: &staging,
@@ -382,13 +518,18 @@ mod tests {
             fail_before: Some(1),
         })
         .unwrap_err();
-        assert!(err.0.contains("Falha"), "{}", err.0);
+        assert!(
+            err.0.to_ascii_lowercase().contains("injected")
+                || err.0.to_ascii_lowercase().contains("fail"),
+            "{}",
+            err.0
+        );
         assert_eq!(
             fs::read(install.join(LAUNCHER_EXE)).unwrap(),
             b"OLD-LAUNCHER"
         );
         assert_eq!(
-            fs::read(install.join("Runtime").join("ps3-native-module.exe")).unwrap(),
+            fs::read(install.join(RUNTIME_EXE)).unwrap(),
             b"OLD-RUNTIME"
         );
         assert_eq!(fs::read(install.join("keep.txt")).unwrap(), b"KEEP");
@@ -426,7 +567,7 @@ mod tests {
             b"NEW-LAUNCHER"
         );
         assert_eq!(
-            fs::read(install.join("Runtime").join("ps3-native-module.exe")).unwrap(),
+            fs::read(install.join(RUNTIME_EXE)).unwrap(),
             b"NEW-RUNTIME"
         );
         assert_eq!(fs::read(install.join("keep.txt")).unwrap(), b"KEEP");

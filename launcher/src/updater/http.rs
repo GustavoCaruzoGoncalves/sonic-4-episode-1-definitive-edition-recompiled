@@ -23,14 +23,22 @@ pub enum NetError {
 impl std::fmt::Display for NetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Offline => write!(f, "sem conexão"),
-            Self::Timeout => write!(f, "tempo esgotado"),
-            Self::RateLimited => write!(f, "limite de consultas do GitHub"),
-            Self::Unavailable { status, detail } => {
-                write!(f, "indisponível status={status:?} {detail}")
-            }
-            Self::Cancelled => write!(f, "cancelado"),
-            Self::UnsafeUrl => write!(f, "URL recusada"),
+            Self::Offline => write!(f, "{}", crate::i18n::t("net.offline")),
+            Self::Timeout => write!(f, "{}", crate::i18n::t("net.timeout")),
+            Self::RateLimited => write!(f, "{}", crate::i18n::t("net.rate_limited")),
+            Self::Unavailable { status, detail } => write!(
+                f,
+                "{}",
+                crate::i18n::tf(
+                    "net.unavailable",
+                    &[
+                        ("status", &format!("{status:?}")),
+                        ("detail", detail),
+                    ],
+                )
+            ),
+            Self::Cancelled => write!(f, "{}", crate::i18n::t("net.cancelled")),
+            Self::UnsafeUrl => write!(f, "{}", crate::i18n::t("net.unsafe_url")),
         }
     }
 }
@@ -203,11 +211,12 @@ fn winhttp_exchange(
     url: &str,
     headers: &[(&str, &str)],
     receive_ms: i32,
-    download: Option<Download<'_>>,
+    mut download: Option<Download<'_>>,
     max_body: usize,
 ) -> Result<HttpResponse, NetError> {
     use windows_sys::Win32::Foundation::GetLastError;
     use windows_sys::Win32::Networking::WinHttp::*;
+    unsafe {
 
     let (host, port, path) = parse_https(url)?;
     let agent = wide(USER_AGENT);
@@ -238,7 +247,7 @@ fn winhttp_exchange(
         return Err(classify_winhttp(GetLastError()));
     }
 
-    let host_w = wide(host);
+    let host_w = wide(&host);
     let connection_raw = WinHttpConnect(session.0, host_w.as_ptr(), port, 0);
     if connection_raw.is_null() {
         return Err(classify_winhttp(GetLastError()));
@@ -246,7 +255,7 @@ fn winhttp_exchange(
     let connection = WinHttpHandle(connection_raw);
 
     let verb = wide("GET");
-    let object = wide(path);
+    let object = wide(&path);
     let request_raw = WinHttpOpenRequest(
         connection.0,
         verb.as_ptr(),
@@ -365,6 +374,7 @@ fn winhttp_exchange(
         body,
         final_url,
     })
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -461,9 +471,12 @@ fn ureq_exchange(
 ) -> Result<HttpResponse, NetError> {
     use std::io::Read;
 
+    // Same rule as the WinHTTP path: refuse non-HTTPS / non-GitHub hosts
+    // before any connection is attempted.
+    parse_https(url)?;
     let timeout = std::time::Duration::from_millis(receive_ms.max(1) as u64);
 
-    let mut agent = ureq::AgentBuilder::new()
+    let agent = ureq::AgentBuilder::new()
         .timeout_connect(timeout)
         .timeout_read(timeout)
         .timeout_write(timeout)
@@ -476,10 +489,23 @@ fn ureq_exchange(
     }
     req = req.set("User-Agent", USER_AGENT);
 
-    let resp = req.call().map_err(|e| {
-        if e.to_string().contains("timed out") {
+    let resp = match req.call() {
+        Ok(r) => Ok(r),
+        // HTTP 4xx/5xx: hand the response back so classify_status() can
+        // recognise GitHub rate limits exactly like the WinHTTP path.
+        Err(ureq::Error::Status(_, r)) => Ok(r),
+        Err(e) => Err(e),
+    }
+    .map_err(|e| {
+        let msg = e.to_string().to_ascii_lowercase();
+        if msg.contains("timed out") || msg.contains("timeout") {
             NetError::Timeout
-        } else if e.to_string().contains("connection") {
+        } else if msg.contains("connection")
+            || msg.contains("dns failed")
+            || msg.contains("resolve dns")
+            || msg.contains("network is unreachable")
+            || msg.contains("name or service not known")
+        {
             NetError::Offline
         } else {
             NetError::Unavailable {
@@ -495,6 +521,18 @@ fn ureq_exchange(
         for value in resp.all(&name) {
             resp_headers.push((name.clone(), value.to_string()));
         }
+    }
+
+    if status >= 400 {
+        let mut err_body = Vec::new();
+        let _ = resp.into_reader().take(64 * 1024).read_to_end(&mut err_body);
+        return Err(match classify_status(status, &resp_headers, &err_body) {
+            Err(e) => e,
+            Ok(()) => NetError::Unavailable {
+                status: Some(status),
+                detail: String::new(),
+            },
+        });
     }
 
     let content_length = resp
@@ -567,10 +605,12 @@ fn final_host_ok(url: &str) -> bool {
     parse_https(url).is_ok()
 }
 
+#[cfg(target_os = "windows")]
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+#[cfg(target_os = "windows")]
 fn header_block(headers: &[(&str, &str)]) -> String {
     let mut block = String::new();
     for (name, value) in headers {
@@ -580,18 +620,6 @@ fn header_block(headers: &[(&str, &str)]) -> String {
         block.push_str("\r\n");
     }
     block
-}
-
-#[cfg(target_os = "windows")]
-fn classify_winhttp(code: u32) -> NetError {
-    match code {
-        12002 => NetError::Timeout,
-        12007 | 12029 | 12030 => NetError::Offline,
-        other => NetError::Unavailable {
-            status: None,
-            detail: format!("WinHTTP {other}"),
-        },
-    }
 }
 
 #[cfg(test)]

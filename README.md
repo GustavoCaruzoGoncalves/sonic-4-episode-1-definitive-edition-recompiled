@@ -1,159 +1,111 @@
-# Sonic 4 Recomp
+# Sonic 4 Recompiled
 
-An unofficial, fan-made static recompilation of **Sonic the Hedgehog 4: Episode I**
-(PlayStation 3, EU, `NPEB00153`) for **Windows x64** and **Android ARM64**.
+Recompilação nativa, não oficial e feita por fãs de **Sonic the Hedgehog 4: Episode I**
+(PlayStation 3, EU, `NPEB00153`) para **Windows x64**, **Linux x86-64** e **Android ARM64**.
 
-> **Alpha 1 (`v0.1.0-alpha.1`).** Expect bugs, crashes and missing features.
-> Read [Known issues](#known-issues) and [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
-> before reporting a problem.
+> **Beta (`0.9.0-beta.1`).** Esta versão ainda está em desenvolvimento. Espere bugs,
+> travamentos e recursos incompletos. Leia [Problemas conhecidos](#problemas-conhecidos)
+> e [CHANGELOG.md](CHANGELOG.md) antes de instalar.
 
-This project contains **no game files, no game assets and no PlayStation 3 keys**.
-To play you need your own legal copy of the game (the PSN `.pkg` and its `.rap`
-licence) and your own keys file ([docs/KEYS.md](docs/KEYS.md)). Everything is
-validated, decrypted and prepared locally on your device.
+Este projeto **não inclui arquivos do jogo, assets nem chaves de PlayStation 3**.
+Para jogar você precisa da sua própria cópia legal: o `.pkg` da PSN e a licença `.rap`.
+A importação pede somente esses dois arquivos, juntos em um ZIP ou separados.
+Detalhes em [docs/KEYS.md](docs/KEYS.md).
 
-Not affiliated with, endorsed by or sponsored by SEGA, Sonic Team or Sony
-Interactive Entertainment.
+Não afiliado, endossado ou patrocinado por SEGA, Sonic Team ou Sony Interactive Entertainment.
 
-## What it is
+A apresentação das releases segue o mesmo cuidado de distribuição de projetos como o
+[Project Vekta](https://github.com/gustavomorinaga/project-vekta): pacotes por plataforma,
+instruções claras e nenhum arquivo proprietário.
 
-The PS3 game's PowerPC (PPU) and SPU code is translated ahead of time to C/C++ and
-linked against a native runtime that implements the PS3 system libraries
-(graphics through Vulkan, audio, input, save data, file system). There is no
-emulator and no JIT at run time.
+## O que é
 
-| Component | Path | Notes |
-|---|---|---|
-| Windows launcher | `launcher/` | Rust, eframe/egui. Import wizard, settings, logs, Play. |
-| Preparation library and CLI | `prep/` | Rust. PKG, RAP and NPDRM decryption with the user's keys file. |
-| Windows runtime | `runtime/windows/` | ps3-native + ps3recomp (vendored, modified). |
-| Android app | `android/` | Minimal launcher (Java) + SDL2 + the Android runtime (`runtime/android/`). |
-| Android preparation library | `android/prepffi/` | `prep/` compiled for Android, called through JNI. |
-| Tools | `tools/` | Release security scanner, licence listing. |
+O código PowerPC (PPU) e SPU do jogo é traduzido antecipadamente para C/C++ e ligado a
+um runtime nativo (Vulkan ou OpenGL, áudio, input, saves). Não há emulador nem JIT em execução.
 
-## Requirements
+| Componente | Caminho |
+|---|---|
+| Launcher Windows/Linux | `launcher/` |
+| Preparação PKG + RAP | `prep/` |
+| Runtime Windows | `runtime/windows/` |
+| Runtime Linux | `runtime/linux/` |
+| Runtime Android | `runtime/android/` |
+| App Android | `android/` |
+| Empacotamento | `packaging/`, `scripts/package-linux.sh`, `scripts/package-windows.sh` |
 
-- Your own **Sonic the Hedgehog 4: Episode I** PSN package, EU edition
-  (`NPEB00153`, content ID `EP0177-NPEB00153_00-SONICDL000000000`), and its `.rap`.
-- Your own **keys file** in the format described in [docs/KEYS.md](docs/KEYS.md).
-- **Windows**: Windows 10 or 11 x64, a GPU with a current Vulkan driver, and the
-  [Visual C++ Redistributable 2015-2022 x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **Android**: Android 10 or newer, ARM64, Vulkan. Tested devices are listed below.
+## Requisitos
+
+- Sua cópia de Sonic the Hedgehog 4: Episode I EU (`NPEB00153`) e o `.rap`.
+- **Windows**: Windows 10/11 x64, GPU com Vulkan ou OpenGL 3.3, [VC++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- **Linux**: x86-64, SDL2, Vulkan loader, OpenGL, SPIRV-Cross. Veja `packaging/linux/check-deps.sh`.
+- **Android**: Android 10+, ARM64, Vulkan.
+
+A primeira importação precisa de rede para obter as fontes públicas do `key_vault` do RPCS3.
+As importações seguintes reutilizam o cache local.
 
 ## Download
 
-Release builds are on the [Releases](../../releases) page:
+As builds Beta ficam na página de [Releases](../../releases), marcadas como pré-lançamento.
 
-- `Sonic4RecompLauncher_Windows_x64_v0.1.0-alpha.1.zip`: portable, no installer.
-- `Sonic4Recomp_Android_ARM64_v0.1.0-alpha.1.apk`
-- `SHA256SUMS.txt`
+### Linux
 
-## Windows: getting started
+- `Sonic4-Recompiled-Linux-x86_64-Portable-v0.9.0-beta.1.tar.gz` — versão portátil
+- `Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.AppImage` — portátil com execução simples
+- `Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.deb` — Debian, Ubuntu, Linux Mint
+- `Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.rpm` — Fedora e compatíveis
 
-1. Extract the ZIP anywhere and run `Sonic4RecompLauncher.exe`.
-2. In the import wizard select your keys file, then either:
-   - **Option A**: one `.zip` that contains the `.pkg` and the `.rap` (subfolders are fine), or
-   - **Option B**: the `.pkg` and the `.rap` separately.
-3. Wait for validation and preparation (a few seconds), then press **Play**.
+### Windows
 
-Data, saves, the Vulkan cache and logs live in `%LOCALAPPDATA%\Sonic4Recomp`.
+- `Sonic4-Recompiled-Windows-x64-Portable-v0.9.0-beta.1.zip` — versão portátil
+- `Sonic4-Recompiled-Windows-x64-Setup-v0.9.0-beta.1.exe` — instalador por usuário
 
-Controls: an XInput (Xbox-compatible) controller, or the keyboard while the game
-window is focused:
+### Android
 
-| Key | PS3 button | Key | PS3 button |
-|---|---|---|---|
-| Arrow keys | D-pad | Enter | Start |
-| Z | Cross | Tab | Select |
-| X | Circle | Q / W | L1 / R1 |
-| A | Square | 1 / 2 | L2 / R2 |
-| S | Triangle | | |
+- `Sonic4-Recompiled-Android-ARM64-v0.9.0-beta.1.apk`
 
-The keyboard can be turned off in the launcher (Audio & Controls).
+Cada release inclui `SHA256SUMS.txt`.
 
-## Android: getting started
+Guia completo: [docs/INSTALL.md](docs/INSTALL.md) e [docs/UPDATE.md](docs/UPDATE.md).
 
-1. Install the APK.
-2. On first run choose your keys file, then either one `.zip` with the `.pkg` and
-   `.rap` inside, or the `.pkg` and `.rap` separately. Files are picked with the
-   system file picker; the app asks for no storage permission.
-3. When preparation finishes, press **Play**. Touch controls are drawn on screen;
-   SDL2 game controller support is built in but was not tested for this release.
+## Diferença entre os formatos
 
-The home screen also offers re-import, replace files, view log (with copy) and
-"Clear all data" (asks for confirmation; deletes the prepared game, saves and the
-stored keys file).
-
-## Tested in this release
-
-Only what is listed here was tested for Alpha 1. Details are in
-[DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
-
-| Platform | Device | Result |
+| Formato | Quando usar | Dados pessoais |
 |---|---|---|
-| Windows 10 x64 (LTSC) | desktop, NVIDIA GeForce RTX 5060 | Clean package, import (ZIP and separate files), preparation, Play, keyboard input, settings persistence, re-import keeping saves. Audio key and audio output initialised in the log. |
-| Android 16 | Motorola Moto G42 (4 GB RAM) | Install, first run, ZIP import, separate-files import, Play, touch controls, short pause/resume, saves kept on re-import. |
-| Android 17 (HyperOS) | Xiaomi Poco F7 (12 GB RAM) | Install, clear all data, first run, ZIP import, Play, touch controls (title, menu, Splash Hill gameplay), pause/resume. |
+| Portátil Linux/Windows | Testar sem instalar | Ficam no perfil do usuário, não na pasta do programa |
+| AppImage | Linux sem pacote do sistema | Idem |
+| `.deb` / `.rpm` | Instalação no menu de aplicativos | Preservados ao atualizar ou remover o pacote |
+| Instalador Windows | Atalhos e desinstalação pelo sistema | `%LOCALAPPDATA%\Sonic4Recomp` permanece |
+| APK Android | Instalação no aparelho | Dados do app permanecem na atualização com a mesma assinatura |
 
-Not tested in this release: a physical controller on Windows, audio by ear on
-any device (the logs and the Android audio service show the stream playing, but
-the test devices were muted), other GPUs, other Android devices.
+## Como jogar
 
-## Known issues
+1. Instale ou extraia o pacote da sua plataforma.
+2. Abra o launcher.
+3. Importe um ZIP com PKG + RAP, ou os dois arquivos separados.
+4. Aguarde a preparação e pressione **Jogar**.
 
-- Only the EU edition (`NPEB00153`) is supported.
-- Online features (Leaderboards / PSN) do not work. The game reports that it
-  cannot connect and returns to the menu.
-- **Android, low-memory devices**: on the Moto G42 (4 GB RAM) Android kills the
-  game process after about 10 seconds in the background, and you return to the launcher.
-  Progress since the last save is lost.
-- **Android**: the game is not paused automatically when you switch apps; pause it
-  in the game (Start) first.
-- Windows needs the Visual C++ Redistributable; the launcher warns if it is missing.
-- Each re-import keeps the previous preparation in `%LOCALAPPDATA%\Sonic4Recomp\Backups`;
-  delete old folders manually to free space.
-- Advanced graphics options in the launcher are marked *Experimental*; they are
-  passed to the runtime but were not validated one by one. The defaults are the
-  tested configuration.
-- Some launcher icons render as empty squares (cosmetic).
+Idiomas do launcher: English, Português (Brasil), Português (Portugal), Español, Français, Deutsch, Italiano, 日本語, 한국어, 简体中文, 繁體中文, Русский, Nederlands, Polski, Türkçe, Українська.
 
-## Building
+## Problemas conhecidos
 
-See [BUILDING.md](BUILDING.md). The runtimes contain code recompiled from the
-game, so building them needs your own decrypted `EBOOT.elf`; the launcher,
-the preparation library and the Android app shell build without it.
+- Versão Beta, ainda em desenvolvimento.
+- Apenas a edição EU (`NPEB00153`) é suportada.
+- Recursos online (Leaderboards/PSN) não funcionam.
+- A primeira importação precisa de rede.
+- Atualizações `.deb`/`.rpm` pedem autorização do sistema.
+- No Android, uma assinatura diferente impede a atualização; o app não desinstala a versão anterior.
 
-## Contributing
+## Compilação
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Never attach game files, keys or `.rap`
-files to issues or pull requests.
+Veja [BUILDING.md](BUILDING.md).
 
-## Licence
+```bash
+./scripts/build-linux.sh --with-launcher
+./scripts/package-linux.sh
+```
 
-The code written for this project is under the [MIT licence](LICENSE). Vendored
-third-party code keeps its own licence; see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the exact scope.
+## Licença
 
-## Acknowledgments
+O código deste projeto está sob a [licença MIT](LICENSE). Componentes de terceiros mantêm as próprias licenças em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-This project stands on the work of others. Relationships are described precisely
-in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-- **[ps3-native](https://github.com/fabegalo/ps3-native)** (fabegalo and contributors,
-  BSD-3-Clause): the AOT pipeline and native runtime this project is built on
-  (vendored and modified).
-- **[ps3recomp](https://github.com/sp00nznet/ps3recomp)** (sp00nznet, MIT): the PS3
-  system library implementations and recompiler toolkit (vendored and modified).
-- **[RPCS3](https://github.com/RPCS3/rpcs3)** (GPL-2.0): used only as a behavioural
-  reference for PS3 system behaviour and ABI details. No RPCS3 code is included.
-- **[Project Vekta](https://github.com/gustavomorinaga/project-vekta)** (MIT): technique
-  reference for Vulkan draw batching and caching, cited in the renderer.
-- **[XenonRecomp](https://github.com/hedge-dev/XenonRecomp)** and
-  **[N64Recomp](https://github.com/N64Recomp/N64Recomp)**: the static recompilation
-  approach that inspired ps3recomp and this project. No code is included.
-- **[SDL 2](https://github.com/libsdl-org/SDL)** (Zlib), **[glslang](https://github.com/KhronosGroup/glslang)**,
-  **[Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers)**, and the Rust
-  crates listed in the notices.
-
-"Sonic the Hedgehog" and "SEGA" are trademarks of SEGA Corporation. "PlayStation"
-and "PS3" are trademarks of Sony Interactive Entertainment.
+"Sonic the Hedgehog" e "SEGA" são marcas da SEGA Corporation. "PlayStation" e "PS3" são marcas da Sony Interactive Entertainment.
