@@ -27,3 +27,5 @@ The app downloads the APK, checks SHA-256 and the signature, and opens the syste
 ## Preserved data
 
 Settings, library, saves, cache and language are not part of the update package.
+
+When the game is started from RecompLauncher, the built-in updater stays off and RecompLauncher installs later releases. See [RECOMPLAUNCHER.md](RECOMPLAUNCHER.md).

@@ -66,3 +66,5 @@ Install `Sonic4-Recompiled-Android-ARM64-v0.9.0-beta.1.apk`. Later updates need 
 ## Import
 
 In the launcher, choose a ZIP with PKG + RAP, or the two files separately. You do not need to provide a `.keys` file. The first import needs a network connection.
+
+RecompLauncher can run the same import as Easy Setup. See [RECOMPLAUNCHER.md](RECOMPLAUNCHER.md).

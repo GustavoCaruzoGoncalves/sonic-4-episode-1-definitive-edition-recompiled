@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- RecompLauncher support: `recomplauncher.json`, headless `--recomplauncher-prepare` and `--recomplauncher-play`, hosted data under `RECOMPLAUNCHER_DATA`, launcher settings, save backup paths, and the Android save door.
+- When RecompLauncher starts the game, the built-in updater stays off.
+
 ## 0.9.0-beta.1 — Beta
 
 First public Beta distribution. The project has left the Alpha phase.

@@ -10,7 +10,8 @@ An unofficial, fan-made native recompilation of **Sonic the Hedgehog 4: Episode 
 This project **contains no game files, assets or PlayStation 3 keys**.
 To play you need your own legal copy: the PSN `.pkg` and its `.rap` licence.
 Import asks only for those two files, together in a ZIP or separately.
-See [docs/KEYS.md](docs/KEYS.md).
+[docs/KEYS.md](docs/KEYS.md) explains why the package still needs platform
+material, and that no user `.keys` file is requested.
 
 Not affiliated with, endorsed by or sponsored by SEGA, Sonic Team or Sony
 Interactive Entertainment.
@@ -67,7 +68,7 @@ Beta builds are published as a single prerelease on the [Releases](../../release
 
 The release includes `SHA256SUMS.txt`.
 
-Full guides: [docs/INSTALL.md](docs/INSTALL.md) and [docs/UPDATE.md](docs/UPDATE.md).
+Full guides: [docs/INSTALL.md](docs/INSTALL.md), [docs/UPDATE.md](docs/UPDATE.md) and [docs/RECOMPLAUNCHER.md](docs/RECOMPLAUNCHER.md).
 
 ## Package formats
 
