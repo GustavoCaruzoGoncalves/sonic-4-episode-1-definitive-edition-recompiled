@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. This is an Alpha; bug reports with logs are the most useful
+Thanks for helping. This is a Beta; bug reports with logs are the most useful
 contribution right now.
 
 ## Hard rules
@@ -24,7 +24,7 @@ contribution right now.
 Include: platform (Windows version and GPU, or Android device and Android version),
 the release version, what you did, what happened, and the logs:
 
-- Windows: launcher "Logs & Diagnóstico" → export the diagnostic ZIP (it never
+- Windows: launcher "Logs & Diagnostics" → export the diagnostic ZIP (it never
   contains `.rap` files or keys).
 - Android: home screen → "View log" → "Copy".
 

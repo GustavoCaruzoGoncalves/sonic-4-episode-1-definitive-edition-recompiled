@@ -520,7 +520,7 @@ fn fetch_decision(
     if response.status == 304 {
         let cache = load_cache(&updates_dir.join("cache.json")).ok_or(NetError::Unavailable {
             status: Some(304),
-            detail: "cache ausente".into(),
+            detail: "cache missing".into(),
         })?;
         let decision = evaluate_releases(&cache.body, installed, allow_pre).map_err(|e| {
             NetError::Unavailable {
@@ -784,7 +784,7 @@ fn apply_package_manager_update(
 ) -> Result<(), String> {
     let package = package
         .canonicalize()
-        .map_err(|e| format!("pacote baixado indisponível: {e}"))?;
+        .map_err(|e| format!("downloaded package is unavailable: {e}"))?;
     let (program, args): (&str, Vec<String>) = match kind {
         crate::updater::platform::InstallKind::LinuxDeb => {
             if command_exists("pkexec") {
@@ -799,7 +799,7 @@ fn apply_package_manager_update(
                 )
             } else {
                 return Err(format!(
-                    "A instalação do pacote .deb precisa de autorização. Execute: sudo apt install {}",
+                    "Installing the .deb package needs authorization. Run: sudo apt install {}",
                     package.display()
                 ));
             }
@@ -817,22 +817,22 @@ fn apply_package_manager_update(
                 )
             } else {
                 return Err(format!(
-                    "A instalação do pacote .rpm precisa de autorização. Execute: sudo dnf install {}",
+                    "Installing the .rpm package needs authorization. Run: sudo dnf install {}",
                     package.display()
                 ));
             }
         }
-        _ => return Err("formato de pacote inesperado".into()),
+        _ => return Err("unexpected package format".into()),
     };
     let status = std::process::Command::new(program)
         .args(&args)
         .status()
-        .map_err(|e| format!("não foi possível iniciar o gerenciador de pacotes: {e}"))?;
+        .map_err(|e| format!("could not start the package manager: {e}"))?;
     if status.success() {
         Ok(())
     } else {
         Err(format!(
-            "A atualização pelo gerenciador de pacotes não foi concluída. Execute manualmente com autorização: {}",
+            "The package-manager update did not finish. Run this manually with authorization: {}",
             package.display()
         ))
     }
@@ -935,7 +935,7 @@ fn apply_result(snapshot: &mut UpdateSnapshot, result: &ApplyResult) {
 }
 
 fn resolve_installed(install_dir: &Path) -> (SemVer, String) {
-    let embedded = SemVer::parse(env!("CARGO_PKG_VERSION")).expect("CARGO_PKG_VERSION é semver");
+    let embedded = SemVer::parse(env!("CARGO_PKG_VERSION")).expect("CARGO_PKG_VERSION is semver");
     let path = install_dir.join("version.json");
     if !path.is_file() {
         return (
@@ -1035,7 +1035,7 @@ mod tests {
         crate::i18n::set_language("pt-BR");
         let (ver, note) = resolve_installed(&dir);
         assert_eq!(ver.display(), env!("CARGO_PKG_VERSION"));
-        assert!(note.contains("não há version.json") || note.contains("version.json"));
+        assert!(note.to_ascii_lowercase().contains("version.json"));
         fs::write(
             dir.join("version.json"),
             r#"{"version":"deadbeefcafebabe","built_at":"20261204"}"#,
@@ -1044,7 +1044,7 @@ mod tests {
         let (ver, note) = resolve_installed(&dir);
         assert_eq!(ver.display(), env!("CARGO_PKG_VERSION"));
         assert!(
-            note.contains("ignorado") || note.to_ascii_lowercase().contains("ignored"),
+            note.to_ascii_lowercase().contains("ignored") || note.contains("ignorado"),
             "{note}"
         );
         let _ = fs::remove_dir_all(&dir);

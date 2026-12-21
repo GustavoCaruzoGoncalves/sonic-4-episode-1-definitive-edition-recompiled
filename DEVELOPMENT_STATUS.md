@@ -13,6 +13,8 @@ this Beta; nothing else is implied.
 | Import | ZIP or PKG + RAP | ZIP or PKG + RAP | ZIP or PKG + RAP |
 | User data | `%LOCALAPPDATA%\Sonic4Recomp` | `~/.local/share/Sonic4Recomp` | app-private storage |
 
+All platforms are published in a single GitHub prerelease, `v0.9.0-beta.1`.
+
 ## Test results for 0.9.0-beta.1
 
 ### Linux Mint 22.3, kernel 7.0.0-44-generic, Ryzen 7 5700X, RTX 5060

@@ -1,29 +1,29 @@
-# Atualização — Sonic 4 Recompiled Beta
+# Updating — Sonic 4 Recompiled Beta
 
-O launcher consulta as releases do GitHub, compara a versão instalada e baixa somente o artefato do formato em uso.
+The launcher checks GitHub Releases, compares the installed version and downloads only the artifact for the format in use.
 
-Antes de aplicar qualquer arquivo, o atualizador exige HTTPS e SHA-256. Um arquivo corrompido ou com checksum diferente é descartado.
+Before applying any file, the updater requires HTTPS and SHA-256. A corrupt file or a mismatched checksum is discarded.
 
 ## Linux
 
-| Formato | Como atualiza |
+| Format | How it updates |
 |---|---|
-| Portátil | Baixa o `.tar.gz`, verifica, substitui os binários e reinicia. |
-| AppImage | Baixa o AppImage, verifica, troca o arquivo e preserva a permissão de execução. |
-| `.deb` | Baixa o pacote, verifica e pede autorização (`pkexec apt-get install`). Se a autorização não estiver disponível, mostra o comando `sudo apt install …`. |
-| `.rpm` | O mesmo fluxo com `dnf`. |
+| Portable | Downloads the `.tar.gz`, verifies it, replaces the binaries and restarts. |
+| AppImage | Downloads the AppImage, verifies it, replaces the file and keeps the executable bit. |
+| `.deb` | Downloads the package, verifies it and asks for authorization (`pkexec apt-get install`). If authorization is unavailable, it shows `sudo apt install …`. |
+| `.rpm` | The same flow with `dnf`. |
 
-O atualizador não grava em diretórios protegidos sem autorização.
+The updater does not write to protected directories without authorization.
 
 ## Windows
 
-- Portátil: o launcher fecha, um auxiliar troca os arquivos e reabre o programa.
-- Instalado: o launcher fecha e inicia o instalador verificado. O executável em uso não se sobrescreve.
+- Portable: the launcher exits, a helper replaces the files and reopens the program.
+- Installed: the launcher exits and starts the verified installer. The running executable does not overwrite itself.
 
 ## Android
 
-O aplicativo baixa o APK, confere SHA-256 e a assinatura, e abre o instalador do sistema. O Android pede confirmação. Se a assinatura for incompatível, a atualização para e a versão instalada permanece.
+The app downloads the APK, checks SHA-256 and the signature, and opens the system installer. Android asks for confirmation. If the signature is incompatible, the update stops and the installed version remains.
 
-## Dados preservados
+## Preserved data
 
-Configuração, biblioteca, saves, cache e idioma não fazem parte do pacote de atualização.
+Settings, library, saves, cache and language are not part of the update package.

@@ -91,21 +91,21 @@ impl GraphicsPreset {
     }
 
     #[allow(dead_code)]
-    pub fn description_pt(self) -> &'static str {
+    pub fn description(self) -> &'static str {
         match self {
             Self::Performance => {
-                "1280×720, Mailbox, GPU Assíncrona (RSX_VK_SYNC=0), Direct Present ON, Full Barrier OFF"
+                "1280×720, Mailbox, async GPU (RSX_VK_SYNC=0), Direct Present ON, Full Barrier OFF"
             }
             Self::Balanced => {
-                "1920×1080, Mailbox, GPU Assíncrona (RSX_VK_SYNC=0), Direct Present ON, Full Barrier OFF"
+                "1920×1080, Mailbox, async GPU (RSX_VK_SYNC=0), Direct Present ON, Full Barrier OFF"
             }
             Self::Quality => {
-                "2560×1440, FIFO (VSync Estrito), GPU Assíncrona, Direct Present ON, Pipeline Cache ON"
+                "2560×1440, FIFO (strict VSync), async GPU, Direct Present ON, Pipeline Cache ON"
             }
             Self::Ultra => {
-                "3840×2160 Borderless, FIFO (VSync Estrito), Sync Estrito (RSX_VK_SYNC=1), Full Barrier ON"
+                "3840×2160 Borderless, FIFO (strict VSync), strict sync (RSX_VK_SYNC=1), Full Barrier ON"
             }
-            Self::Custom => "Configuração manual ajustada individualmente pelo usuário",
+            Self::Custom => "Manual settings adjusted individually by the user",
         }
     }
 }

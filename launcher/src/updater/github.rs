@@ -2,7 +2,7 @@
 //!
 //! Owner and name come from the git remote
 //! `https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled`.
-//! Asset names follow the Beta packages published per platform.
+//! Asset names follow the Beta packages published in the unified GitHub release.
 
 use crate::updater::platform::InstallKind;
 use crate::updater::version::SemVer;
@@ -48,11 +48,15 @@ pub fn tag_matches_kind(tag: &str, kind: InstallKind) -> bool {
     if lower.ends_with("-linux") || lower.ends_with("-windows") || lower.ends_with("-android") {
         return lower.ends_with(&format!("-{}", kind.platform_suffix()));
     }
-    // Legacy Alpha tags published a Windows ZIP only.
-    matches!(
-        kind,
-        InstallKind::WindowsPortable | InstallKind::WindowsInstalled
-    )
+    // Legacy Alpha tags published Windows packages, plus one Android APK on alpha.1.
+    if lower.contains("alpha") {
+        return match kind {
+            InstallKind::WindowsPortable | InstallKind::WindowsInstalled => true,
+            _ => false,
+        };
+    }
+    // Unified Beta releases publish every platform artifact under one tag.
+    true
 }
 
 pub fn release_page_for_tag(tag: &str) -> Option<String> {
@@ -511,16 +515,16 @@ mod tests {
             Ok(response) => response,
             Err(crate::updater::http::NetError::RateLimited)
             | Err(crate::updater::http::NetError::Offline) => return,
-            Err(err) => panic!("consulta ao GitHub falhou: {err}"),
+            Err(err) => panic!("GitHub query failed: {err}"),
         };
         assert_eq!(
             response.status, 200,
-            "a API pública deve responder sem token"
+            "the public API should respond without a token"
         );
         let body = String::from_utf8(response.body).expect("utf-8");
         assert!(
             body.contains(GITHUB_REPO),
-            "a resposta não é deste repositório"
+            "the response is not from this repository"
         );
         assert!(body.contains("v0.1.0-alpha.1"));
         let installed = SemVer::parse("0.1.0-alpha.1").unwrap();
@@ -555,18 +559,17 @@ mod tests {
     }
 
     #[test]
-    fn linux_deb_selects_deb_asset_and_ignores_windows_tag() {
+    fn linux_deb_selects_deb_asset_from_unified_release() {
         let installed = SemVer::parse("0.9.0-beta.1").unwrap();
-        let linux = release_json("v0.9.0-beta.2-linux", true, false, false).replace(
-            r#""assets":[{"name":"SHA256SUMS.txt""#,
-            r#""assets":[{"name":"Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.deb","browser_download_url":"https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/download/v0.9.0-beta.2-linux/Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.deb","size":120,"digest":null},{"name":"SHA256SUMS.txt""#,
+        let unified = release_json("v0.9.0-beta.2", true, false, true).replace(
+            "Sonic4-Recompiled-Windows-x64-Portable-v0.9.0-beta.2.zip",
+            "Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.deb",
         );
-        let windows = release_json("v0.9.0-beta.3-windows", true, false, true);
-        let json = format!("[{linux},{windows}]");
+        let json = format!("[{unified}]");
         let d = evaluate_releases_for_kind(&json, &installed, true, InstallKind::LinuxDeb).unwrap();
         assert_eq!(d.kind, DecisionKind::UpdateAvailable);
         let rel = d.release.unwrap();
-        assert_eq!(rel.tag, "v0.9.0-beta.2-linux");
+        assert_eq!(rel.tag, "v0.9.0-beta.2");
         assert_eq!(
             rel.asset.unwrap().name,
             "Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.deb"

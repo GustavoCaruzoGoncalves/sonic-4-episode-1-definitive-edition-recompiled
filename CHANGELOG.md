@@ -2,31 +2,32 @@
 
 ## 0.9.0-beta.1 — Beta
 
-Primeira distribuição pública Beta. O projeto saiu da fase Alpha.
+First public Beta distribution. The project has left the Alpha phase.
 
-### Novidades
+### Added
 
-- Identificação Beta em launcher, Android, pacotes e documentação.
-- Importação somente com PKG + RAP (ZIP ou arquivos separados). Nenhum arquivo `.keys` é pedido, procurado ou exigido.
-- Linux: versão portátil, AppImage, `.deb` e `.rpm`, com entrada no menu de aplicativos.
-- Windows: ZIP portátil e instalador por usuário.
-- Android: APK ARM64 com verificação de atualização, checksum e assinatura.
-- Atualizador integrado escolhe o artefato do formato instalado, verifica SHA-256 e preserva dados do usuário.
+- Beta identification in the launcher, Android app, packages and documentation.
+- Import with PKG + RAP only (ZIP or two separate files). No `.keys` file is requested, searched for or required.
+- Linux: portable build, AppImage, `.deb` and `.rpm`, with an application-menu entry.
+- Windows: portable ZIP and per-user installer.
+- Android: ARM64 APK with update checks, checksum and signature verification.
+- The integrated updater selects the artifact for the installed format, verifies SHA-256 and preserves user data.
+- All platforms are published in a single GitHub release.
 
-### Correções
+### Fixed
 
-- O launcher não depende mais de um arquivo de chaves selecionado pelo usuário.
-- Dados pessoais (configuração, biblioteca, saves, cache e idioma) ficam fora do diretório de instalação.
+- The launcher no longer depends on a user-selected keys file.
+- Personal data (settings, library, saves, cache and language) stays outside the install directory.
 
-### Problemas conhecidos
+### Known issues
 
-- Esta é uma versão Beta, ainda em desenvolvimento.
-- Apenas a edição EU (`NPEB00153`) é suportada.
-- Recursos online / PSN não funcionam.
-- A primeira importação precisa de rede para obter as fontes públicas do `key_vault` do RPCS3.
-- Atualizações `.deb` / `.rpm` pedem autorização do gerenciador de pacotes.
-- No Android, uma APK assinada com outra chave não pode atualizar a instalação existente; o aplicativo não desinstala a versão anterior.
+- This is a Beta and is still in development.
+- Only the EU edition (`NPEB00153`) is supported.
+- Online / PSN features do not work.
+- The first import needs a network connection to fetch the public RPCS3 `key_vault` sources.
+- `.deb` / `.rpm` updates ask for package-manager authorization.
+- On Android, an APK signed with a different key cannot update the existing install; the app does not uninstall the previous version.
 
-## 0.1.0-alpha.5 e anteriores
+## 0.1.0-alpha.5 and earlier
 
-Versões Alpha de desenvolvimento. Consulte as releases antigas no GitHub.
+Alpha development builds. See the older GitHub releases.

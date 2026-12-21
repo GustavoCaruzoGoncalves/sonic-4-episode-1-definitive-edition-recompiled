@@ -252,7 +252,7 @@ pub fn run_helper(args: &[String]) -> i32 {
             rolled_back: false,
             message: match &outcome {
                 Ok(status) if status.success() => crate::i18n::t("install.done"),
-                Ok(_) => "O instalador da atualização não concluiu.".into(),
+                Ok(_) => "The update installer did not finish.".into(),
                 Err(err) => err.clone(),
             },
         };
@@ -267,7 +267,7 @@ pub fn run_helper(args: &[String]) -> i32 {
             wait_for_pid(pid);
         }
         let outcome = (|| -> Result<(), String> {
-            let backup_dir = backup.ok_or("backup ausente")?;
+            let backup_dir = backup.ok_or("backup missing")?;
             fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
             let target_path = Path::new(target);
             if target_path.exists() {
@@ -311,12 +311,12 @@ pub fn run_helper(args: &[String]) -> i32 {
     }
 
     let outcome = (|| -> Result<(), String> {
-        let staging = staging.ok_or("staging ausente")?;
-        let install = install.ok_or("install ausente")?;
-        let backup = backup.ok_or("backup ausente")?;
-        let manifest_path = manifest.ok_or("manifest ausente")?;
+        let staging = staging.ok_or("staging missing")?;
+        let install = install.ok_or("install missing")?;
+        let backup = backup.ok_or("backup missing")?;
+        let manifest_path = manifest.ok_or("manifest missing")?;
         if pid.is_none() {
-            return Err("pid ausente".into());
+            return Err("pid missing".into());
         }
         wait_for_pid(pid.unwrap_or(0));
         let text = fs::read_to_string(manifest_path).map_err(|e| e.to_string())?;

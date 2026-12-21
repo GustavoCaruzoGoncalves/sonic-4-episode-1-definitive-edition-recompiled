@@ -31,7 +31,6 @@ BrandingText "Sonic 4 Recompiled Beta ${VERSION}"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
-!insertmacro MUI_LANGUAGE "PortugueseBR"
 
 Section "Install"
   SetOutPath "$INSTDIR"

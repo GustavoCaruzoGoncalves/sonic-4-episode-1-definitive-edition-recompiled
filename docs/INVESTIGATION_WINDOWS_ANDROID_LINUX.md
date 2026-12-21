@@ -1,220 +1,205 @@
-# Investigação Windows / Android / Linux — Sonic 4 Episode I Recompiled
+# Windows / Android / Linux investigation — Sonic 4 Episode I Recompiled
 
-Atualizado em 2026-12-18. Investigação em andamento. AOT **não** regenerado.
+Updated 2026-12-18. Investigation in progress. AOT **not** regenerated.
 
-## Sumário executivo
+## Executive summary
 
-O menu Linux em 1920×1080 com `PS3RECOMP_VK_GUEST_PROGRAMS=1` funciona. Após New Game o framebuffer fica preto e `ZONE11_MAP.AMB` **não** é pedido.
+The Linux menu at 1920×1080 with `PS3RECOMP_VK_GUEST_PROGRAMS=1` works. After New Game the framebuffer goes black and `ZONE11_MAP.AMB` is **not** requested.
 
-**Causa raiz do desvio trial (comprovada):** o `key.edat` do título (NPD license-type **2**, content `EP0177-NPEB00153_00-SONICDL000000000`) exige a RIF key derivada do `.RAP` retail. Sem `key.edat.rifkey` (ou `PS3_RIF_KEY`), o FS devolve ciphertext; `gsTrial` permanece em DEMO e New Game carrega `BUY_SCREEN` em vez de `ZONE11`. O jogo completo está em `~/Downloads/Sonic4_EU_test.zip` + `~/Downloads/sonic4recomp.keys` — não é trial.
+**Root cause of the trial diversion (proven):** the title `key.edat` (NPD license-type **2**, content `EP0177-NPEB00153_00-SONICDL000000000`) needs the RIF key derived from the retail `.RAP`. Without `key.edat.rifkey` (or `PS3_RIF_KEY`), the FS returns ciphertext; `gsTrial` stays in DEMO and New Game loads `BUY_SCREEN` instead of `ZONE11`. The full game is in the user's own PKG + RAP. It is not a trial.
 
-O launcher já documenta a correlação: `AUDIO_KEY=FAIL` ⇒ «sem som / fases pretas». Áudio da 1ª tela e New Game preto são o **mesmo** sintoma de sessão retail inválida até prova em contrário.
+The launcher already documents the correlation: `AUDIO_KEY=FAIL` means no sound / black stages. First-screen audio and a black New Game are the **same** symptom of an invalid retail session until proven otherwise.
 
-### Trava AOT no New Game (análise de caminho)
+### AOT lock on New Game (path analysis)
 
-Numa corrida instrumentada (`/tmp/sonic4-arm/stderr.log`, **sem** `[edat] decrypted` de `key.edat`):
+In an instrumented run (`/tmp/sonic4-arm/stderr.log`, **without** `[edat] decrypted` for `key.edat`):
 
-1. CROSS → `func_00119C5C` / cadeia `+0x228` até `func_00116B30` (carrega/libera `D_CMN_*` — só moldura, **não** segura a tela).
-2. Cria a tarefa `DM_SND_BGM_PLAYER_MAIN`; o slot fica `busy=0x11069908`.
-3. O loop para em `func_001195B4`: só arma o bit 0 de `+0x248` quando essa tarefa zera; com `busy≠0` nunca sai.
-4. Sem esse bit, não há `[menu] mode START` / `func_000B0038` / despacho do modo 15 → `func_000C5CE0` → `ZONE11_MAP`.
+1. CROSS → `func_00119C5C` / `+0x228` chain to `func_00116B30` (loads/releases `D_CMN_*` — frame only, **does not** hold the screen).
+2. Creates the `DM_SND_BGM_PLAYER_MAIN` task; the slot stays `busy=0x11069908`.
+3. The loop stops in `func_001195B4`: it arms bit 0 of `+0x248` only when that task clears; with `busy≠0` it never exits.
+4. Without that bit there is no `[menu] mode START` / `func_000B0038` / mode-15 dispatch → `func_000C5CE0` → `ZONE11_MAP`.
 
-Ou seja: a tela preta é **espera pelo BGM player**, não pelo diálogo CRILAYLA. Casa com a hipótese áudio↔fase e com a licença/`key.edat` a montante.
+The black screen is therefore a **wait for the BGM player**, not for the CRILAYLA dialog. That matches the audio↔stage hypothesis and the licence/`key.edat` upstream.
 
-Evidência CPK após CROSS (árvore de teste **sem** rifkey):
+CPK evidence after CROSS (test tree **without** rifkey):
 
 1. `DEMO/CMN/D_CMN_WIN.AMB` + `DEMO/CMN/D_CMN_MSG_US.AMB`
 2. `DEMO/BUY_SCREEN/D_BUY_SCREEN_US.AMB`
 3. `G_ZONE1/MAPFAR/ZONE1_MAPFAR.AMB` + `DEMO/TITLE/D_TITLEOP.AMB`
-4. streaming de `SOUND/SONICDL_SNG01.CPK` (peak=0)
+4. streaming of `SOUND/SONICDL_SNG01.CPK` (peak=0)
 
-Android (foto Splash Hill) e o Prepared do RecompLauncher (com `.rifkey`+`.dec`) são a referência retail.
+Android (Splash Hill photo) and the RecompLauncher Prepared tree (with `.rifkey`+`.dec`) are the retail reference.
 
-## Ambiente
+## Environment
 
-| Item | Valor |
+| Item | Value |
 |---|---|
 | Host | Linux Mint 22.3, kernel 7.0.0-44, RTX 5060, driver 620.73.04, Plasma X11 |
-| Projeto | `/home/gustavo/Documents/PS3RecompCodex/sonic4-integrated` |
-| Runtime Linux | `build/linux-runtime-aot/ps3-native` |
-| Dados de teste | `/tmp/s4/p/` (`EU_Retail.ELF` + `runtime_disc_root`) |
-| Flag gráfica obrigatória | `PS3RECOMP_VK_GUEST_PROGRAMS=1` |
+| Project | `/home/gustavo/Documents/PS3RecompCodex/sonic4-integrated` |
+| Linux runtime | `build/linux-runtime-aot/ps3-native` |
+| Test data | `/tmp/s4/p/` (`EU_Retail.ELF` + `runtime_disc_root`) |
+| Required graphics flag | `PS3RECOMP_VK_GUEST_PROGRAMS=1` |
 
-## Etapa A — Referências recuperadas
+## Step A — Recovered references
 
 ### GitHub
 
-- `GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled`: branch `main`, último push remoto 2026-12-05 (OpenGL shader / spirv-cross). Trabalho Linux atual é local.
-- `gustavomorinaga/project-vekta`: várias branches de diagnóstico Windows (`diag/fifo-fix`, `exp/windows-frame-nap`, etc.); útil como referência de pacing, não como árvore Sonic 4.
+- `GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled`: branch `main`, last remote push 2026-12-05 (OpenGL shader / spirv-cross). Current Linux work is local.
+- `gustavomorinaga/project-vekta`: several Windows diagnostic branches (`diag/fifo-fix`, `exp/windows-frame-nap`, etc.); useful as a pacing reference, not as a Sonic 4 tree.
 
-### Discos Windows montados
+### Mounted Windows disks
 
-| Caminho | Conteúdo relevante |
+| Path | Relevant content |
 |---|---|
-| `/mnt/HD-2TB/PS3RecompCodex/sonic4/` | Tree Windows completo, builds `trueancestor_game_tests_20261201`, launcher dist, diagnósticos |
-| `/mnt/HD-2TB/PS3RecompCodex/sonic4-recomp/build/dist/` | APKs Android (`Sonic4Recomp_Android_ARM64_*.apk`) e launchers Windows alpha |
-| `/home/gustavo/Games/Recomp Library/sonic-4-episode-1-definitive-edition-recompiled/` | Pacote Windows alpha.5 (`ps3-native-module.exe` 46 MB) |
-| `/mnt/Windows/S4EP1PS3Recomp/` | ZIP do jogo EU |
-| Proton prefix | `~/.local/share/com.recomplauncher.app/proton/pfx/.../Prepared/` com ELF + `data.cpk` + `ps3-native-module.exe` |
+| `/mnt/HD-2TB/PS3RecompCodex/sonic4/` | Full Windows tree, `trueancestor_game_tests_20261201` builds, launcher dist, diagnostics |
+| `/mnt/HD-2TB/PS3RecompCodex/sonic4-recomp/build/dist/` | Android APKs and Windows alpha launchers |
+| `/home/gustavo/Games/Recomp Library/sonic-4-episode-1-definitive-edition-recompiled/` | Windows alpha.5 package |
+| `/mnt/Windows/S4EP1PS3Recomp/` | EU game ZIP |
+| Proton prefix | Prepared tree with ELF + `data.cpk` + `ps3-native-module.exe` |
 
-Experimento `newgame_stage_20261202` no HD: frames BMP quase pretos; log mostra falha ao abrir `EU_Retail.ELF` (caminho G:\ inexistente naquela sessão). **Não** é prova de New Game funcional no Windows.
+The `newgame_stage_20261202` experiment on the HD produced nearly black BMP frames; the log shows a failure opening `EU_Retail.ELF` (a `G:\` path that did not exist in that session). That is **not** proof of a working Windows New Game.
 
-### Android — evidência de gameplay funcional
+### Android — evidence of working gameplay
 
-Capturas em `/mnt/HD-2TB/PS3RecompCodex/android-mcp-evidence/`:
+Captures in `/mnt/HD-2TB/PS3RecompCodex/android-mcp-evidence/`:
 
-- `mcp_screenshot.png` / `mcp_screenshot_after_tap.png`: Splash Hill Act, Sonic + HUD (score/timer/lives) + overlays touch.
-- Cópia: `docs/evidence/android-splash-hill-gameplay.png`.
+- `mcp_screenshot.png` / `mcp_screenshot_after_tap.png`: Splash Hill Act, Sonic + HUD (score/timer/lives) + touch overlays.
+- Copy: `docs/evidence/android-splash-hill-gameplay.png`.
 
-Isso confirma que o pipeline (fase + HUD + input) já existiu nesta família de builds.
+This confirms that the pipeline (stage + HUD + input) already existed in this family of builds.
 
-## Etapa B — Windows no Linux (Wine/Proton)
+## Step B — Windows on Linux (Wine/Proton)
 
-| Passo | Resultado |
+| Step | Result |
 |---|---|
-| Wine apt | Não instalado; `sudo` pediu senha |
-| Proton 11.0 | Presente; prefix do RecompLauncher já existe |
-| Execução `ps3-native-module.exe` via `wine` do Proton | Processo morto cedo (SIGKILL); stderr só stubs WineUSB/UIAutomation — sem boot PPU no log |
-| Cross-compile | `tools/llvm-mingw/` e Windows SDK presentes no tree; build Windows “do zero” ainda **não** concluído nesta sessão |
-| Toolchain oficial | `BUILDING.md`: clang-cl + VS2022 + `runtime/windows/build_runtime.ps1` |
+| Wine apt | Not installed at the time |
+| Proton 11.0 | Present; RecompLauncher prefix already exists |
+| Running `ps3-native-module.exe` through Proton `wine` | Process killed early (SIGKILL); stderr only WineUSB/UIAutomation stubs — no PPU boot in the log |
+| Cross-compile | `tools/llvm-mingw/` and the Windows SDK were present; a from-scratch Windows build was **not** finished in that session |
+| Official toolchain | `BUILDING.md`: clang-cl + VS2022 + `runtime/windows/build_runtime.ps1` |
 
-**Conclusão parcial:** referência Windows via Proton ainda não reproduziu menu/New Game. Não se pode concluir paridade de runtime a partir deste boot abortado.
+**Partial conclusion:** the Windows reference through Proton still had not reproduced menu/New Game. Runtime parity cannot be concluded from that aborted boot.
 
-## Etapa C — Poco F7 / ADB Wireless
+## Step C — Poco F7 / wireless ADB
 
-| Fato | Detalhe |
+| Fact | Detail |
 |---|---|
-| Descoberta mDNS | `given_name=POCO F7`, `192.168.70.8:33123`, serviço `_adb-tls-connect._tcp` |
-| `adb connect` | Falhou — TLS exige pareamento prévio |
-| Porta pairing | Não anunciada (`_adb-tls-pairing` ausente; 5555 recusada) |
-| Ação necessária | No telefone: Depuração sem fio → **Parear dispositivo** e informar host:porta + código |
+| mDNS discovery | `given_name=POCO F7`, `192.168.70.8:33123`, `_adb-tls-connect._tcp` |
+| `adb connect` | Failed — TLS requires prior pairing |
+| Pairing port | Not advertised (`_adb-tls-pairing` missing; 5555 refused) |
+| Required action | On the phone: Wireless debugging → **Pair device**, then enter host:port + code |
 
-Sem pareamento, instalação/logs no Poco F7 ficam bloqueados. APKs de referência já estão no HD-2TB.
+Without pairing, install/logs on the Poco F7 stay blocked. Reference APKs are already on HD-2TB.
 
-## Etapa D — Comparação (estado atual)
+## Step D — Comparison (state at the time)
 
-| Componente | Windows/Wine | Android/Poco F7 | Linux nativo |
+| Component | Windows/Wine | Android/Poco F7 | Native Linux |
 |---|---|---|---|
-| Inicialização | Não reproduzida nesta sessão | Histórico: OK | OK até menu |
-| Áudio 1ª tela | — | Histórico: OK | Falha (`peak=0`, BE float ~1e-9) |
+| Startup | Not reproduced in that session | Historical: OK | OK through the menu |
+| First-screen audio | — | Historical: OK | Failed (`peak=0`, BE float ~1e-9) |
 | Menu | — | — | OK |
-| New Game | — | Histórico: chega à fase | BUY_SCREEN, não ZONE11 |
-| CRILAYLA D_CMN | — | — | Lidos; descompactam no host |
-| Carregamento fase | — | Splash Hill evidenciado | Não observado |
-| Gameplay | — | Evidência fotográfica | Não alcançada |
+| New Game | — | Historical: reaches the stage | BUY_SCREEN, not ZONE11 |
+| CRILAYLA D_CMN | — | — | Read; decompress on the host |
+| Stage load | — | Splash Hill evidenced | Not observed |
+| Gameplay | — | Photographic evidence | Not reached |
 
-## Etapa E — Divergências comprovadas
+## Step E — Proven divergences
 
-### 1. New Game → BUY_SCREEN porque `key.edat` não desencriptava (retail)
+### 1. New Game → BUY_SCREEN because `key.edat` did not decrypt (retail)
 
-Medição em `/tmp/sonic4-inv/clean4/` (binário `ps3-native.pre-spurs-parity`, `PAD_SCRIPT='12:0x0008,16:0x4000'`), **antes** do rifkey:
+Measurement in `/tmp/sonic4-inv/clean4/` (binary `ps3-native.pre-spurs-parity`, `PAD_SCRIPT='12:0x0008,16:0x4000'`), **before** the rifkey:
 
-- Bursts CPK: `docs/evidence/cpk_bursts_after_newgame.txt` → `BUY_SCREEN`, sem `ZONE11_MAP` / `ZONE1_T`.
-- ELF: `gsTrial::Init` @ `0x3174c0` (fora do AOT boot_selection) + `/key.edat`.
+- CPK bursts: `docs/evidence/cpk_bursts_after_newgame.txt` → `BUY_SCREEN`, no `ZONE11_MAP` / `ZONE1_T`.
+- ELF: `gsTrial::Init` @ `0x3174c0` (outside the AOT boot_selection) + `/key.edat`.
 - `key.edat`: NPD v3, **license=2**, content `EP0177-NPEB00153_00-SONICDL000000000`.
-- Log antigo: `[sceNp] DRM … key.edat` + guest klicensee registado, **sem** `[edat] decrypted` — o open seguia no ciphertext.
+- Old log: `[sceNp] DRM … key.edat` + guest klicensee registered, **without** `[edat] decrypted` — the open continued on ciphertext.
 
-**Downloads (jogo completo):**
+`rap_to_klicensee` (prep) produces the same klicensee as the Proton launcher Prepared tree. With `key.edat.rifkey` beside it, `edat_decrypt_file` returns plaintext and rc=0.
 
-| Ficheiro | Papel |
-|---|---|
-| `~/Downloads/Sonic4_EU_test.zip` | PKG + `EP0177-…SONICDL….rap` |
-| `~/Downloads/sonic4recomp.keys` | Inclui `RAP_KEY` / `RAP_PBOX` / `RAP_E1` / `RAP_E2` |
+The `/tmp/s4/p` tree had the `.rap` in `exdata/` but **not** the `.rifkey` sidecar (the old `prepare` only installed the RAP). Fixed in:
 
-`rap_to_klicensee` (prep) → `klic=7f5661c02454e6155dc2c6277c29bdbd`, idêntico ao Prepared do launcher Proton. Com `key.edat.rifkey` ao lado, `edat_decrypt_file` devolve **16 bytes** plaintext (`hTU~*Q#%RXTf^I/~`) — rc=0.
+- `prep/src/prepare.rs` — writes `key.edat.rifkey` during prepare
+- `launcher/src/runtime.rs` — regenerates the sidecar at launch if it is missing
 
-Árvore `/tmp/s4/p` tinha o `.rap` em `exdata/` mas **não** o sidecar `.rifkey` (o `prepare` antigo só instalava o RAP). Corrigido em:
+**New Game retest with rifkey:** blocked in that session by an immediate SIGKILL (exit 137) on Vulkan launches through the agent/systemd-user — independent of the rifkey. Stage validation remained pending a stable session.
 
-- `prep/src/prepare.rs` — grava `key.edat.rifkey` no prepare
-- `launcher/src/runtime.rs` — regenera o sidecar no launch se faltar
-- `/tmp/s4/p/.../key.edat.rifkey` + `.dec` instalados para reteste
+### 2. Muted audio while the music CPK is actively read
 
-**Reteste New Game com rifkey:** bloqueado nesta sessão por SIGKILL imediato (exit 137) em lançamentos Vulkan via agent/systemd-user — independente do rifkey. Validação de fase fica pendente de uma sessão estável (launcher GUI ou terminal do utilizador).
+- `PortStart` happens; mixer at ~187.5 blocks/s.
+- After New Game the runtime **streams** `SOUND/SONICDL_SNG01.CPK` (hundreds of KiB), but `[audio-peak] peak=0.0000`.
+- Previous conclusion kept: samples on the port are BE floats of magnitude ~1e-9 **before** the mixer.
+- Correlated hypothesis: CRI/SPU/`gsTrial`/audio init share a failure; not refuted.
 
-### 2. Áudio mudo com leitura ativa do CPK de música
+### 3. Linux `cellSpurs` ≠ Windows/Android (endian/layout)
 
-- `PortStart` ocorre; mixer a ~187,5 blocos/s.
-- Depois do New Game o runtime **streama** `SOUND/SONICDL_SNG01.CPK` (centenas de KiB), mas `[audio-peak] peak=0.0000`.
-- Conclusão anterior mantida: amostras no porto são float BE de magnitude ~1e-9 **antes** do mixer.
-- Hipótese correlacionada: CRI/SPU/`gsTrial`/init de áudio compartilham falha; não refutada.
-
-### 3. `cellSpurs` Linux ≠ Windows/Android (endian/layout)
-
-| Plataforma | `CellSpursAttribute` | Acesso |
+| Platform | `CellSpursAttribute` | Access |
 |---|---|---|
-| Windows / Android | `u64` + `_opaque[504]` (ABI guest) | `vm_read32` / `vm_write32` BE |
-| Linux (antes desta sessão) | struct host com `nSpus` no offset 0 | `GUEST_PTR` + campos C (LE) |
+| Windows / Android | `u64` + `_opaque[504]` (guest ABI) | `vm_read32` / `vm_write32` BE |
+| Linux (before that session) | host struct with `nSpus` at offset 0 | `GUEST_PTR` + C fields (LE) |
 
-Android `cellSpurs.c/h` == Windows. Linux divergia — candidato forte de regressão na migração.
+Android `cellSpurs.c/h` == Windows. Linux diverged — a strong regression candidate in the migration.
 
-**Ação feita (com backup):**
+**Action taken (with backup):**
 
 - Backup: `/tmp/sonic4-inv/backups/cellSpurs.{c,h}.linux-pre-parity`
-- Binário pré: `build/linux-runtime-aot/ps3-native.pre-spurs-parity` (SHA-256 `eaabc87f…`)
-- Linux `cellSpurs.c/h` alinhados a Windows/Android
-- `native_stop.cpp` Linux ganhou `ps3_native_stop()` noreturn (exigido pelo Spurs STRICT)
-- Binário novo: SHA-256 `db582fbae116250ea6314ea18f22a7be7b4cf51a7b4ec39725894ac6b47ee956`
+- Previous binary: `build/linux-runtime-aot/ps3-native.pre-spurs-parity`
+- Linux `cellSpurs.c/h` aligned to Windows/Android
+- Linux `native_stop.cpp` gained noreturn `ps3_native_stop()` (required by Spurs STRICT)
 
-**Validação:** o binário Spurs-parity ainda não completou uma sessão New Game estável nesta máquina (mortes SIGKILL precoces em alguns runs; o pré-Spurs chegou a ~40 s). Paridade Spurs **não** está certificada como correção do BUY_SCREEN/áudio.
+**Validation:** the Spurs-parity binary still had not completed a stable New Game session on this machine. Spurs parity is **not** certified as the BUY_SCREEN/audio fix.
 
-### 4. Outras diferenças libs (amostra)
+### 4. Other library differences (sample)
 
-- `cellAudio.c`: Win == Android; Linux diverge (instrumentação / STRICT ownership).
-- `edat.c`: Win == Android (keys file); Linux tem chaves de plataforma embutidas. DRM `sceNpDrmIsAvailable*` devolve `CELL_OK` nos dois; diferença pode aparecer na **leitura** de `key.edat` por `gsTrial`.
-- `cellSaveData.c`: Linux já alinhado em AutoLoad2 (sem NODATA→OK); não explica a tela preta com save existente.
+- `cellAudio.c`: Win == Android; Linux diverges (instrumentation / STRICT ownership).
+- `edat.c`: Win == Android; Linux used embedded platform keys at that time. DRM `sceNpDrmIsAvailable*` returns `CELL_OK` on both; the difference can appear when `gsTrial` **reads** `key.edat`.
+- `cellSaveData.c`: Linux already aligned on AutoLoad2 (no NODATA→OK); that does not explain the black screen with an existing save.
 
 ### 5. CRILAYLA
 
-`D_CMN_WIN` (652 B) e `D_CMN_MSG_US` (30728 B) são lidos e descomprimem no host (moldura + YES/NO/OK). Não bloqueiam sozinhos a ausência de `ZONE11`; são o cromado do diálogo **antes** do BUY_SCREEN.
+`D_CMN_WIN` (652 B) and `D_CMN_MSG_US` (30728 B) are read and decompress on the host (frame + YES/NO/OK). They do not by themselves explain the missing `ZONE11`; they are the dialog chrome **before** `BUY_SCREEN`.
 
-## Etapa F — Correção
+## Step F — Fix
 
-**Aplicada (licença retail + localização dos dados):**
+**Applied (retail licence + data location):**
 
-1. `prep` passa a escrever `USRDIR/key.edat.rifkey` (e espelho HDD) a partir do RAP.
-2. Launcher, no `launch_game`, cria o sidecar se estiver ausente (RAP + `sonic4recomp.keys`).
-3. Árvore de teste `/tmp/s4/p` já tem `.rifkey` + `.dec` (bytes iguais ao Prepared Proton).
-4. **`cellGameContentPermit`:** deixou de criar `PS3_VFS_ROOT/game/<id>/USRDIR` vazio; usa `content_root()` (`PS3_HDD0_ROOT/game/...`), onde estão `data.cpk`/`key.edat`. O USRDIR vazio paralelo era o mesmo tipo de erro de localização Win/Android.
-5. **Launcher:** deixa de apagar `PS3_GAMEDATA_ROOT`; define `Prepared/state/gamedata`.
-6. **`sceNpDrmIsAvailable*`:** chama `edat_resolve` no `key.edat` (o thread `gsTrial` só fazia o check DRM e nunca abria o ficheiro).
-7. **`cellFs` `/dev_hdd0`:** passa a mapear para `$PS3_HDD0_ROOT` (como `ppu_fs`/`sys_fs`). O default relativo `gamedata/dev_hdd0/` apontava para uma árvore **paralela vazia** (`state/gamedata/…` sem `game/`), enquanto o CPK real está em `state/dev_hdd0/game/…/USRDIR`. Launcher também liga `state/gamedata/dev_hdd0/game` → `../../dev_hdd0/game` e espelha `key.edat.dec` no disc USRDIR (paridade Proton).
+1. `prep` now writes `USRDIR/key.edat.rifkey` (and the HDD mirror) from the RAP.
+2. The launcher, in `launch_game`, creates the sidecar if it is missing.
+3. Test tree `/tmp/s4/p` already has `.rifkey` + `.dec`.
+4. **`cellGameContentPermit`:** stopped creating an empty `PS3_VFS_ROOT/game/<id>/USRDIR`; uses `content_root()` (`PS3_HDD0_ROOT/game/...`), where `data.cpk`/`key.edat` live.
+5. **Launcher:** stops deleting `PS3_GAMEDATA_ROOT`; sets `Prepared/state/gamedata`.
+6. **`sceNpDrmIsAvailable*`:** calls `edat_resolve` on `key.edat`.
+7. **`cellFs` `/dev_hdd0`:** maps to `$PS3_HDD0_ROOT`. The launcher also links `state/gamedata/dev_hdd0/game` → `../../dev_hdd0/game` and mirrors `key.edat.dec` into the disc USRDIR.
 
-**Estado após o fix de localização (2026-12-18 ~03:48):** `AUDIO_KEY=OK` (`0x8000CAFE02460300`), `ContentPermit` → game-data, `data.cpk`/`key.edat` abrem em `/dev_hdd0/game/NPEB00153/USRDIR/`, **sem** `BUY_SCREEN`. Depois do New Game continua `audio-peak=0` e `busy=11069908` (`DM_SND_BGM_PLAYER_MAIN`); **não** pede `ZONE11_MAP`. O apontamento do CPK no host está alinhado; a trava restante é pós-path (BGM/CRI/SPU), não USRDIR vazio.
+**State after the location fix (2026-12-18 ~03:48):** `AUDIO_KEY=OK`, `ContentPermit` → game-data, `data.cpk`/`key.edat` open under `/dev_hdd0/game/NPEB00153/USRDIR/`, **no** `BUY_SCREEN`. After New Game, `audio-peak=0` and `busy=11069908` (`DM_SND_BGM_PLAYER_MAIN`) remain; `ZONE11_MAP` is still not requested. Host CPK location is aligned; the remaining lock is after the path (BGM/CRI/SPU), not an empty USRDIR.
 
-```bash
-# Com rifkey já em USRDIR — New Game deve pedir ZONE11, não BUY_SCREEN
-PS3RECOMP_VK_GUEST_PROGRAMS=1 … ./ps3-native …/EU_Retail.ELF
-# Grep esperado: CPK: ZONE11_MAP ; audio-peak > 0 ; busy!=11069908
-```
+Pending at the time: Poco F7 ADB pair; Wine/Proton Windows; certify Spurs/BGM **after** the retail path.
 
-Pendências: ADB pair Poco F7; Wine/Proton Windows; certificar Spurs/BGM **depois** do path retail.
+## Preserved binaries
 
-## Binários preservados
-
-| Arquivo | Notas |
+| File | Notes |
 |---|---|
-| `ps3-native.pre-autoload2-2340ce73` | Título OK; AutoLoad2 antigo |
-| `ps3-native.pre-fslr` | Pré FS-LR |
-| `ps3-native.pre-spurs-parity` | Pré alinhamento Spurs (`eaabc87f…`) |
-| `ps3-native` (atual) | Spurs-parity + `ps3_native_stop` (`db582fba…`) |
+| `ps3-native.pre-autoload2-2340ce73` | Title OK; old AutoLoad2 |
+| `ps3-native.pre-fslr` | Pre FS-LR |
+| `ps3-native.pre-spurs-parity` | Pre Spurs alignment |
+| `ps3-native` (then current) | Spurs-parity + `ps3_native_stop` |
 
-## Bloqueios externos
+## External blockers
 
-1. **ADB Wireless:** Poco F7 visível; falta pareamento TLS (código no telefone).
-2. **Wine system:** sem `sudo` para instalar pacotes; Proton disponível mas boot Windows ainda falho.
-3. **Subagentes Claude Opus:** cota semanal esgotada; retentativa com outro modelo em andamento.
+1. **Wireless ADB:** Poco F7 visible; TLS pairing still required.
+2. **System Wine:** not installed in that session; Proton was available but the Windows boot still failed.
+3. Weekly model quota was exhausted during the investigation.
 
-## Hipótese áudio ↔ fase
+## Audio ↔ stage hypothesis
 
-| Evidência a favor | Evidência em contra / nuance |
+| Evidence for | Evidence against / nuance |
 |---|---|
-| Ambos falham no Linux com menu OK | BUY_SCREEN é um desvio de **fluxo de jogo**, não só “áudio quebrado” |
-| Song CPK é lido após New Game com peak 0 | Fase nem é pedida — falha anterior ao stage walker |
-| CRI/SPU/Spurs/edat/trial compartilham stack de init | Spurs-parity ainda não provou cura conjunta |
+| Both fail on Linux while the menu works | BUY_SCREEN is a **game-flow** diversion, not only “broken audio” |
+| Song CPK is read after New Game with peak 0 | The stage is never requested — failure before the stage walker |
+| CRI/SPU/Spurs/edat/trial share an init stack | Spurs-parity still had not proven a joint cure |
 
-**Status:** correlacionados via inicialização/CRI/trial até prova em contrário; a correção alvo é recuperar o fluxo retail (fase), não mascarar o framebuffer.
+**Status:** correlated through init/CRI/trial until proven otherwise; the target fix is to recover the retail flow (the stage), not to mask the framebuffer.
 
-## Apêndice — comando de reprodução Linux
+## Appendix — Linux reproduction command
 
 ```bash
 export DISPLAY=:0 PS3_VERBOSE=0 \
@@ -233,6 +218,5 @@ export DISPLAY=:0 PS3_VERBOSE=0 \
   PAD_SCRIPT='12:0x0008,16:0x4000' \
   FS_READ_ALL=1 PS3_FSLOG_READS=3 \
   PS3_STDIO_UNBUFFERED=1
-# Evitar pkill -f no caminho do binário (mata o próprio shell de teste).
 ./build/linux-runtime-aot/ps3-native /tmp/s4/p/self/EU_Retail.ELF
 ```

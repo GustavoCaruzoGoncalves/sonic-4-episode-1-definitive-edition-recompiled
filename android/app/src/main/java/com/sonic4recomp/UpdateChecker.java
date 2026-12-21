@@ -126,7 +126,9 @@ public final class UpdateChecker {
             JSONObject rel = releases.getJSONObject(i);
             if (rel.optBoolean("draft")) continue;
             String tag = rel.optString("tag_name");
-            if (!tag.endsWith("-android") && !tag.equals("v0.1.0-alpha.1")) continue;
+            boolean platformTag = tag.endsWith("-linux") || tag.endsWith("-windows") || tag.endsWith("-android");
+            if (platformTag && !tag.endsWith("-android")) continue;
+            if (!platformTag && tag.contains("alpha") && !tag.equals("v0.1.0-alpha.1")) continue;
             String version = tag.startsWith("v") ? tag.substring(1) : tag;
             if (version.endsWith("-android")) version = version.substring(0, version.length() - 8);
             if (compareVersions(version, installed) <= 0) continue;

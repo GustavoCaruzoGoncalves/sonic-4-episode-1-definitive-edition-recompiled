@@ -1,24 +1,24 @@
-# Instalação — Sonic 4 Recompiled Beta
+# Installation — Sonic 4 Recompiled Beta
 
-Esta é uma versão **Beta**, ainda em desenvolvimento. Ela não inclui arquivos do jogo, RAP nem chaves.
+This is a **Beta** and is still in development. It does not include game files, RAP licences or keys.
 
-Você precisa da sua própria cópia legal de *Sonic the Hedgehog 4: Episode I* (EU, `NPEB00153`): o `.pkg` e o `.rap`.
+You need your own legal copy of *Sonic the Hedgehog 4: Episode I* (EU, `NPEB00153`): the `.pkg` and the `.rap`.
 
-Os dados pessoais ficam separados do programa:
+Personal data stays separate from the program:
 
-| Sistema | Dados do usuário |
+| System | User data |
 |---|---|
-| Linux | `~/.local/share/Sonic4Recomp` (ou `$XDG_DATA_HOME/Sonic4Recomp`) |
+| Linux | `~/.local/share/Sonic4Recomp` (or `$XDG_DATA_HOME/Sonic4Recomp`) |
 | Windows | `%LOCALAPPDATA%\Sonic4Recomp` |
-| Android | armazenamento interno do aplicativo |
+| Android | the app's private storage |
 
-Atualizar ou desinstalar o launcher **não apaga** configuração, biblioteca, saves, cache nem idioma.
+Updating or uninstalling the launcher **does not delete** settings, the game library, saves, cache or language.
 
-## Linux portátil
+## Linux portable
 
-1. Baixe `Sonic4-Recompiled-Linux-x86_64-Portable-v0.9.0-beta.1.tar.gz`.
-2. Extraia e execute `Sonic4RecompLauncher`.
-3. Se o jogo não iniciar, rode `./check-deps.sh`.
+1. Download `Sonic4-Recompiled-Linux-x86_64-Portable-v0.9.0-beta.1.tar.gz`.
+2. Extract it and run `Sonic4RecompLauncher`.
+3. If the game does not start, run `./check-deps.sh`.
 
 ## Linux AppImage
 
@@ -33,11 +33,11 @@ chmod +x Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.AppImage
 sudo apt install ./Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.deb
 ```
 
-O launcher aparece no menu como **Sonic 4 Recompiled**.
+The launcher appears in the menu as **Sonic 4 Recompiled**.
 
-Dependências: `libsdl2-2.0-0`, `libvulkan1`, `libgl1`, `libopengl0`, `libspirv-cross-c-shared0`.
+Dependencies: `libsdl2-2.0-0`, `libvulkan1`, `libgl1`, `libopengl0`, `libspirv-cross-c-shared0`.
 
-Desinstalar:
+Uninstall:
 
 ```bash
 sudo apt remove sonic4-recompiled
@@ -49,20 +49,20 @@ sudo apt remove sonic4-recompiled
 sudo dnf install ./Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.rpm
 ```
 
-Dependências: `SDL2`, `vulkan-loader`, `mesa-libGL`, `spirv-cross`.
+Dependencies: `SDL2`, `vulkan-loader`, `mesa-libGL`, `spirv-cross`.
 
-## Windows portátil
+## Windows portable
 
-Extraia `Sonic4-Recompiled-Windows-x64-Portable-v0.9.0-beta.1.zip` e abra `Sonic4RecompLauncher.exe`.
+Extract `Sonic4-Recompiled-Windows-x64-Portable-v0.9.0-beta.1.zip` and open `Sonic4RecompLauncher.exe`.
 
-## Windows instalador
+## Windows installer
 
-Execute `Sonic4-Recompiled-Windows-x64-Setup-v0.9.0-beta.1.exe`. A instalação é por usuário, em `%LOCALAPPDATA%\Programs\Sonic4Recomp`, com atalho no menu Iniciar. A desinstalação remove o programa e preserva `%LOCALAPPDATA%\Sonic4Recomp`.
+Run `Sonic4-Recompiled-Windows-x64-Setup-v0.9.0-beta.1.exe`. Installation is per-user, into `%LOCALAPPDATA%\Programs\Sonic4Recomp`, with a Start-menu shortcut. Uninstall removes the program and keeps `%LOCALAPPDATA%\Sonic4Recomp`.
 
 ## Android
 
-Instale `Sonic4-Recompiled-Android-ARM64-v0.9.0-beta.1.apk`. Atualizações posteriores precisam da mesma assinatura. Se a assinatura for diferente, o aplicativo informa o erro e **não** desinstala a versão existente.
+Install `Sonic4-Recompiled-Android-ARM64-v0.9.0-beta.1.apk`. Later updates need the same signature. If the signature differs, the app reports the error and **does not** uninstall the existing version.
 
-## Importação
+## Import
 
-No launcher, escolha um ZIP com PKG + RAP ou os dois arquivos separados. Não é necessário fornecer um arquivo `.keys`. A primeira importação precisa de rede.
+In the launcher, choose a ZIP with PKG + RAP, or the two files separately. You do not need to provide a `.keys` file. The first import needs a network connection.
