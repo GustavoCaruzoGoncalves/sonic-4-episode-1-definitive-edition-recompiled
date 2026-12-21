@@ -1266,9 +1266,20 @@ static void gl_eng_texture_upload(void* user, u32 texture, u32 face, u32 mip,
             }
         }
     } else {
-        for (u32 y = 0; y < rows; y++)
-            glTexSubImage2D(face_target, (GLint)mip, 0, (GLint)y, (GLsizei)w, 1,
-                            o->format, o->type, (const u8*)src + (size_t)y * row_bytes);
+        const size_t tight_px = (size_t)w * (o->bpp ? o->bpp : 1u);
+        if (row_bytes == tight_px) {
+            glTexSubImage2D(face_target, (GLint)mip, 0, 0, (GLsizei)w, (GLsizei)rows,
+                            o->format, o->type, src);
+        } else if (o->bpp && (row_bytes % o->bpp) == 0u) {
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint)(row_bytes / o->bpp));
+            glTexSubImage2D(face_target, (GLint)mip, 0, 0, (GLsizei)w, (GLsizei)rows,
+                            o->format, o->type, src);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        } else {
+            for (u32 y = 0; y < rows; y++)
+                glTexSubImage2D(face_target, (GLint)mip, 0, (GLint)y, (GLsizei)w, 1,
+                                o->format, o->type, (const u8*)src + (size_t)y * row_bytes);
+        }
     }
 }
 
@@ -1419,9 +1430,20 @@ static u32 gl_eng_color_target_create(void* user, rsx_be_format fmt, u32 w, u32 
     }
     if (seed && seed_row_bytes) {
         glBindTexture(GL_TEXTURE_2D, o->tex);
-        for (u32 r = 0; r < h; r++)
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, (GLint)r, (GLsizei)w, 1,
-                            GL_RGBA, GL_UNSIGNED_BYTE, (const u8*)seed + (size_t)r * seed_row_bytes);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        if (seed_row_bytes == w * 4u) {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)w, (GLsizei)h,
+                            GL_RGBA, GL_UNSIGNED_BYTE, seed);
+        } else if ((seed_row_bytes % 4u) == 0u) {
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint)(seed_row_bytes / 4u));
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)w, (GLsizei)h,
+                            GL_RGBA, GL_UNSIGNED_BYTE, seed);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        } else {
+            for (u32 r = 0; r < h; r++)
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, (GLint)r, (GLsizei)w, 1,
+                                GL_RGBA, GL_UNSIGNED_BYTE, (const u8*)seed + (size_t)r * seed_row_bytes);
+        }
         gl_msaa_load_color(o);
     }
     return hd;
@@ -1440,9 +1462,20 @@ static void gl_eng_color_target_write(void* user, u32 surface, u32 x, u32 y,
     if (!o || o->internal != GL_RGBA8 || !rows || !w || !h || x + w > o->w || y + h > o->h) return;
     gl_msaa_resolve_color(o);
     glBindTexture(GL_TEXTURE_2D, o->tex);
-    for (u32 r = 0; r < h; r++)
-        glTexSubImage2D(GL_TEXTURE_2D, 0, (GLint)x, (GLint)(y + r), (GLsizei)w, 1,
-                        GL_RGBA, GL_UNSIGNED_BYTE, (const u8*)rows + (size_t)r * row_bytes);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    if (x == 0 && row_bytes == w * 4u) {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, (GLint)y, (GLsizei)w, (GLsizei)h,
+                        GL_RGBA, GL_UNSIGNED_BYTE, rows);
+    } else if ((row_bytes % 4u) == 0u) {
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint)(row_bytes / 4u));
+        glTexSubImage2D(GL_TEXTURE_2D, 0, (GLint)x, (GLint)y, (GLsizei)w, (GLsizei)h,
+                        GL_RGBA, GL_UNSIGNED_BYTE, rows);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    } else {
+        for (u32 r = 0; r < h; r++)
+            glTexSubImage2D(GL_TEXTURE_2D, 0, (GLint)x, (GLint)(y + r), (GLsizei)w, 1,
+                            GL_RGBA, GL_UNSIGNED_BYTE, (const u8*)rows + (size_t)r * row_bytes);
+    }
     gl_msaa_load_color(o);
 }
 
@@ -2402,16 +2435,25 @@ static void gl_present_window(void)
 static void gl_readback_display_center(void)
 {
     if (!s_gl.display_tex) return;
-    unsigned char* px = (unsigned char*)malloc((size_t)s_gl.width * s_gl.height * 4);
-    if (!px) return;
     glBindFramebuffer(GL_READ_FRAMEBUFFER, s_gl.display_fbo);
     glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_gl.display_tex, 0);
-    glReadPixels(0, 0, (GLsizei)s_gl.width, (GLsizei)s_gl.height, GL_RGBA, GL_UNSIGNED_BYTE, px);
-    const size_t c = ((size_t)(s_gl.height / 2) * s_gl.width + s_gl.width / 2) * 4;
-    s_gl.last_center = ((u32)px[c] << 16) | ((u32)px[c + 1] << 8) | (u32)px[c + 2];
+    unsigned char* px = NULL;
+    if (s_gl.dump_path) {
+        /* Full-frame readback is only required when a dump was requested. */
+        px = (unsigned char*)malloc((size_t)s_gl.width * s_gl.height * 4);
+        if (!px) return;
+        glReadPixels(0, 0, (GLsizei)s_gl.width, (GLsizei)s_gl.height, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        const size_t c = ((size_t)(s_gl.height / 2) * s_gl.width + s_gl.width / 2) * 4;
+        s_gl.last_center = ((u32)px[c] << 16) | ((u32)px[c + 1] << 8) | (u32)px[c + 2];
+    } else {
+        unsigned char centre[4] = {0, 0, 0, 0};
+        glReadPixels((GLint)(s_gl.width / 2u), (GLint)(s_gl.height / 2u), 1, 1,
+                     GL_RGBA, GL_UNSIGNED_BYTE, centre);
+        s_gl.last_center = ((u32)centre[0] << 16) | ((u32)centre[1] << 8) | (u32)centre[2];
+    }
     s_gl.presented++;
     s_gl.present_readback_count++;
-    if (s_gl.dump_path) {
+    if (s_gl.dump_path && px) {
         const u32 every = s_gl.dump_every ? s_gl.dump_every : 1u;
         static u32 dumped_nonblack, dumped_splash;
         const u32 center = s_gl.last_center & 0xFFFFFFu;

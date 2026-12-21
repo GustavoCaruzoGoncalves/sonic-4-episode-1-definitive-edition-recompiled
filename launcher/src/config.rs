@@ -15,10 +15,10 @@ pub enum DisplayMode {
 }
 
 impl DisplayMode {
-    pub fn label_pt(self) -> &'static str {
+    pub fn label_pt(self) -> String {
         match self {
-            Self::Windowed => "Janela (Windowed)",
-            Self::BorderlessFullscreen => "Tela Cheia sem Bordas (Borderless)",
+            Self::Windowed => crate::i18n::t("display.windowed"),
+            Self::BorderlessFullscreen => crate::i18n::t("display.borderless"),
         }
     }
 }
@@ -31,11 +31,11 @@ pub enum PresentModeSetting {
 }
 
 impl PresentModeSetting {
-    pub fn label_pt(self) -> &'static str {
+    pub fn label_pt(self) -> String {
         match self {
-            Self::Mailbox => "Mailbox (VSync Triple-Buffer — Recomendado)",
-            Self::Fifo => "FIFO (VSync Estrito — 60 Hz)",
-            Self::Immediate => "Immediate (VSync Desligado)",
+            Self::Mailbox => crate::i18n::t("present.mailbox"),
+            Self::Fifo => crate::i18n::t("present.fifo"),
+            Self::Immediate => crate::i18n::t("present.immediate"),
         }
     }
 
@@ -55,10 +55,10 @@ pub enum GraphicsBackendChoice {
 }
 
 impl GraphicsBackendChoice {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Vulkan => "Vulkan (Validado)",
-            Self::OpenGL => "OpenGL 3.3 Core",
+            Self::Vulkan => crate::i18n::t("backend.vulkan"),
+            Self::OpenGL => crate::i18n::t("backend.opengl"),
         }
     }
 
@@ -80,16 +80,17 @@ pub enum GraphicsPreset {
 }
 
 impl GraphicsPreset {
-    pub fn label_pt(self) -> &'static str {
+    pub fn label_pt(self) -> String {
         match self {
-            Self::Performance => "Desempenho (Performance)",
-            Self::Balanced => "Equilibrado (Balanced)",
-            Self::Quality => "Qualidade (Quality)",
-            Self::Ultra => "Ultra (Fidelidade Máxima)",
-            Self::Custom => "Personalizado (Custom)",
+            Self::Performance => crate::i18n::t("preset.performance"),
+            Self::Balanced => crate::i18n::t("preset.balanced"),
+            Self::Quality => crate::i18n::t("preset.quality"),
+            Self::Ultra => crate::i18n::t("preset.ultra"),
+            Self::Custom => crate::i18n::t("preset.custom"),
         }
     }
 
+    #[allow(dead_code)]
     pub fn description_pt(self) -> &'static str {
         match self {
             Self::Performance => {
@@ -123,10 +124,10 @@ impl EnterButton {
         }
     }
 
-    pub fn label_pt(self) -> &'static str {
+    pub fn label_pt(self) -> String {
         match self {
-            Self::Cross => "Cross (X / A) — Padrão Ocidental",
-            Self::Circle => "Circle (O / B) — Padrão Japonês",
+            Self::Cross => crate::i18n::t("enter.cross"),
+            Self::Circle => crate::i18n::t("enter.circle"),
         }
     }
 }
@@ -145,11 +146,11 @@ impl Default for Ps3VideoResolution {
 }
 
 impl Ps3VideoResolution {
-    pub fn label_pt(self) -> &'static str {
+    pub fn label_pt(self) -> String {
         match self {
-            Self::Auto => "Automático (acompanha resolução alvo)",
-            Self::P720 => "1280 × 720 (720p PS3)",
-            Self::P1080 => "1920 × 1080 (1080p PS3 Nativo)",
+            Self::Auto => crate::i18n::t("video.auto"),
+            Self::P720 => crate::i18n::t("video.720"),
+            Self::P1080 => crate::i18n::t("video.1080"),
         }
     }
 
@@ -177,12 +178,12 @@ impl Default for AspectRatioSetting {
 }
 
 impl AspectRatioSetting {
-    pub fn label_pt(self) -> &'static str {
+    pub fn label_pt(self) -> String {
         match self {
-            Self::Auto => "Automático (proporção da resolução)",
-            Self::Ratio16x9 => "16:9 (Widescreen)",
-            Self::Ratio4x3 => "4:3 (Clássico)",
-            Self::Stretch => "Esticar para preencher a tela (Stretch)",
+            Self::Auto => crate::i18n::t("aspect.auto"),
+            Self::Ratio16x9 => crate::i18n::t("aspect.16x9"),
+            Self::Ratio4x3 => crate::i18n::t("aspect.4x3"),
+            Self::Stretch => crate::i18n::t("aspect.stretch"),
         }
     }
 
@@ -209,10 +210,10 @@ impl Default for OutputScalingFilter {
 }
 
 impl OutputScalingFilter {
-    pub fn label_pt(self) -> &'static str {
+    pub fn label_pt(self) -> String {
         match self {
-            Self::Bilinear => "Bilinear (Suave — Padrão)",
-            Self::Nearest => "Nearest (Pixels Nítidos)",
+            Self::Bilinear => crate::i18n::t("filter.bilinear"),
+            Self::Nearest => crate::i18n::t("filter.nearest"),
         }
     }
 
@@ -241,14 +242,14 @@ impl Default for AntiAliasingSetting {
 }
 
 impl AntiAliasingSetting {
-    pub fn label_pt(self) -> &'static str {
+    pub fn label_pt(self) -> String {
         match self {
-            Self::Disabled => "Desativado (1× — Padrão)",
-            Self::Auto => "Automático (Nativo do Jogo)",
-            Self::Msaa2x => "MSAA 2×",
-            Self::Msaa4x => "MSAA 4×",
-            Self::Msaa8x => "MSAA 8×",
-            Self::Fxaa => "FXAA (Ainda sem suporte no renderer)",
+            Self::Disabled => crate::i18n::t("aa.off"),
+            Self::Auto => crate::i18n::t("aa.auto"),
+            Self::Msaa2x => crate::i18n::t("aa.msaa2"),
+            Self::Msaa4x => crate::i18n::t("aa.msaa4"),
+            Self::Msaa8x => crate::i18n::t("aa.msaa8"),
+            Self::Fxaa => crate::i18n::t("aa.fxaa"),
         }
     }
 
@@ -292,16 +293,12 @@ impl Default for Rpcs3ShaderMode {
 }
 
 impl Rpcs3ShaderMode {
-    pub fn label_pt(self) -> &'static str {
+    pub fn label_pt(self) -> String {
         match self {
-            Self::Sync => "Síncrono (Compilação na Thread Principal)",
-            Self::AsyncMultiThreaded => "Async (Multi Threaded — 4 Workers)",
-            Self::AsyncLegacy => {
-                "Async with Shader Interpreter (Sem suporte — sem interpretador RSX)"
-            }
-            Self::InterpreterOnly => {
-                "Shader Interpreter Only (Sem suporte — sem interpretador RSX)"
-            }
+            Self::Sync => crate::i18n::t("shader.sync"),
+            Self::AsyncMultiThreaded => crate::i18n::t("shader.async"),
+            Self::AsyncLegacy => crate::i18n::t("shader.async_legacy"),
+            Self::InterpreterOnly => crate::i18n::t("shader.interpreter"),
         }
     }
 
@@ -334,12 +331,12 @@ impl Default for Rpcs3ShaderQuality {
 }
 
 impl Rpcs3ShaderQuality {
-    pub fn label_pt(self) -> &'static str {
+    pub fn label_pt(self) -> String {
         match self {
-            Self::Auto => "Auto (Padrão do Jogo)",
-            Self::Low => "Baixa / Low (SPIR-V compacto + mip nearest)",
-            Self::High => "Alta / High (Trilinear + LOD bias -0.25)",
-            Self::Ultra => "Ultra (Trilinear + LOD -0.5 + Sample Shading)",
+            Self::Auto => crate::i18n::t("shaderq.auto"),
+            Self::Low => crate::i18n::t("shaderq.low"),
+            Self::High => crate::i18n::t("shaderq.high"),
+            Self::Ultra => crate::i18n::t("shaderq.ultra"),
         }
     }
 
@@ -548,30 +545,29 @@ impl GraphicsConfig {
         } else {
             format!(" • [{}]", flags.join("+"))
         };
-        format!(
-            "Vulkan • {}×{} • {} • {} • AA:{} • Shader:{}/{}{}",
-            self.width,
-            self.height,
-            match self.display_mode {
-                DisplayMode::Windowed => "Janela",
-                DisplayMode::BorderlessFullscreen => "Borderless",
-            },
-            match self.present_mode {
-                PresentModeSetting::Mailbox => "Mailbox",
-                PresentModeSetting::Fifo => "FIFO VSync",
-                PresentModeSetting::Immediate => "VSync Off",
-            },
-            match self.anti_aliasing {
-                AntiAliasingSetting::Disabled => "Off",
-                AntiAliasingSetting::Auto => "Auto",
-                AntiAliasingSetting::Msaa2x => "2×",
-                AntiAliasingSetting::Msaa4x => "4×",
-                AntiAliasingSetting::Msaa8x => "8×",
-                AntiAliasingSetting::Fxaa => "Off",
-            },
-            self.shader_mode.env_value(),
-            self.shader_quality.env_value(),
-            extra
+        crate::i18n::tf(
+            "config.summary",
+            &[
+                ("backend", &self.backend.label()),
+                ("w", &self.width.to_string()),
+                ("h", &self.height.to_string()),
+                ("display", &self.display_mode.label_pt()),
+                ("present", &self.present_mode.label_pt()),
+                (
+                    "aa",
+                    match self.anti_aliasing {
+                        AntiAliasingSetting::Disabled => "off",
+                        AntiAliasingSetting::Auto => "auto",
+                        AntiAliasingSetting::Msaa2x => "2×",
+                        AntiAliasingSetting::Msaa4x => "4×",
+                        AntiAliasingSetting::Msaa8x => "8×",
+                        AntiAliasingSetting::Fxaa => "off",
+                    },
+                ),
+                ("mode", self.shader_mode.env_value()),
+                ("quality", self.shader_quality.env_value()),
+                ("extra", &extra),
+            ],
         )
     }
 }
@@ -651,12 +647,12 @@ fn default_true() -> bool {
 }
 
 /// Update-check preferences. Missing keys keep the safe defaults:
-/// automatic checks on, prereleases off.
+/// automatic checks on, prereleases on while the public channel is Beta.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateSettings {
     #[serde(default = "default_true")]
     pub automatic_checks: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub include_prereleases: bool,
     #[serde(default)]
     pub dismissed_tag: Option<String>,
@@ -685,7 +681,7 @@ impl Default for UpdateSettings {
     fn default() -> Self {
         Self {
             automatic_checks: true,
-            include_prereleases: false,
+            include_prereleases: true,
             dismissed_tag: None,
         }
     }
@@ -703,8 +699,12 @@ pub struct LauncherConfig {
     pub global_input: InputConfig,
     pub per_game: BTreeMap<String, PerGameConfig>,
     pub installed_games: BTreeMap<String, InstalledGameRecord>,
-    #[serde(default)]
+    /// Legacy field kept so older configs still load. Import and launch ignore it.
+    #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     pub keys_file: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
     #[serde(default)]
     pub update: UpdateSettings,
     #[serde(default)]
@@ -725,6 +725,7 @@ impl Default for LauncherConfig {
             per_game: BTreeMap::new(),
             installed_games: BTreeMap::new(),
             keys_file: None,
+            language: None,
             update: UpdateSettings::default(),
             linux_overlay: LinuxOverlayConfig::default(),
         }
@@ -749,17 +750,19 @@ impl LauncherConfig {
                     let _ = fs::copy(path, &backup);
                     (
                         Self::default(),
-                        Some(format!(
-                            "Configuração anterior inválida (backup salvo em {}): {}",
-                            backup.display(),
-                            err
+                        Some(crate::i18n::tf(
+                            "config.corrupt",
+                            &[
+                                ("path", &backup.display().to_string()),
+                                ("err", &err.to_string()),
+                            ],
                         )),
                     )
                 }
             },
             Err(err) => (
                 Self::default(),
-                Some(format!("Não foi possível ler a configuração: {}", err)),
+                Some(crate::i18n::tf("config.read_fail", &[("err", &err.to_string())])),
             ),
         }
     }
@@ -774,22 +777,24 @@ impl LauncherConfig {
     pub fn save_atomic(&self, path: &Path) -> Result<(), String> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
-                .map_err(|e| format!("Erro ao criar pasta de config: {e}"))?;
+                .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
         }
         let encoded =
-            toml::to_string_pretty(self).map_err(|e| format!("Erro ao serializar config: {e}"))?;
+            toml::to_string_pretty(self)
+                .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
         let tmp = path.with_extension("toml.tmp");
         {
             let mut f = fs::File::create(&tmp)
-                .map_err(|e| format!("Erro ao criar arquivo temporário de config: {e}"))?;
+                .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
             f.write_all(encoded.as_bytes())
-                .map_err(|e| format!("Erro ao gravar config: {e}"))?;
+                .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
             let _ = f.sync_all();
         }
         if path.exists() {
             let _ = fs::remove_file(path);
         }
-        fs::rename(&tmp, path).map_err(|e| format!("Erro ao substituir config: {e}"))?;
+        fs::rename(&tmp, path)
+            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
         Ok(())
     }
 
@@ -803,6 +808,7 @@ impl LauncherConfig {
         AppPaths::new(AppPaths::default_data_root())
     }
 
+    #[allow(dead_code)]
     pub fn export_profile(&self, dest: &Path) -> Result<(), String> {
         #[derive(Serialize)]
         struct ProfileExport<'a> {
@@ -818,10 +824,12 @@ impl LauncherConfig {
             input: &self.global_input,
         };
         let text = toml::to_string_pretty(&payload)
-            .map_err(|e| format!("Erro ao serializar perfil: {e}"))?;
-        fs::write(dest, text).map_err(|e| format!("Erro ao salvar perfil: {e}"))
+            .map_err(|e| crate::i18n::tf("profile.serialize_fail", &[("err", &e.to_string())]))?;
+        fs::write(dest, text)
+            .map_err(|e| crate::i18n::tf("profile.save_fail", &[("err", &e.to_string())]))
     }
 
+    #[allow(dead_code)]
     pub fn import_profile(&mut self, src: &Path) -> Result<(), String> {
         #[derive(Deserialize)]
         struct ProfileImport {
@@ -829,9 +837,10 @@ impl LauncherConfig {
             audio: AudioConfig,
             input: InputConfig,
         }
-        let text = fs::read_to_string(src).map_err(|e| format!("Erro ao ler perfil: {e}"))?;
-        let parsed: ProfileImport =
-            toml::from_str(&text).map_err(|e| format!("Perfil TOML inválido: {e}"))?;
+        let text = fs::read_to_string(src)
+            .map_err(|e| crate::i18n::tf("profile.read_fail", &[("err", &e.to_string())]))?;
+        let parsed: ProfileImport = toml::from_str(&text)
+            .map_err(|e| crate::i18n::tf("profile.invalid", &[("err", &e.to_string())]))?;
         self.global_graphics = parsed.graphics;
         self.global_graphics.clamp();
         self.global_audio = parsed.audio;
@@ -925,7 +934,7 @@ selected_controller_slot = 0
             GraphicsBackendChoice::Vulkan
         );
         assert!(parsed.update.automatic_checks);
-        assert!(!parsed.update.include_prereleases);
+        assert!(parsed.update.include_prereleases);
         assert!(parsed.update.dismissed_tag.is_none());
     }
 

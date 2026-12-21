@@ -2,7 +2,7 @@
 //!
 //! Format reference: public PS3 developer wiki documentation of the SCE/SELF
 //! container, and RPCS3's `rpcs3/Crypto/unself.cpp` as a behavioural reference
-//! (no RPCS3 code is included). Every key is read from the user's keys file.
+//! (no RPCS3 code is included). Every key comes from the in-memory platform store.
 
 use crate::error::{ErrorKind, PrepError, PrepResult};
 use crate::keys::{KeyStore, NP_KLIC_KEY};
@@ -187,7 +187,7 @@ pub fn decrypt(self_bytes: &[u8], klicensee: Option<&[u8; 16]>, keys: &KeyStore)
     if meta_info[0x10..0x20].iter().any(|&b| b != 0) || meta_info[0x30..0x40].iter().any(|&b| b != 0) {
         return Err(PrepError::new(
             ErrorKind::DecryptFailed,
-            "could not decrypt the EBOOT metadata: the .rap license does not belong to this package, or the keys file is wrong",
+            "could not decrypt the EBOOT metadata: the .rap license does not belong to this package, or the platform crypto material is wrong",
         ));
     }
     let meta_key: [u8; 16] = meta_info[0x00..0x10].try_into().unwrap();

@@ -4,7 +4,7 @@ use crate::game_format::{rap, sha256_file};
 use crate::logging::{AppLogger, LogCategory};
 use crate::paths::{AppPaths, DiscoveredToolchain};
 use chrono::Local;
-use sonic4_prep::keys::KeyStore;
+use sonic4_prep::keyvault;
 use sonic4_prep::prepare::{self, CpkPlacement, OutputLayout, Stage};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -30,20 +30,20 @@ pub enum PipelineStage {
 }
 
 impl PipelineStage {
-    pub fn label_pt(self) -> &'static str {
+    pub fn label_pt(self) -> String {
         match self {
-            Self::Idle => "Aguardando início",
-            Self::ExtractingZip => "Extraindo .PKG e .RAP do arquivo ZIP",
-            Self::InputValidation => "Validando entrada do jogo",
-            Self::GameIdentification => "Identificando título e região",
-            Self::LicenseValidation => "Validando licença .RAP",
-            Self::DecryptingSelf => "Decriptando EBOOT.BIN (SELF → ELF) e validando licença",
-            Self::ExtractingOrStaging => "Extraindo arquivos do jogo",
-            Self::RuntimeConfiguration => "Configurando runtime",
-            Self::FinalValidation => "Validação final e ativação atômica",
-            Self::Completed => "Concluído com sucesso",
-            Self::Cancelled => "Cancelado pelo usuário",
-            Self::Failed => "Falha na preparação",
+            Self::Idle => crate::i18n::t("pipeline.idle"),
+            Self::ExtractingZip => crate::i18n::t("pipeline.zip"),
+            Self::InputValidation => crate::i18n::t("pipeline.input"),
+            Self::GameIdentification => crate::i18n::t("pipeline.identify"),
+            Self::LicenseValidation => crate::i18n::t("pipeline.license"),
+            Self::DecryptingSelf => crate::i18n::t("pipeline.decrypt"),
+            Self::ExtractingOrStaging => crate::i18n::t("pipeline.extract"),
+            Self::RuntimeConfiguration => crate::i18n::t("pipeline.runtime"),
+            Self::FinalValidation => crate::i18n::t("pipeline.final"),
+            Self::Completed => crate::i18n::t("pipeline.done"),
+            Self::Cancelled => crate::i18n::t("pipeline.cancelled"),
+            Self::Failed => crate::i18n::t("pipeline.failed"),
         }
     }
 }
@@ -60,7 +60,6 @@ pub enum PipelineInput {
 #[derive(Debug, Clone)]
 pub struct PipelineRequest {
     pub input: PipelineInput,
-    pub keys_file: PathBuf,
     pub paths: AppPaths,
     pub toolchain: DiscoveredToolchain,
 }
@@ -105,7 +104,7 @@ pub fn start_preparation_async(req: PipelineRequest, logger: AppLogger) -> Pipel
     let state = Arc::new(Mutex::new(PipelineProgress {
         stage: PipelineStage::InputValidation,
         progress: 0.02,
-        detail: "Iniciando preparação...".to_string(),
+        detail: crate::i18n::t("pipeline.start"),
         log_lines: Vec::new(),
         error: None,
         result: None,
@@ -121,7 +120,7 @@ pub fn start_preparation_async(req: PipelineRequest, logger: AppLogger) -> Pipel
                 if let Ok(mut s) = state_bg.lock() {
                     s.stage = PipelineStage::Completed;
                     s.progress = 1.0;
-                    s.detail = "Jogo preparado e validado com sucesso!".to_string();
+                    s.detail = crate::i18n::t("pipeline.ok");
                     s.result = Some(record);
                     s.running = false;
                 }
@@ -129,9 +128,12 @@ pub fn start_preparation_async(req: PipelineRequest, logger: AppLogger) -> Pipel
             Err(err) => {
                 let was_cancelled = cancel_bg.load(Ordering::Relaxed);
                 if was_cancelled {
-                    logger.warn(LogCategory::Import, "Preparação cancelada pelo usuário.");
+                    logger.warn(LogCategory::Import, crate::i18n::t("pipeline.log_cancelled"));
                 } else {
-                    logger.error(LogCategory::Import, format!("Falha na preparação: {}", err));
+                    logger.error(
+                        LogCategory::Import,
+                        crate::i18n::tf("pipeline.log_failed", &[("err", &err)]),
+                    );
                 }
                 if let Ok(mut s) = state_bg.lock() {
                     s.stage = if was_cancelled {
@@ -141,10 +143,9 @@ pub fn start_preparation_async(req: PipelineRequest, logger: AppLogger) -> Pipel
                     };
                     s.error = Some(err.clone());
                     s.detail = if was_cancelled {
-                        "Importação cancelada. Nenhuma instalação anterior foi alterada."
-                            .to_string()
+                        crate::i18n::t("pipeline.cancelled_keep")
                     } else {
-                        format!("Erro: {}", err)
+                        crate::i18n::tf("pipeline.error", &[("err", &err)])
                     };
                     s.running = false;
                 }
@@ -160,7 +161,7 @@ pub fn start_preparation_async(req: PipelineRequest, logger: AppLogger) -> Pipel
 
 fn check_cancelled(cancel: &AtomicBool) -> Result<(), String> {
     if cancel.load(Ordering::Relaxed) {
-        Err("Importação cancelada pelo usuário.".to_string())
+        Err(crate::i18n::t("pipeline.cancelled_user"))
     } else {
         Ok(())
     }
@@ -228,14 +229,16 @@ impl Drop for StagingCleanupGuard {
 fn prep_err(e: sonic4_prep::PrepError) -> String {
     use sonic4_prep::error::ErrorKind as K;
     let hint = match e.kind {
-        K::MissingKeys | K::InvalidKeys => " Verifique o arquivo de chaves (docs/KEYS.md).",
-        K::DecryptFailed | K::InvalidRap | K::RapMismatch => {
-            " Confirme que o .RAP é a licença da edição EU (NPEB00153) e que o arquivo de chaves está completo."
-        }
-        K::UnsupportedGame => " Apenas Sonic the Hedgehog 4: Episode I EU (NPEB00153) é suportado.",
-        _ => "",
+        K::MissingKeys | K::InvalidKeys => crate::i18n::t("pipeline.hint_crypto"),
+        K::DecryptFailed | K::InvalidRap | K::RapMismatch => crate::i18n::t("pipeline.hint_rap"),
+        K::UnsupportedGame => crate::i18n::t("pipeline.hint_game"),
+        _ => String::new(),
     };
-    format!("{}{}", e.message, hint)
+    if hint.is_empty() {
+        e.message
+    } else {
+        format!("{} {}", e.message, hint)
+    }
 }
 
 fn run_pipeline(
@@ -246,22 +249,22 @@ fn run_pipeline(
 ) -> Result<InstalledGameRecord, String> {
     req.paths
         .ensure_base_dirs()
-        .map_err(|e| format!("Falha ao preparar diretórios base: {e}"))?;
+        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
 
-    // Load keys file if provided; otherwise try to use existing prepared data
-    let keys = if req.keys_file.is_file() {
-        let ks = KeyStore::load(&req.keys_file)
-            .map_err(|e| format!("Arquivo de chaves inválido: {}", prep_err(e)))?;
+    // Decrypting a retail PKG/RAP needs platform crypto constants. The launcher
+    // never asks for a keys file and never searches the computer for one: it
+    // loads RPCS3's public key_vault sources into the application cache.
+    let keys = {
+        let cache = req.paths.platform_cache_dir();
+        let ini = req.paths.platform_runtime_ini();
+        let ks = keyvault::load_with_runtime_ini(&cache, &ini).map_err(|e| {
+            format!("{}: {}", crate::i18n::t("pipeline.keys_missing"), prep_err(e))
+        })?;
         let missing = ks.missing_entries(None);
         if !missing.is_empty() {
-            return Err(format!(
-                "O arquivo de chaves não contém: {}",
-                missing.join(", ")
-            ));
+            return Err(crate::i18n::t("pipeline.keys_invalid"));
         }
         Some(ks)
-    } else {
-        None
     };
 
     let mut cleanup = StagingCleanupGuard::new();
@@ -294,9 +297,12 @@ fn run_pipeline(
                 LogCategory::Import,
                 PipelineStage::ExtractingZip,
                 0.04,
-                format!(
-                    "Extraindo {} e {} do arquivo ZIP...",
-                    zip_info.pkg.candidate.filename, zip_info.rap.candidate.filename
+                crate::i18n::tf(
+                    "pipeline.extracting_zip",
+                    &[
+                        ("pkg", &zip_info.pkg.candidate.filename),
+                        ("rap", &zip_info.rap.candidate.filename),
+                    ],
                 ),
                 None,
             );
@@ -307,11 +313,13 @@ fn run_pipeline(
                 |done, total, name| {
                     if let Ok(mut s) = state.lock() {
                         s.progress = 0.04 + 0.14 * (done as f32 / total.max(1) as f32);
-                        s.detail = format!(
-                            "Descomprimindo ZIP: {} ({:.1} / {:.1} MiB)",
-                            name,
-                            done as f64 / (1024.0 * 1024.0),
-                            total as f64 / (1024.0 * 1024.0)
+                        s.detail = crate::i18n::tf(
+                            "pipeline.unzip",
+                            &[
+                                ("name", name),
+                                ("done", &format!("{:.1}", done as f64 / (1024.0 * 1024.0))),
+                                ("total", &format!("{:.1}", total as f64 / (1024.0 * 1024.0))),
+                            ],
                         );
                     }
                 },
@@ -332,28 +340,38 @@ fn run_pipeline(
         LogCategory::Import,
         PipelineStage::InputValidation,
         0.20,
-        format!("Validando pacote: {}", display_source_path),
+        crate::i18n::tf("pipeline.validating_pkg", &[("path", &display_source_path)]),
         None,
     );
     let insp = prepare::inspect_pkg(&source_path, keys.as_ref()).map_err(prep_err)?;
     let spec = find_by_content_id(insp.spec.content_id)
-        .ok_or_else(|| format!("Versão não suportada: {}", insp.contents.header.content_id))?;
+        .ok_or_else(|| {
+            crate::i18n::tf(
+                "pipeline.unsupported_ver",
+                &[("id", &insp.contents.header.content_id)],
+            )
+        })?;
     push_step(
         state,
         logger,
         LogCategory::Import,
         PipelineStage::GameIdentification,
         0.24,
-        format!(
-            "Detectado: {} | Title ID: {} | Content ID: {} | Versão: {}",
-            insp.title, spec.title_id, spec.content_id, insp.app_version
+        crate::i18n::tf(
+            "pipeline.detected",
+            &[
+                ("title", &insp.title),
+                ("tid", spec.title_id),
+                ("cid", spec.content_id),
+                ("ver", &insp.app_version),
+            ],
         ),
         None,
     );
 
     req.paths
         .ensure_game_dirs(spec.title_id)
-        .map_err(|e| format!("Falha ao criar diretórios do jogo: {e}"))?;
+        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     let import_log = req.paths.game_logs_dir(spec.title_id).join("import.log");
 
     check_cancelled(cancel)?;
@@ -368,14 +386,15 @@ fn run_pipeline(
         LogCategory::Import,
         PipelineStage::LicenseValidation,
         0.28,
-        format!("Validando licença .RAP: {}", rap_name),
+        crate::i18n::tf("pipeline.rap_validate", &[("name", &rap_name)]),
         Some(&import_log),
     );
     let rap_info = rap::validate_rap(&rap_path, spec.content_id)?;
     if let Some(w) = &rap_info.warning {
         logger.warn(LogCategory::Import, w.clone());
     }
-    let rap_raw = fs::read(&rap_path).map_err(|e| format!("Não foi possível ler o .RAP: {e}"))?;
+    let rap_raw = fs::read(&rap_path)
+        .map_err(|e| crate::i18n::tf("pipeline.rap_read", &[("err", &e.to_string())]))?;
     let rap_bytes = sonic4_prep::rap::validate_structure(&rap_raw).map_err(prep_err)?;
 
     let stored_rap = req
@@ -383,13 +402,14 @@ fn run_pipeline(
         .game_license_dir(spec.title_id)
         .join(spec.expected_rap_filename);
     fs::write(&stored_rap, rap_bytes)
-        .map_err(|e| format!("Falha ao armazenar a licença .RAP: {e}"))?;
+        .map_err(|e| crate::i18n::tf("pipeline.rap_store", &[("err", &e.to_string())]))?;
 
     let source_sha256 = sha256_file(&source_path)?;
 
     let staging_dir = req.paths.game_staging_dir(spec.title_id);
     if staging_dir.exists() {
-        fs::remove_dir_all(&staging_dir).map_err(|e| format!("Falha ao limpar staging: {e}"))?;
+        fs::remove_dir_all(&staging_dir)
+            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     }
     cleanup.track(staging_dir.clone());
     let layout = OutputLayout {
@@ -435,14 +455,14 @@ fn run_pipeline(
         )
         .map_err(|e| {
             if e.kind == sonic4_prep::error::ErrorKind::Cancelled {
-                "Importação cancelada pelo usuário.".to_string()
+                crate::i18n::t("pipeline.cancelled_user")
             } else {
                 prep_err(e)
             }
         })?
     } else {
         // Keys not provided - return error for initial import
-        return Err("Arquivo de chaves necessário para importar o jogo pela primeira vez. Forneça um arquivo de chaves válido.".to_string());
+        return Err(crate::i18n::t("pipeline.keys_missing"));
     };
     push_step(
         state,
@@ -450,11 +470,13 @@ fn run_pipeline(
         LogCategory::Recomp,
         PipelineStage::DecryptingSelf,
         0.86,
-        format!(
-            "EBOOT decriptado e verificado (SHA-256 {}…{}, key revision {:04X})",
-            &game.elf_sha256[..12],
-            &game.elf_sha256[game.elf_sha256.len() - 8..],
-            game.self_key_revision
+        crate::i18n::tf(
+            "pipeline.eboot_ok",
+            &[
+                ("head", &game.elf_sha256[..12]),
+                ("tail", &game.elf_sha256[game.elf_sha256.len() - 8..]),
+                ("rev", &format!("{:04X}", game.self_key_revision)),
+            ],
         ),
         Some(&import_log),
     );
@@ -467,12 +489,12 @@ fn run_pipeline(
         let name = "ps3-native";
         #[cfg(not(any(target_os = "windows", target_os = "linux")))]
         let name = "runtime";
-        format!("Runtime nativo (Runtime/{name}) não encontrado ao lado do launcher.")
+        crate::i18n::tf("pipeline.runtime_missing", &[("name", name)])
     })?;
     let runtime_src_sha = sha256_file(runtime_src)?.to_ascii_uppercase();
     let staging_runtime_dir = staging_dir.join("runtime");
     fs::create_dir_all(&staging_runtime_dir)
-        .map_err(|e| format!("Falha ao criar pasta runtime: {e}"))?;
+        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     #[cfg(target_os = "windows")]
     let runtime_dest_name = "ps3-native-module.exe";
     #[cfg(target_os = "linux")]
@@ -480,17 +502,14 @@ fn run_pipeline(
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     let runtime_dest_name = "ps3-native";
     fs::copy(runtime_src, staging_runtime_dir.join(runtime_dest_name))
-        .map_err(|e| format!("Falha ao copiar runtime nativo: {e}"))?;
+        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     if let Some(src_parent) = runtime_src.parent() {
         if let Ok(entries) = fs::read_dir(src_parent) {
             for entry in entries.flatten() {
                 let p = entry.path();
-                let is_dll = p
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(|e| e.eq_ignore_ascii_case("dll"))
-                    .unwrap_or(false);
-                if is_dll {
+                let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+                let is_lib = ext.eq_ignore_ascii_case("dll") || ext.eq_ignore_ascii_case("so");
+                if is_lib {
                     if let Some(name) = p.file_name() {
                         let _ = fs::copy(&p, staging_runtime_dir.join(name));
                     }
@@ -510,9 +529,9 @@ fn run_pipeline(
         LogCategory::Recomp,
         PipelineStage::RuntimeConfiguration,
         0.90,
-        format!(
-            "{runtime_label} instalado (SHA-256 {}…)",
-            &runtime_src_sha[..12]
+        crate::i18n::tf(
+            "pipeline.runtime_ok",
+            &[("label", runtime_label), ("hash", &runtime_src_sha[..12])],
         ),
         Some(&import_log),
     );
@@ -520,7 +539,7 @@ fn run_pipeline(
     let staging_state = staging_dir.join("state");
     for sub in ["dev_hdd1", "dev_flash2", "dev_flash3"] {
         fs::create_dir_all(staging_state.join(sub))
-            .map_err(|e| format!("Falha ao criar estado PS3 {}: {e}", sub))?;
+            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     }
 
     let final_prepared = req.paths.game_prepared_dir(spec.title_id);
@@ -552,7 +571,7 @@ fn run_pipeline(
         LogCategory::Recomp,
         PipelineStage::FinalValidation,
         0.96,
-        "Ativando instalação...",
+        crate::i18n::t("pipeline.activating"),
         Some(&import_log),
     );
     if final_prepared.exists() {
@@ -562,10 +581,10 @@ fn run_pipeline(
             Local::now().format("%Y%m%d_%H%M%S")
         ));
         fs::rename(&final_prepared, &backup_dest)
-            .map_err(|e| format!("Falha ao mover instalação anterior para backup: {e}"))?;
+            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     }
     fs::rename(&staging_dir, &final_prepared)
-        .map_err(|e| format!("Falha ao ativar a instalação: {e}"))?;
+        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     let zip_temp = req.paths.game_root(spec.title_id).join("_zip_staging");
     if zip_temp.exists() {
         let _ = fs::remove_dir_all(&zip_temp);
@@ -580,7 +599,10 @@ fn run_pipeline(
     let build_identity = if !spec.promoted_runtime_sha256.is_empty()
         && runtime_src_sha.eq_ignore_ascii_case(spec.promoted_runtime_sha256)
     {
-        format!("v{} (verificado)", env!("CARGO_PKG_VERSION"))
+        crate::i18n::tf(
+            "pipeline.build_verified",
+            &[("ver", env!("CARGO_PKG_VERSION"))],
+        )
     } else {
         format!("custom-{}", &runtime_src_sha[..12])
     };
@@ -637,32 +659,27 @@ fn run_pipeline(
         LogCategory::Import,
         PipelineStage::Completed,
         1.0,
-        "Sonic the Hedgehog 4: Episode I (EU) está pronto para jogar!",
+        crate::i18n::t("pipeline.ready"),
         Some(&import_log),
     );
     Ok(record)
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
-    fs::create_dir_all(dst).map_err(|e| format!("Falha ao criar pasta {}: {e}", dst.display()))?;
-    let rd = fs::read_dir(src).map_err(|e| format!("Falha ao ler pasta {}: {e}", src.display()))?;
+    fs::create_dir_all(dst).map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
+    let rd = fs::read_dir(src).map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     for entry in rd {
-        let entry = entry.map_err(|e| format!("Erro ao iterar {}: {e}", src.display()))?;
+        let entry = entry.map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
         let ty = entry
             .file_type()
-            .map_err(|e| format!("Erro ao inspecionar tipo de arquivo: {e}"))?;
+            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
         let from = entry.path();
         let to = dst.join(entry.file_name());
         if ty.is_dir() {
             copy_dir_recursive(&from, &to)?;
         } else if ty.is_file() {
-            fs::copy(&from, &to).map_err(|e| {
-                format!(
-                    "Falha ao copiar {} -> {}: {e}",
-                    from.display(),
-                    to.display()
-                )
-            })?;
+            fs::copy(&from, &to)
+                .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
         }
     }
     Ok(())

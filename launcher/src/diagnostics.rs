@@ -20,7 +20,7 @@ pub fn export_diagnostic_bundle(
     last_session: Option<&ActiveSession>,
 ) -> Result<(), String> {
     let file = File::create(dest_zip)
-        .map_err(|e| format!("Falha ao criar arquivo de diagnóstico: {e}"))?;
+        .map_err(|e| crate::i18n::tf("diag.export_fail", &[("err", &e.to_string())]))?;
     let mut zip = ZipWriter::new(file);
     let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
@@ -45,13 +45,13 @@ pub fn export_diagnostic_bundle(
         "privacy_notice": "No .RAP files, encryption keys, or copyrighted game assets are included in this bundle."
     });
     zip.start_file("diagnostic_summary.json", opts)
-        .map_err(|e| format!("Erro ZIP: {e}"))?;
+        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     zip.write_all(
         serde_json::to_string_pretty(&summary)
             .unwrap_or_default()
             .as_bytes(),
     )
-    .map_err(|e| format!("Erro ao gravar resumo: {e}"))?;
+    .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
 
     // 2. Launcher log
     let launcher_log = paths.launcher_logs_dir().join("launcher.log");
@@ -79,7 +79,7 @@ pub fn export_diagnostic_bundle(
     }
 
     zip.finish()
-        .map_err(|e| format!("Erro ao finalizar ZIP: {e}"))?;
+        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     Ok(())
 }
 

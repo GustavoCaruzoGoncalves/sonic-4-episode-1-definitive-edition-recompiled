@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 /// Intentionally NEVER stores or logs raw RAP bytes in diagnostics or UI strings.
 #[derive(Debug, Clone)]
 pub struct RapValidation {
+    #[allow(dead_code)]
     pub path: PathBuf,
     pub filename: String,
     pub size_bytes: u64,
@@ -17,7 +18,7 @@ pub struct RapValidation {
 /// Validates a `.RAP` license file locally without exposing its raw bytes.
 pub fn validate_rap(path: &Path, expected_content_id: &str) -> Result<RapValidation, String> {
     if !path.is_file() {
-        return Err("O arquivo .RAP selecionado não existe.".to_string());
+        return Err(crate::i18n::t("rap.missing"));
     }
 
     let filename = path
@@ -33,23 +34,21 @@ pub fn validate_rap(path: &Path, expected_content_id: &str) -> Result<RapValidat
         .unwrap_or(false);
 
     if !ext_ok {
-        return Err(format!("Arquivo '{}' não possui extensão .rap.", filename));
+        return Err(crate::i18n::tf("rap.bad_ext", &[("name", &filename)]));
     }
 
-    let bytes = fs::read(path).map_err(|e| format!("Não foi possível ler o arquivo .RAP: {e}"))?;
+    let bytes = fs::read(path)
+        .map_err(|e| crate::i18n::tf("rap.read_fail", &[("err", &e.to_string())]))?;
     let size_bytes = bytes.len() as u64;
 
     if size_bytes != 16 {
-        return Err(format!(
-            "Estrutura .RAP inválida: tamanho esperado é 16 bytes, encontrado {} byte(s).",
-            size_bytes
-        ));
+        return Err(crate::i18n::tf("rap.bad_size", &[("n", &size_bytes.to_string())]));
     }
 
     let all_zero = bytes.iter().all(|&b| b == 0);
     let all_ff = bytes.iter().all(|&b| b == 0xFF);
     if all_zero || all_ff {
-        return Err("O arquivo .RAP parece vazio ou preenchido com bytes inválidos.".to_string());
+        return Err(crate::i18n::t("rap.empty"));
     }
 
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
@@ -58,24 +57,20 @@ pub fn validate_rap(path: &Path, expected_content_id: &str) -> Result<RapValidat
 
     let matches_content_id = matches_exact || matches_tid;
     let warning = if !matches_content_id {
-        Some(format!(
-            "O nome do arquivo '{}' não corresponde ao Content ID esperado '{}'. Verifique se esta é a licença correta para Sonic 4 EU (NPEB00153).",
-            filename, expected_content_id
+        Some(crate::i18n::tf(
+            "rap.name_mismatch",
+            &[("name", &filename), ("id", expected_content_id)],
         ))
     } else {
         None
     };
 
     let summary = if matches_exact {
-        format!(
-            "Licença válida (16 bytes) — corresponde exatamente a {}",
-            expected_content_id
-        )
+        crate::i18n::tf("rap.ok_exact", &[("id", expected_content_id)])
     } else if matches_tid {
-        format!("Licença válida (16 bytes) — corresponde ao Title ID NPEB00153")
+        crate::i18n::t("rap.ok_tid")
     } else {
-        "Estrutura válida (16 bytes), mas o nome não corresponde ao Content ID esperado."
-            .to_string()
+        crate::i18n::t("rap.struct_only")
     };
 
     Ok(RapValidation {

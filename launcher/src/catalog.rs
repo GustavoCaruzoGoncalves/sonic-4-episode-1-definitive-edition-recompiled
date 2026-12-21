@@ -11,14 +11,15 @@ pub enum GameRegion {
 }
 
 impl GameRegion {
-    pub fn display_name(self) -> &'static str {
+    pub fn display_name(self) -> String {
         match self {
-            GameRegion::Europe => "Europe (EU)",
-            GameRegion::NorthAmerica => "North America (US)",
-            GameRegion::Japan => "Japan (JP)",
+            GameRegion::Europe => crate::i18n::t("region.europe"),
+            GameRegion::NorthAmerica => crate::i18n::t("region.north_america"),
+            GameRegion::Japan => crate::i18n::t("region.japan"),
         }
     }
 
+    #[allow(dead_code)]
     pub fn short_code(self) -> &'static str {
         match self {
             GameRegion::Europe => "EU",
@@ -35,14 +36,18 @@ pub struct SupportedTitleSpec {
     pub title_id: &'static str,
     pub content_id: &'static str,
     pub display_title: &'static str,
+    #[allow(dead_code)]
     pub subtitle: &'static str,
     pub region: GameRegion,
+    #[allow(dead_code)]
     pub release_label: &'static str,
     pub expected_rap_filename: &'static str,
     pub expected_elf_sha256: &'static str,
     pub promoted_runtime_sha256: &'static str,
     pub expected_audio_notify_key: &'static str,
+    #[allow(dead_code)]
     pub required_relative_files: &'static [&'static str],
+    #[allow(dead_code)]
     pub optional_relative_files: &'static [&'static str],
 }
 
@@ -104,15 +109,15 @@ pub enum GameInstallStatus {
 }
 
 impl GameInstallStatus {
-    pub fn label_pt(&self) -> &'static str {
+    pub fn label_pt(&self) -> String {
         match self {
-            Self::NotImported => "Jogo não importado",
-            Self::ImportedNotPrepared => "Importado (aguardando preparação)",
-            Self::Preparing => "Preparando / Recompilando...",
-            Self::PreparedReady => "Pronto para jogar",
-            Self::PreparationFailed => "Falha na preparação",
-            Self::MissingOrInvalidRap => "Licença .RAP ausente ou inválida",
-            Self::UnsupportedVersion => "Versão do jogo não suportada",
+            Self::NotImported => crate::i18n::t("status.not_imported"),
+            Self::ImportedNotPrepared => crate::i18n::t("status.imported"),
+            Self::Preparing => crate::i18n::t("status.preparing"),
+            Self::PreparedReady => crate::i18n::t("status.ready"),
+            Self::PreparationFailed => crate::i18n::t("status.failed"),
+            Self::MissingOrInvalidRap => crate::i18n::t("status.rap_bad"),
+            Self::UnsupportedVersion => crate::i18n::t("status.unsupported"),
         }
     }
 }

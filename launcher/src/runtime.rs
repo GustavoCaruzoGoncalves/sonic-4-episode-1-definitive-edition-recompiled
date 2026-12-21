@@ -71,7 +71,6 @@ impl RuntimeController {
         graphics: &GraphicsConfig,
         audio: &AudioConfig,
         input: &InputConfig,
-        keys_file: Option<&Path>,
         overlay: &LinuxOverlayConfig,
         paths: &AppPaths,
         toolchain: &DiscoveredToolchain,
@@ -84,10 +83,7 @@ impl RuntimeController {
             let proc_name = "ps3-native";
             #[cfg(not(any(target_os = "windows", target_os = "linux")))]
             let proc_name = "runtime";
-            return Err(
-                format!("Já existe uma instância do jogo ({proc_name}) em execução. Feche-a antes de iniciar novamente.")
-                    .to_string(),
-            );
+            return Err(crate::i18n::tf("launch.already_running", &[("name", proc_name)]));
         }
 
         // Pre-launch integrity checks + auto-sync the runtime bundled with this launcher if it changed
@@ -108,7 +104,7 @@ impl RuntimeController {
                     if fs::copy(bundled_exe, &exe_path).is_ok() {
                         logger.info(
                             LogCategory::Runtime,
-                            "Runtime do jogo atualizado automaticamente para a versão mais recente empacotada no launcher.",
+                            crate::i18n::t("runtime.log_updated"),
                         );
                     }
                 }
@@ -118,12 +114,9 @@ impl RuntimeController {
                     if let Ok(entries) = fs::read_dir(src_dir) {
                         for entry in entries.flatten() {
                             let src = entry.path();
-                            let is_dll = src
-                                .extension()
-                                .and_then(|e| e.to_str())
-                                .map(|e| e.eq_ignore_ascii_case("dll"))
-                                .unwrap_or(false);
-                            if !is_dll {
+                            let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("");
+                            let is_lib = ext.eq_ignore_ascii_case("dll") || ext.eq_ignore_ascii_case("so");
+                            if !is_lib {
                                 continue;
                             }
                             let Some(name) = src.file_name() else {
@@ -150,35 +143,29 @@ impl RuntimeController {
         let state_dir = PathBuf::from(&record.state_dir);
 
         if !exe_path.is_file() {
-            return Err(format!(
-                "Executável do runtime não encontrado: {}. Execute a preparação novamente.",
-                exe_path.display()
+            return Err(crate::i18n::tf(
+                "launch.runtime_missing",
+                &[("path", &exe_path.display().to_string())],
             ));
         }
         if !elf_path.is_file() {
-            return Err(format!(
-                "Arquivo ELF decriptado não encontrado: {}. Execute a preparação novamente.",
-                elf_path.display()
+            return Err(crate::i18n::tf(
+                "launch.elf_missing",
+                &[("path", &elf_path.display().to_string())],
             ));
         }
         let disc_cpk = vfs_root.join("PS3_GAME").join("USRDIR").join("data.cpk");
         if !disc_cpk.is_file() {
-            return Err(
-                "Assets do jogo ausentes (PS3_GAME/USRDIR/data.cpk). Reimporte ou repare a instalação."
-                    .to_string(),
-            );
+            return Err(crate::i18n::t("launch.assets_missing"));
         }
 
         #[cfg(target_os = "windows")]
         if let Some(missing) = missing_vc_runtime(exe_path.parent()) {
-            return Err(format!(
-                "Microsoft Visual C++ Redistributable 2015-2022 (x64) não encontrado ({missing}). \
-                 Instale-o a partir de https://aka.ms/vs/17/release/vc_redist.x64.exe e tente novamente."
-            ));
+            return Err(crate::i18n::tf("launch.vc_missing", &[("missing", &missing)]));
         }
 
         fs::create_dir_all(&state_dir)
-            .map_err(|e| format!("Falha ao garantir pasta de estado: {e}"))?;
+            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
 
         // Ensure PSN HDD content (/dev_hdd0/game/<TITLE_ID>/USRDIR/data.cpk) is populated before launch.
         // Without this file, cellGameContentPermit resolves an empty USRDIR and the game stays on a black screen.
@@ -189,26 +176,15 @@ impl RuntimeController {
             .join("USRDIR");
         let hdd_cpk = hdd_usrdir.join("data.cpk");
         if !hdd_cpk.is_file() {
-            fs::create_dir_all(&hdd_usrdir).map_err(|e| {
-                format!(
-                    "Falha ao preparar dev_hdd0/game/{}/USRDIR: {e}",
-                    record.title_id
-                )
-            })?;
+            fs::create_dir_all(&hdd_usrdir)
+                .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
             if fs::hard_link(&disc_cpk, &hdd_cpk).is_err() {
-                fs::copy(&disc_cpk, &hdd_cpk).map_err(|e| {
-                    format!(
-                        "Falha ao vincular data.cpk em dev_hdd0/game/{}/USRDIR: {e}",
-                        record.title_id
-                    )
-                })?;
+                fs::copy(&disc_cpk, &hdd_cpk)
+                    .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
             }
             logger.info(
                 LogCategory::Runtime,
-                format!(
-                    "Conteúdo HDD restaurado automaticamente: dev_hdd0/game/{}/USRDIR/data.cpk",
-                    record.title_id
-                ),
+                crate::i18n::tf("runtime.log_hdd_restored", &[("id", &record.title_id)]),
             );
         }
 
@@ -245,34 +221,32 @@ impl RuntimeController {
         // cannot decrypt it, gsTrial stays in DEMO/BUY_SCREEN, and AUDIO_KEY
         // never validates (mute title + black New Game). Derive from the stored
         // .RAP when the sidecar is missing (older prepares omitted it).
-        if let Some(keys_path) = keys_file.filter(|k| k.is_file()) {
-            let spec = crate::catalog::default_title();
-            let rap_path = paths
-                .game_license_dir(&record.title_id)
-                .join(spec.expected_rap_filename);
-            if rap_path.is_file() {
-                if let (Ok(keys), Ok(rap_raw)) = (
-                    sonic4_prep::keys::KeyStore::load(keys_path),
-                    fs::read(&rap_path),
-                ) {
-                    if let Ok(rap) = sonic4_prep::rap::validate_structure(&rap_raw) {
-                        if let Ok(klic) = sonic4_prep::rap::rap_to_klicensee(&rap, &keys) {
-                            for dir in [
-                                vfs_root.join("PS3_GAME").join("USRDIR"),
-                                hdd_usrdir.clone(),
-                            ] {
-                                let edat = dir.join("key.edat");
-                                let side = dir.join("key.edat.rifkey");
-                                if edat.is_file() && !side.is_file() {
-                                    if fs::write(&side, klic).is_ok() {
-                                        logger.info(
-                                            LogCategory::Runtime,
-                                            format!(
-                                                "Licença retail aplicada: {}",
-                                                side.display()
-                                            ),
-                                        );
-                                    }
+        let runtime_ini = paths.platform_runtime_ini();
+        let keys = sonic4_prep::keyvault::load_with_runtime_ini(&paths.platform_cache_dir(), &runtime_ini)
+            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
+        let spec = crate::catalog::default_title();
+        let rap_path = paths
+            .game_license_dir(&record.title_id)
+            .join(spec.expected_rap_filename);
+        if rap_path.is_file() {
+            if let Ok(rap_raw) = fs::read(&rap_path) {
+                if let Ok(rap) = sonic4_prep::rap::validate_structure(&rap_raw) {
+                    if let Ok(klic) = sonic4_prep::rap::rap_to_klicensee(&rap, &keys) {
+                        for dir in [
+                            vfs_root.join("PS3_GAME").join("USRDIR"),
+                            hdd_usrdir.clone(),
+                        ] {
+                            let edat = dir.join("key.edat");
+                            let side = dir.join("key.edat.rifkey");
+                            if edat.is_file() && !side.is_file() {
+                                if fs::write(&side, klic).is_ok() {
+                                    logger.info(
+                                        LogCategory::Runtime,
+                                        crate::i18n::tf(
+                                            "runtime.log_rap_applied",
+                                            &[("path", &side.display().to_string())],
+                                        ),
+                                    );
                                 }
                             }
                         }
@@ -286,16 +260,18 @@ impl RuntimeController {
             .game_logs_dir(&record.title_id)
             .join(format!("run_{}", run_stamp));
         fs::create_dir_all(&run_dir)
-            .map_err(|e| format!("Falha ao criar pasta de logs da sessão: {e}"))?;
+            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
 
         let stdout_path = run_dir.join("stdout.log");
         let stderr_path = run_dir.join("stderr.log");
         let framelog_path = run_dir.join("framelog.txt");
 
         let stdout_file =
-            File::create(&stdout_path).map_err(|e| format!("Falha ao criar stdout.log: {e}"))?;
+            File::create(&stdout_path)
+                .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
         let stderr_file =
-            File::create(&stderr_path).map_err(|e| format!("Falha ao criar stderr.log: {e}"))?;
+            File::create(&stderr_path)
+                .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
 
         let mut cmd = Command::new(&exe_path);
         cmd.arg(&elf_path)
@@ -315,9 +291,9 @@ impl RuntimeController {
         ] {
             cmd.env_remove(removed);
         }
-        // EDAT/SDAT readers in the runtime take keys only from the user's file.
-        if let Some(k) = keys_file.filter(|k| k.is_file()) {
-            cmd.env("PS3RECOMP_KEYS_FILE", k);
+        // EDAT/SDAT readers take platform constants from the application-generated INI.
+        if runtime_ini.is_file() {
+            cmd.env("PS3RECOMP_KEYS_FILE", &runtime_ini);
         }
 
         // Core PS3 VFS & runtime identity (matches verified launch.ps1)
@@ -441,6 +417,7 @@ impl RuntimeController {
         .env("PS3RECOMP_VK_MSAA", graphics.anti_aliasing.env_value())
         .env("PS3RECOMP_GL_MSAA", graphics.anti_aliasing.env_value())
         .env("PS3RECOMP_VK_SHADER_MODE", graphics.shader_mode.env_value())
+        .env("PS3RECOMP_GL_SHADER_MODE", graphics.shader_mode.env_value())
         .env(
             "PS3RECOMP_VK_SHADER_QUALITY",
             graphics.shader_quality.env_value(),
@@ -548,7 +525,7 @@ impl RuntimeController {
                 }
                 logger.info(
                     LogCategory::Runtime,
-                    "MangoHud ativo só neste processo do jogo.",
+                    crate::i18n::t("runtime.log_mangohud"),
                 );
             } else {
                 cmd.env_remove("MANGOHUD");
@@ -561,17 +538,19 @@ impl RuntimeController {
 
         logger.info(
             LogCategory::Runtime,
-            format!(
-                "Iniciando {} ({}) | {} | PS3_PRIO_START=1",
-                record.title,
-                record.title_id,
-                graphics.summary_line()
+            crate::i18n::tf(
+                "runtime.log_starting",
+                &[
+                    ("title", &record.title),
+                    ("id", &record.title_id),
+                    ("summary", &graphics.summary_line()),
+                ],
             ),
         );
 
         let child = cmd
             .spawn()
-            .map_err(|e| format!("Falha ao iniciar o executável do jogo: {e}"))?;
+            .map_err(|e| crate::i18n::tf("launch.start_fail", &[("err", &e.to_string())]))?;
         let pid = child.id();
 
         set_process_high_priority(pid);
@@ -621,18 +600,18 @@ impl RuntimeController {
                             let verdict = if found_key.eq_ignore_ascii_case(&expected_key) {
                                 logger_bg.info(
                                     LogCategory::Runtime,
-                                    format!(
-                                        "AUDIO_KEY=OK ({}) — sessão válida com áudio e dados.",
-                                        found_key
+                                    crate::i18n::tf(
+                                        "runtime.log_audio_ok",
+                                        &[("key", &found_key)],
                                     ),
                                 );
                                 AudioKeyVerdict::Ok(found_key)
                             } else {
                                 logger_bg.error(
                                     LogCategory::Runtime,
-                                    format!(
-                                        "AUDIO_KEY=FAIL ({}) — sessão inválida (sem som / fases pretas). Feche e tente novamente.",
-                                        found_key
+                                    crate::i18n::tf(
+                                        "runtime.log_audio_fail",
+                                        &[("key", &found_key)],
                                     ),
                                 );
                                 AudioKeyVerdict::Failed(found_key)
@@ -652,9 +631,12 @@ impl RuntimeController {
                         resized = true;
                         logger_bg.info(
                             LogCategory::Runtime,
-                            format!(
-                                "Resolução da janela do jogo ajustada para {}×{} (swapchain Vulkan atualizado).",
-                                target_w, target_h
+                            crate::i18n::tf(
+                                "runtime.log_window_resized",
+                                &[
+                                    ("w", &target_w.to_string()),
+                                    ("h", &target_h.to_string()),
+                                ],
                             ),
                         );
                         if let Ok(mut s) = session_bg.lock() {
@@ -681,9 +663,9 @@ impl RuntimeController {
                 if let Some(code) = exited_code {
                     logger_bg.info(
                         LogCategory::Runtime,
-                        format!(
-                            "Processo do jogo (PID {}) encerrado com código {}.",
-                            pid, code
+                        crate::i18n::tf(
+                            "runtime.log_exited",
+                            &[("pid", &pid.to_string()), ("code", &code.to_string())],
                         ),
                     );
                     if let Ok(mut s) = session_bg.lock() {
@@ -736,7 +718,7 @@ impl RuntimeController {
         }
         logger.info(
             LogCategory::Runtime,
-            "Jogo encerrado pelo usuário via launcher.",
+            crate::i18n::t("runtime.log_stopped"),
         );
         Ok(())
     }

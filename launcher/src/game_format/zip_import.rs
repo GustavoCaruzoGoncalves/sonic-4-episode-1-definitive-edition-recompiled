@@ -56,41 +56,31 @@ impl ZipInspectionResult {
         self.pkg.supported_spec.is_some()
             && self.pkg.is_retail_ps3
             && self.rap.is_valid_structure
-            && self.rap.matches_content_id
     }
 }
 
 /// Validates an archive entry path against ZIP Slip, absolute paths, drive prefixes, and NUL bytes.
 pub fn validate_zip_entry_path(raw_name: &str) -> Result<String, String> {
     if raw_name.is_empty() {
-        return Err("Entrada vazia no arquivo ZIP.".to_string());
+        return Err(crate::i18n::t("zip.empty_entry"));
     }
     if raw_name.contains('\0') {
-        return Err("Nome de arquivo inválido (byte nulo) detectado no ZIP.".to_string());
+        return Err(crate::i18n::t("zip.nul_name"));
     }
     let normalized = raw_name.replace('\\', "/");
     if normalized.starts_with('/') || normalized.starts_with("//") {
-        return Err(format!(
-            "Caminho absoluto rejeitado no ZIP (proteção ZIP Slip): '{}'",
-            raw_name
-        ));
+        return Err(crate::i18n::tf("zip.abs_path", &[("name", raw_name)]));
     }
     // Reject Windows drive letters like "C:/..."
     let bytes = normalized.as_bytes();
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        return Err(format!(
-            "Caminho com prefixo de unidade rejeitado no ZIP: '{}'",
-            raw_name
-        ));
+        return Err(crate::i18n::tf("zip.drive_path", &[("name", raw_name)]));
     }
 
     for comp in Path::new(&normalized).components() {
         match comp {
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(format!(
-                    "Tentativa de path traversal (ZIP Slip) rejeitada: '{}'",
-                    raw_name
-                ));
+                return Err(crate::i18n::tf("zip.slip", &[("name", raw_name)]));
             }
             Component::Normal(_) | Component::CurDir => {}
         }
@@ -101,34 +91,37 @@ pub fn validate_zip_entry_path(raw_name: &str) -> Result<String, String> {
 /// Inspects a user-selected `.zip` archive safely without extracting large files to disk.
 pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> {
     if !zip_path.is_file() {
-        return Err("O arquivo ZIP selecionado não existe.".to_string());
+        return Err(crate::i18n::t("zip.missing"));
     }
     let meta = fs::metadata(zip_path)
-        .map_err(|e| format!("Não foi possível ler metadados do ZIP: {e}"))?;
+        .map_err(|e| crate::i18n::tf("zip.meta_fail", &[("err", &e.to_string())]))?;
     let zip_size_bytes = meta.len();
     if zip_size_bytes == 0 {
-        return Err("O arquivo ZIP selecionado está vazio.".to_string());
+        return Err(crate::i18n::t("zip.empty"));
     }
     if zip_size_bytes > MAX_ZIP_FILE_BYTES {
-        return Err(format!(
-            "O arquivo ZIP excede o limite de segurança de {} GiB.",
-            MAX_ZIP_FILE_BYTES / (1024 * 1024 * 1024)
+        return Err(crate::i18n::tf(
+            "zip.too_big",
+            &[("n", &(MAX_ZIP_FILE_BYTES / (1024 * 1024 * 1024)).to_string())],
         ));
     }
 
     let file =
-        File::open(zip_path).map_err(|e| format!("Não foi possível abrir o arquivo ZIP: {e}"))?;
+        File::open(zip_path).map_err(|e| crate::i18n::tf("zip.open_fail", &[("err", &e.to_string())]))?;
     let mut archive =
-        ZipArchive::new(file).map_err(|e| format!("Arquivo ZIP inválido ou corrompido: {e}"))?;
+        ZipArchive::new(file).map_err(|e| crate::i18n::tf("zip.invalid", &[("err", &e.to_string())]))?;
 
     let entry_count = archive.len();
     if entry_count == 0 {
-        return Err("O arquivo ZIP não contém nenhum arquivo.".to_string());
+        return Err(crate::i18n::t("zip.no_files"));
     }
     if entry_count > MAX_ZIP_ENTRIES {
-        return Err(format!(
-            "O arquivo ZIP possui {} entradas (limite máximo seguro: {}).",
-            entry_count, MAX_ZIP_ENTRIES
+        return Err(crate::i18n::tf(
+            "zip.too_many",
+            &[
+                ("n", &entry_count.to_string()),
+                ("max", &MAX_ZIP_ENTRIES.to_string()),
+            ],
         ));
     }
 
@@ -140,9 +133,9 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
 
     for i in 0..entry_count {
         let entry = archive.by_index(i).map_err(|e| {
-            format!(
-                "Erro ao ler entrada #{} do ZIP (arquivo corrompido?): {e}",
-                i
+            crate::i18n::tf(
+                "zip.entry_fail",
+                &[("n", &i.to_string()), ("err", &e.to_string())],
             )
         })?;
 
@@ -152,10 +145,7 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
         // Reject Unix symlinks inside ZIP
         if let Some(mode) = entry.unix_mode() {
             if (mode & 0o170000) == 0o120000 {
-                return Err(format!(
-                    "Links simbólicos não são permitidos dentro do ZIP: '{}'",
-                    raw_name
-                ));
+                return Err(crate::i18n::tf("zip.symlink", &[("name", &raw_name)]));
             }
         }
 
@@ -165,10 +155,7 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
 
         let lower_key = safe_path.to_ascii_lowercase();
         if !seen_paths_lower.insert(lower_key) {
-            return Err(format!(
-                "Arquivo duplicado detectado no ZIP: '{}'",
-                safe_path
-            ));
+            return Err(crate::i18n::tf("zip.duplicate", &[("name", &safe_path)]));
         }
 
         let uncomp = entry.size();
@@ -176,18 +163,15 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
 
         // Zip-bomb safeguards
         if uncomp > 16 * 1024 * 1024 && comp > 0 && (uncomp / comp) > MAX_COMPRESSION_RATIO {
-            return Err(format!(
-                "Taxa de compressão suspeita detectada em '{}' (proteção contra zip bomb).",
-                safe_path
-            ));
+            return Err(crate::i18n::tf("zip.bomb", &[("name", &safe_path)]));
         }
         total_uncompressed = total_uncompressed
             .checked_add(uncomp)
-            .ok_or_else(|| "Tamanho total descomprimido excede o limite suportado.".to_string())?;
+            .ok_or_else(|| crate::i18n::t("zip.uncomp_limit"))?;
         if total_uncompressed > MAX_EXTRACTED_BYTES {
-            return Err(format!(
-                "O conteúdo descomprimido do ZIP excede o limite de segurança de {} GiB.",
-                MAX_EXTRACTED_BYTES / (1024 * 1024 * 1024)
+            return Err(crate::i18n::tf(
+                "zip.uncomp_big",
+                &[("n", &(MAX_EXTRACTED_BYTES / (1024 * 1024 * 1024)).to_string())],
             ));
         }
 
@@ -217,10 +201,7 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
     }
 
     if pkg_candidates.is_empty() {
-        return Err(
-            "Nenhum arquivo .PKG encontrado dentro do ZIP. Selecione um ZIP contendo o .PKG e o .RAP de Sonic the Hedgehog 4: Episode I (EU Retail — NPEB00153)."
-                .to_string(),
-        );
+        return Err(crate::i18n::t("zip.no_pkg"));
     }
 
     // Inspect each PKG candidate header (first 0x80 bytes only — fast, no disk extraction)
@@ -228,17 +209,24 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
     for cand in pkg_candidates {
         let mut entry = archive
             .by_index(cand.archive_index)
-            .map_err(|e| format!("Falha ao ler '{}' no ZIP: {e}", cand.archive_path))?;
+            .map_err(|e| {
+                crate::i18n::tf(
+                    "zip.read_fail",
+                    &[("name", &cand.archive_path), ("err", &e.to_string())],
+                )
+            })?;
         let mut hdr = [0u8; 0x80];
         entry
             .read_exact(&mut hdr)
-            .map_err(|e| format!("Falha ao ler cabeçalho de '{}': {e}", cand.filename))?;
+            .map_err(|e| {
+                crate::i18n::tf(
+                    "zip.read_fail",
+                    &[("name", &cand.filename), ("err", &e.to_string())],
+                )
+            })?;
 
         if &hdr[0..4] != b"\x7fPKG" {
-            return Err(format!(
-                "O arquivo '{}' dentro do ZIP não possui assinatura PS3 PKG (\\x7fPKG) válida.",
-                cand.filename
-            ));
+            return Err(crate::i18n::tf("zip.pkg_sig", &[("name", &cand.filename)]));
         }
 
         let pkg_rev = u16::from_be_bytes([hdr[0x04], hdr[0x05]]);
@@ -270,15 +258,15 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
     let selected_pkg = if pkg_summaries.len() == 1 {
         let only = pkg_summaries.remove(0);
         if only.supported_spec.is_none() {
-            return Err(format!(
-                "Versão/região não suportada no ZIP: detectado Title ID '{}' (Content ID '{}'). Apenas Sonic the Hedgehog 4: Episode I — EU Retail (NPEB00153) é suportado atualmente.",
-                only.title_id, only.content_id
+            return Err(crate::i18n::tf(
+                "zip.unsupported",
+                &[("tid", &only.title_id), ("cid", &only.content_id)],
             ));
         }
         if !only.is_retail_ps3 {
-            return Err(format!(
-                "O arquivo '{}' no ZIP não é um pacote PS3 Retail válido.",
-                only.candidate.filename
+            return Err(crate::i18n::tf(
+                "zip.not_retail",
+                &[("name", &only.candidate.filename)],
             ));
         }
         only
@@ -288,33 +276,32 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
             .filter(|p| p.supported_spec.is_some() && p.is_retail_ps3)
             .collect();
         if supported.is_empty() {
-            return Err(
-                "O ZIP contém múltiplos arquivos .PKG, mas nenhum corresponde à edição suportada Sonic the Hedgehog 4: Episode I — EU Retail (NPEB00153)."
-                    .to_string(),
-            );
+            return Err(crate::i18n::t("zip.multi_pkg_none"));
         }
         if supported.len() > 1 {
             let names: Vec<String> = supported
                 .iter()
                 .map(|p| p.candidate.archive_path.clone())
                 .collect();
-            return Err(format!(
-                "Arquivo ZIP ambíguo: foram encontrados múltiplos pacotes .PKG compatíveis ({}). Use a importação manual ou forneça um ZIP com apenas um .PKG.",
-                names.join(", ")
-            ));
+            return Err(crate::i18n::tf("zip.multi_pkg", &[("names", &names.join(", "))]));
         }
         supported.remove(0)
     };
 
     if rap_candidates.is_empty() {
-        return Err(format!(
-            "Pacote '{}' ({}) encontrado no ZIP, mas nenhum arquivo de licença .RAP foi encontrado. Inclua o arquivo {} no ZIP ou use a importação manual.",
-            selected_pkg.candidate.filename,
-            selected_pkg.title_id,
-            selected_pkg
-                .supported_spec
-                .map(|s| s.expected_rap_filename)
-                .unwrap_or("EP0177-NPEB00153_00-SONICDL000000000.rap")
+        return Err(crate::i18n::tf(
+            "zip.no_rap",
+            &[
+                ("name", &selected_pkg.candidate.filename),
+                ("tid", &selected_pkg.title_id),
+                (
+                    "rap",
+                    selected_pkg
+                        .supported_spec
+                        .map(|s| s.expected_rap_filename)
+                        .unwrap_or("EP0177-NPEB00153_00-SONICDL000000000.rap"),
+                ),
+            ],
         ));
     }
 
@@ -326,16 +313,26 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
     // Inspect each RAP candidate in memory (NEVER log or store raw bytes)
     let mut rap_summaries: Vec<ZipRapSummary> = Vec::new();
     for cand in rap_candidates {
-        let mut entry = archive
+        let entry = archive
             .by_index(cand.archive_index)
-            .map_err(|e| format!("Falha ao ler '{}' no ZIP: {e}", cand.archive_path))?;
+            .map_err(|e| {
+                crate::i18n::tf(
+                    "zip.read_fail",
+                    &[("name", &cand.archive_path), ("err", &e.to_string())],
+                )
+            })?;
 
         let mut buf = Vec::new();
         // Cap read at 64 bytes so we never allocate blindly on a bogus .rap
         entry
             .take(64)
             .read_to_end(&mut buf)
-            .map_err(|e| format!("Falha ao ler bytes de '{}': {e}", cand.filename))?;
+            .map_err(|e| {
+                crate::i18n::tf(
+                    "zip.read_fail",
+                    &[("name", &cand.filename), ("err", &e.to_string())],
+                )
+            })?;
 
         let is_len_ok = cand.size == 16 && buf.len() == 16;
         let non_trivial = !buf.iter().all(|&b| b == 0) && !buf.iter().all(|&b| b == 0xFF);
@@ -350,18 +347,15 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
         let matches_content_id = matches_exact || matches_tid;
 
         let status_note = if !is_valid_structure {
-            format!(
-                "Estrutura inválida ({} bytes; esperado 16 bytes não-nulos).",
-                cand.size
-            )
+            crate::i18n::tf("zip.rap_bad_size", &[("n", &cand.size.to_string())])
         } else if matches_exact {
-            "Estrutura (16 bytes) e associação de Content ID válidas. Validação criptográfica será confirmada na decriptação do EBOOT.BIN.".to_string()
+            crate::i18n::t("zip.rap_ok_cid")
         } else if matches_tid {
-            "Estrutura (16 bytes) e Title ID válidos. Validação criptográfica será confirmada na decriptação do EBOOT.BIN.".to_string()
+            crate::i18n::t("zip.rap_ok_tid")
         } else {
-            format!(
-                "Estrutura de 16 bytes, mas nome '{}' não corresponde ao Content ID '{}'.",
-                cand.filename, expected_cid
+            crate::i18n::tf(
+                "zip.rap_name",
+                &[("name", &cand.filename), ("id", expected_cid)],
             )
         };
 
@@ -377,15 +371,9 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
     let selected_rap = if rap_summaries.len() == 1 {
         let only = rap_summaries.remove(0);
         if !only.is_valid_structure {
-            return Err(format!(
-                "Arquivo .RAP '{}' inválido dentro do ZIP: {}",
-                only.candidate.filename, only.status_note
-            ));
-        }
-        if !only.matches_content_id {
-            return Err(format!(
-                "O arquivo .RAP '{}' encontrado no ZIP não corresponde ao Content ID esperado '{}'.",
-                only.candidate.filename, expected_cid
+            return Err(crate::i18n::tf(
+                "zip.rap_bad",
+                &[("name", &only.candidate.filename), ("note", &only.status_note)],
             ));
         }
         only
@@ -395,20 +383,14 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
             .filter(|r| r.is_valid_structure && r.matches_content_id)
             .collect();
         if matching.is_empty() {
-            return Err(format!(
-                "O ZIP contém múltiplos arquivos .RAP, mas nenhum corresponde à licença válida para '{}'.",
-                expected_cid
-            ));
+            return Err(crate::i18n::tf("zip.multi_rap_none", &[("id", expected_cid)]));
         }
         if matching.len() > 1 {
             let names: Vec<String> = matching
                 .iter()
                 .map(|r| r.candidate.archive_path.clone())
                 .collect();
-            return Err(format!(
-                "Arquivo ZIP ambíguo: múltiplos arquivos .RAP compatíveis encontrados ({}). Use a importação manual ou forneça um ZIP com apenas um .RAP.",
-                names.join(", ")
-            ));
+            return Err(crate::i18n::tf("zip.multi_rap", &[("names", &names.join(", "))]));
         }
         matching.remove(0)
     };
@@ -442,11 +424,11 @@ where
     F: FnMut(u64, u64, &str),
 {
     if cancel.load(Ordering::Relaxed) {
-        return Err("Importação cancelada pelo usuário.".to_string());
+        return Err(crate::i18n::t("pipeline.cancelled_user"));
     }
 
     fs::create_dir_all(temp_dir)
-        .map_err(|e| format!("Falha ao criar diretório temporário de extração ZIP: {e}"))?;
+        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
 
     // Disk space check: need space for extracted PKG + extracted game tree + margin
     let required_bytes = inspection
@@ -455,19 +437,21 @@ where
         .saturating_add(64 * 1024 * 1024);
     if let Some(free) = available_disk_space_bytes(temp_dir) {
         if free < required_bytes {
-            return Err(format!(
-                "Espaço em disco insuficiente em '{}': necessário ~{} MiB, disponível ~{} MiB.",
-                temp_dir.display(),
-                required_bytes / (1024 * 1024),
-                free / (1024 * 1024)
+            return Err(crate::i18n::tf(
+                "zip.disk",
+                &[
+                    ("path", &temp_dir.display().to_string()),
+                    ("need", &(required_bytes / (1024 * 1024)).to_string()),
+                    ("free", &(free / (1024 * 1024)).to_string()),
+                ],
             ));
         }
     }
 
     let file = File::open(&inspection.zip_path)
-        .map_err(|e| format!("Falha ao abrir ZIP para extração: {e}"))?;
+        .map_err(|e| crate::i18n::tf("zip.open_fail", &[("err", &e.to_string())]))?;
     let mut archive =
-        ZipArchive::new(file).map_err(|e| format!("Falha ao ler arquivo ZIP: {e}"))?;
+        ZipArchive::new(file).map_err(|e| crate::i18n::tf("zip.invalid", &[("err", &e.to_string())]))?;
 
     let total = inspection.total_required_extract_bytes.max(1);
     let mut written_total: u64 = 0;
@@ -484,19 +468,19 @@ where
 
     // 1. Extract RAP first (16 bytes)
     {
-        let mut entry = archive
+        let entry = archive
             .by_index(inspection.rap.candidate.archive_index)
-            .map_err(|e| format!("Falha ao ler .RAP do ZIP: {e}"))?;
+            .map_err(|e| crate::i18n::tf("zip.read_fail", &[("name", ".RAP"), ("err", &e.to_string())]))?;
         let mut rap_buf = Vec::with_capacity(16);
         entry
             .take(32)
             .read_to_end(&mut rap_buf)
-            .map_err(|e| format!("Falha ao extrair .RAP do ZIP: {e}"))?;
+            .map_err(|e| crate::i18n::tf("zip.read_fail", &[("name", ".RAP"), ("err", &e.to_string())]))?;
         if rap_buf.len() != 16 {
-            return Err("Tamanho inesperado ao extrair .RAP do ZIP.".to_string());
+            return Err(crate::i18n::t("zip.rap_extract_size"));
         }
         fs::write(&out_rap, &rap_buf)
-            .map_err(|e| format!("Falha ao gravar .RAP temporário: {e}"))?;
+            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
         written_total += 16;
         on_progress(written_total, total, &inspection.rap.candidate.filename);
     }
@@ -505,9 +489,10 @@ where
     {
         let mut entry = archive
             .by_index(inspection.pkg.candidate.archive_index)
-            .map_err(|e| format!("Falha ao ler .PKG do ZIP: {e}"))?;
+            .map_err(|e| crate::i18n::tf("zip.read_fail", &[("name", ".PKG"), ("err", &e.to_string())]))?;
         let mut out =
-            File::create(&out_pkg).map_err(|e| format!("Falha ao criar .PKG temporário: {e}"))?;
+            File::create(&out_pkg)
+                .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
         let mut buf = vec![0u8; 256 * 1024];
         let mut pkg_written: u64 = 0;
         let expected_pkg_size = inspection.pkg.candidate.size;
@@ -516,11 +501,11 @@ where
             if cancel.load(Ordering::Relaxed) {
                 drop(out);
                 let _ = fs::remove_dir_all(temp_dir);
-                return Err("Importação cancelada pelo usuário.".to_string());
+                return Err(crate::i18n::t("pipeline.cancelled_user"));
             }
             let n = entry
                 .read(&mut buf)
-                .map_err(|e| format!("Erro ao descomprimir .PKG do ZIP: {e}"))?;
+                .map_err(|e| crate::i18n::tf("zip.read_fail", &[("name", ".PKG"), ("err", &e.to_string())]))?;
             if n == 0 {
                 break;
             }
@@ -530,13 +515,10 @@ where
             {
                 drop(out);
                 let _ = fs::remove_dir_all(temp_dir);
-                return Err(
-                    "O fluxo descomprimido excedeu o tamanho declarado no cabeçalho ZIP (proteção contra zip bomb)."
-                        .to_string(),
-                );
+                return Err(crate::i18n::t("zip.bomb_stream"));
             }
             out.write_all(&buf[..n])
-                .map_err(|e| format!("Erro ao gravar .PKG temporário: {e}"))?;
+                .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
             written_total = written_total.saturating_add(n as u64);
             on_progress(written_total, total, &inspection.pkg.candidate.filename);
         }

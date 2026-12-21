@@ -2,13 +2,13 @@ use crate::app::{LauncherApp, NavTab};
 use crate::catalog::default_title;
 use crate::game_format::zip_import::{self, ZipInspectionResult};
 use crate::game_format::{inspect_game_source, rap, DetectedGameSource};
+use crate::i18n;
 use crate::logging::LogCategory;
 use crate::pipeline::{
     start_preparation_async, PipelineHandle, PipelineInput, PipelineRequest, PipelineStage,
 };
 use crate::ui::theme;
 use eframe::egui::{self, RichText, Vec2};
-use sonic4_prep::keys::KeyStore;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,12 +29,10 @@ pub struct ImportWizardState {
     pub mode: ImportMode,
     pub step: Option<WizardStep>,
 
-    // ZIP mode state
     pub selected_zip_path: Option<PathBuf>,
     pub zip_inspection: Option<ZipInspectionResult>,
     pub zip_error: Option<String>,
 
-    // Manual mode state
     pub selected_source_path: Option<PathBuf>,
     pub detected_game: Option<DetectedGameSource>,
     pub source_error: Option<String>,
@@ -42,10 +40,6 @@ pub struct ImportWizardState {
     pub selected_rap_path: Option<PathBuf>,
     pub rap_validation: Option<rap::RapValidation>,
     pub rap_error: Option<String>,
-
-    pub keys_path: Option<PathBuf>,
-    pub keys: Option<KeyStore>,
-    pub keys_error: Option<String>,
 
     pub handle: Option<PipelineHandle>,
     pub applied_result: bool,
@@ -65,9 +59,6 @@ impl Default for ImportWizardState {
             selected_rap_path: None,
             rap_validation: None,
             rap_error: None,
-            keys_path: None,
-            keys: None,
-            keys_error: None,
             handle: None,
             applied_result: false,
         }
@@ -95,37 +86,13 @@ impl ImportWizardState {
         }
     }
 
-    /// Loads and checks the user's keys file. Key values are never displayed or logged.
-    pub fn set_keys(&mut self, path: PathBuf) {
-        self.keys_path = Some(path.clone());
-        self.keys = None;
-        self.keys_error = None;
-        match KeyStore::load(&path) {
-            Ok(ks) => {
-                let missing = ks.missing_entries(None);
-                if missing.is_empty() {
-                    self.keys = Some(ks);
-                } else {
-                    self.keys_error = Some(format!("Entradas ausentes: {}", missing.join(", ")));
-                }
-            }
-            Err(e) => self.keys_error = Some(e.message),
-        }
-        if self.mode == ImportMode::Manual && self.current_step() == WizardStep::SelectGame {
-            if let Some(src) = self.selected_source_path.clone() {
-                let keys = self.keys.clone();
-                self.set_source(src, keys.as_ref());
-            }
-        }
-    }
-
-    pub fn set_source(&mut self, path: PathBuf, keys: Option<&KeyStore>) {
+    pub fn set_source(&mut self, path: PathBuf) {
         self.mode = ImportMode::Manual;
         self.selected_source_path = Some(path.clone());
         self.source_error = None;
         self.detected_game = None;
         self.step = Some(WizardStep::SelectGame);
-        match inspect_game_source(&path, keys) {
+        match inspect_game_source(&path, None) {
             Ok(det) => {
                 self.detected_game = Some(det);
             }
@@ -163,28 +130,20 @@ impl ImportWizardState {
 }
 
 pub fn render_import_wizard(app: &mut LauncherApp, ui: &mut egui::Ui) {
-    theme::section_heading(
-        ui,
-        "Assistente de Importação & Preparação",
-        "Selecione diretamente um arquivo .ZIP contendo o .PKG e o .RAP de Sonic 4 (EU Retail — NPEB00153), ou importe-os manualmente.",
-    );
+    let title = i18n::t("import.title");
+    let subtitle = i18n::t("import.subtitle");
+    theme::section_heading(ui, &title, &subtitle);
 
     let step = app.wizard.current_step();
 
     if step != WizardStep::RunningOrDone {
-        render_keys_card(app, ui);
-        ui.add_space(10.0);
-    }
-
-    // Mode switcher (only when not currently running)
-    if step != WizardStep::RunningOrDone {
         theme::card_frame().show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Modo de Importação:").strong());
+                ui.label(RichText::new(i18n::t("import.mode")).strong());
                 if ui
                     .selectable_label(
                         app.wizard.mode == ImportMode::ZipBundle,
-                        "📦  Arquivo .ZIP Completo (Recomendado — PKG + RAP)",
+                        i18n::t("import.mode_zip_full"),
                     )
                     .clicked()
                 {
@@ -194,7 +153,7 @@ pub fn render_import_wizard(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 if ui
                     .selectable_label(
                         app.wizard.mode == ImportMode::Manual,
-                        "🛠  Manual (.PKG + .RAP separados)",
+                        i18n::t("import.mode_manual_full"),
                     )
                     .clicked()
                 {
@@ -206,55 +165,54 @@ pub fn render_import_wizard(app: &mut LauncherApp, ui: &mut egui::Ui) {
         ui.add_space(10.0);
     }
 
-    // Step indicator bar
     theme::card_frame().show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             if app.wizard.mode == ImportMode::ZipBundle {
                 step_pill(
                     ui,
-                    "1. Selecionar & Validar .ZIP",
+                    &i18n::t("import.step_zip"),
                     step == WizardStep::SelectGame,
                     step != WizardStep::SelectGame,
                 );
                 ui.label(RichText::new("→").color(theme::TEXT_MUTED));
                 step_pill(
                     ui,
-                    "2. Confirmar Resumo",
+                    &i18n::t("import.step_review_zip"),
                     step == WizardStep::ReviewAndRun,
                     step == WizardStep::RunningOrDone,
                 );
                 ui.label(RichText::new("→").color(theme::TEXT_MUTED));
                 step_pill(
                     ui,
-                    "3. Extração & Preparação",
+                    &i18n::t("import.step_prep_zip"),
                     step == WizardStep::RunningOrDone,
                     false,
                 );
             } else {
                 step_pill(
                     ui,
-                    "1. Arquivo do Jogo",
+                    &i18n::t("import.step_game"),
                     step == WizardStep::SelectGame,
                     step as u8 > 0,
                 );
                 ui.label(RichText::new("→").color(theme::TEXT_MUTED));
                 step_pill(
                     ui,
-                    "2. Licença .RAP",
+                    &i18n::t("import.step_rap"),
                     step == WizardStep::SelectRap,
                     step as u8 > 1,
                 );
                 ui.label(RichText::new("→").color(theme::TEXT_MUTED));
                 step_pill(
                     ui,
-                    "3. Revisão",
+                    &i18n::t("import.step_review"),
                     step == WizardStep::ReviewAndRun,
                     step as u8 > 2,
                 );
                 ui.label(RichText::new("→").color(theme::TEXT_MUTED));
                 step_pill(
                     ui,
-                    "4. Preparação",
+                    &i18n::t("import.step_prep"),
                     step == WizardStep::RunningOrDone,
                     false,
                 );
@@ -278,56 +236,6 @@ pub fn render_import_wizard(app: &mut LauncherApp, ui: &mut egui::Ui) {
     }
 }
 
-fn render_keys_card(app: &mut LauncherApp, ui: &mut egui::Ui) {
-    let ok = app.wizard.keys.is_some();
-    let accent = if ok {
-        theme::EMERALD_OK
-    } else {
-        theme::WARN_AMBER
-    };
-    theme::accent_card_frame(accent).show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            theme::status_badge(
-                ui,
-                if ok { "ARQUIVO DE CHAVES CARREGADO" } else { "ARQUIVO DE CHAVES NECESSÁRIO" },
-                accent,
-            );
-            if ui
-                .add(theme::primary_button(
-                    if ok { "🔄  Trocar arquivo de chaves" } else { "🗝  Selecionar arquivo de chaves" },
-                    Vec2::new(240.0, 32.0),
-                ))
-                .clicked()
-            {
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Selecionar arquivo de chaves (formato scetool 'keys' + seções PKG/RAP)")
-                    .pick_file()
-                {
-                    app.wizard.set_keys(path.clone());
-                    if app.wizard.keys.is_some() {
-                        app.config.keys_file = Some(path.to_string_lossy().to_string());
-                        app.save_config();
-                        app.logger.info(LogCategory::Import, "Arquivo de chaves carregado (valores não registrados).");
-                    }
-                }
-            }
-        });
-        ui.label(
-            RichText::new(
-                "Este projeto não distribui chaves do PS3. Forneça o seu próprio arquivo de chaves; ele é usado só durante a importação e nunca é copiado nem registrado em log. Formato: docs/KEYS.md.",
-            )
-            .size(12.0)
-            .color(theme::TEXT_SECONDARY),
-        );
-        if let Some(p) = &app.wizard.keys_path {
-            ui.label(RichText::new(format!("Arquivo: {}", p.display())).size(12.0).color(theme::TEXT_MUTED));
-        }
-        if let Some(err) = &app.wizard.keys_error {
-            ui.label(RichText::new(err).size(12.5).color(theme::ERR_CRIMSON));
-        }
-    });
-}
-
 fn step_pill(ui: &mut egui::Ui, label: &str, active: bool, completed: bool) {
     let color = if active {
         theme::ELECTRIC_BLUE
@@ -342,30 +250,26 @@ fn step_pill(ui: &mut egui::Ui, label: &str, active: bool, completed: bool) {
 fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
     theme::card_frame().show(ui, |ui| {
         ui.label(
-            RichText::new("Selecione o arquivo .ZIP do jogo (contendo .PKG + .RAP)")
+            RichText::new(i18n::t("import.zip_title"))
                 .size(16.0)
                 .strong(),
         );
         ui.label(
-            RichText::new(
-                "Não é necessário extrair manualmente. O launcher detecta automaticamente o .PKG e o .RAP (na raiz ou em subpastas), valida a região EU Retail (NPEB00153) e prepara tudo com segurança.",
-            )
-            .size(13.0)
-            .color(theme::TEXT_SECONDARY),
+            RichText::new(i18n::t("import.zip_help"))
+                .size(13.0)
+                .color(theme::TEXT_SECONDARY),
         );
 
         ui.add_space(12.0);
         ui.horizontal(|ui| {
+            let btn = i18n::t("import.select_zip");
             if ui
-                .add(theme::gold_button(
-                    "📦  Selecionar Arquivo .ZIP do Jogo",
-                    Vec2::new(280.0, 42.0),
-                ))
+                .add(theme::gold_button(&btn, Vec2::new(280.0, 42.0)))
                 .clicked()
             {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter("Game Archive (*.zip)", &["zip"])
-                    .set_title("Selecionar arquivo .ZIP de Sonic 4 EU (PKG + RAP)")
+                    .set_title(i18n::t("import.zip_dialog"))
                     .pick_file()
                 {
                     app.wizard.set_zip(path);
@@ -376,16 +280,19 @@ fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
         if let Some(ref p) = app.wizard.selected_zip_path {
             ui.add_space(10.0);
             ui.label(
-                RichText::new(format!("Arquivo selecionado: {}", p.display()))
-                    .size(12.5)
-                    .color(theme::TEXT_SECONDARY),
+                RichText::new(i18n::tf(
+                    "common.selected",
+                    &[("path", &p.display().to_string())],
+                ))
+                .size(12.5)
+                .color(theme::TEXT_SECONDARY),
             );
         }
 
         if let Some(ref err) = app.wizard.zip_error {
             ui.add_space(10.0);
             theme::accent_card_frame(theme::ERR_CRIMSON).show(ui, |ui| {
-                theme::status_badge(ui, "ZIP REJEITADO / INVÁLIDO", theme::ERR_CRIMSON);
+                theme::status_badge(ui, i18n::t("import.zip_rejected"), theme::ERR_CRIMSON);
                 ui.add_space(4.0);
                 ui.label(RichText::new(err).color(theme::TEXT_PRIMARY));
             });
@@ -404,48 +311,77 @@ fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     theme::status_badge(
                         ui,
                         if ready {
-                            "ZIP VALIDADO — PRONTO PARA IMPORTAR"
+                            i18n::t("import.zip_ready")
                         } else {
-                            "VALIDAÇÃO FALHOU"
+                            i18n::t("import.zip_failed")
                         },
                         accent,
                     );
                     theme::status_badge(
                         ui,
-                        &format!(
-                            "{:.1} MiB ({} entrada(s))",
-                            info.zip_size_bytes as f64 / (1024.0 * 1024.0),
-                            info.entry_count
+                        i18n::tf(
+                            "import.zip_size",
+                            &[
+                                (
+                                    "mib",
+                                    &format!("{:.1}", info.zip_size_bytes as f64 / (1024.0 * 1024.0)),
+                                ),
+                                ("n", &info.entry_count.to_string()),
+                            ],
                         ),
                         theme::ELECTRIC_BLUE,
                     );
                 });
                 ui.add_space(8.0);
                 if let Some(spec) = info.pkg.supported_spec {
-                    ui.label(RichText::new(format!("Título: {}", spec.display_title)).strong());
-                    ui.label(format!("Região: {}", spec.region.display_name()));
+                    ui.label(
+                        RichText::new(i18n::tf(
+                            "import.title_label",
+                            &[("title", spec.display_title)],
+                        ))
+                        .strong(),
+                    );
+                    let region = spec.region.display_name();
+                    ui.label(i18n::tf(
+                        "import.region_label",
+                        &[("region", region.as_str())],
+                    ));
                 }
-                ui.label(format!("Title ID: {}", info.pkg.title_id));
-                ui.label(format!("Content ID: {}", info.pkg.content_id));
-                ui.label(format!(
-                    "Pacote .PKG detectado: {} ({:.1} MiB)",
-                    info.pkg.candidate.archive_path,
-                    info.pkg.candidate.size as f64 / (1024.0 * 1024.0)
+                ui.label(i18n::tf("import.title_id", &[("id", &info.pkg.title_id)]));
+                ui.label(i18n::tf(
+                    "import.content_id",
+                    &[("id", &info.pkg.content_id)],
                 ));
-                ui.label(format!(
-                    "Licença .RAP detectada: {} ({} bytes)",
-                    info.rap.candidate.archive_path, info.rap.candidate.size
+                ui.label(i18n::tf(
+                    "import.pkg_found",
+                    &[
+                        ("path", &info.pkg.candidate.archive_path),
+                        (
+                            "mib",
+                            &format!("{:.1}", info.pkg.candidate.size as f64 / (1024.0 * 1024.0)),
+                        ),
+                    ],
+                ));
+                ui.label(i18n::tf(
+                    "import.rap_found",
+                    &[
+                        ("path", &info.rap.candidate.archive_path),
+                        ("bytes", &info.rap.candidate.size.to_string()),
+                    ],
                 ));
                 ui.label(
-                    RichText::new(format!("Status da licença: {}", info.rap.status_note))
-                        .size(12.0)
-                        .color(theme::TEXT_SECONDARY),
+                    RichText::new(i18n::tf(
+                        "import.rap_status",
+                        &[("note", &info.rap.status_note)],
+                    ))
+                    .size(12.0)
+                    .color(theme::TEXT_SECONDARY),
                 );
                 if info.extra_files_count > 0 {
                     ui.label(
-                        RichText::new(format!(
-                            "Nota: {} arquivo(s) adicional(is) no ZIP serão ignorados por segurança.",
-                            info.extra_files_count
+                        RichText::new(i18n::tf(
+                            "import.extra_files",
+                            &[("n", &info.extra_files_count.to_string())],
                         ))
                         .size(12.0)
                         .color(theme::TEXT_MUTED),
@@ -462,11 +398,9 @@ fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
             .map(|z| z.is_ready_to_import())
             .unwrap_or(false);
         ui.add_enabled_ui(can_next, |ui| {
+            let next = i18n::t("import.next_confirm");
             if ui
-                .add(theme::gold_button(
-                    "Próximo: Confirmar & Preparar →",
-                    Vec2::new(260.0, 42.0),
-                ))
+                .add(theme::gold_button(&next, Vec2::new(260.0, 42.0)))
                 .clicked()
             {
                 app.wizard.step = Some(WizardStep::ReviewAndRun);
@@ -478,34 +412,29 @@ fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
 fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
     theme::card_frame().show(ui, |ui| {
         ui.label(
-            RichText::new("Passo 1 — Selecione o pacote .PKG do jogo")
+            RichText::new(i18n::t("import.pkg_title"))
                 .size(16.0)
                 .strong(),
         );
         ui.label(
-            RichText::new(
-                "Versão suportada: Sonic the Hedgehog 4: Episode I — Europe (Title ID: NPEB00153). Você também pode arrastar e soltar .zip, .pkg ou .rap nesta janela.",
-            )
-            .size(13.0)
-            .color(theme::TEXT_SECONDARY),
+            RichText::new(i18n::t("import.pkg_help"))
+                .size(13.0)
+                .color(theme::TEXT_SECONDARY),
         );
 
         ui.add_space(12.0);
         ui.horizontal(|ui| {
+            let btn = i18n::t("import.select_pkg");
             if ui
-                .add(theme::primary_button(
-                    "📄  Selecionar Arquivo .PKG",
-                    Vec2::new(220.0, 38.0),
-                ))
+                .add(theme::primary_button(&btn, Vec2::new(220.0, 38.0)))
                 .clicked()
             {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter("PS3 Package (*.pkg)", &["pkg"])
-                    .set_title("Selecionar pacote PS3 (.pkg) do Sonic 4 EU")
+                    .set_title(i18n::t("import.pkg_dialog"))
                     .pick_file()
                 {
-                    let keys = app.wizard.keys.clone();
-                    app.wizard.set_source(path, keys.as_ref());
+                    app.wizard.set_source(path);
                 }
             }
         });
@@ -513,16 +442,19 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
         if let Some(ref p) = app.wizard.selected_source_path {
             ui.add_space(10.0);
             ui.label(
-                RichText::new(format!("Selecionado: {}", p.display()))
-                    .size(12.5)
-                    .color(theme::TEXT_SECONDARY),
+                RichText::new(i18n::tf(
+                    "common.selected",
+                    &[("path", &p.display().to_string())],
+                ))
+                .size(12.5)
+                .color(theme::TEXT_SECONDARY),
             );
         }
 
         if let Some(ref err) = app.wizard.source_error {
             ui.add_space(10.0);
             theme::accent_card_frame(theme::ERR_CRIMSON).show(ui, |ui| {
-                theme::status_badge(ui, "ENTRADA INVÁLIDA", theme::ERR_CRIMSON);
+                theme::status_badge(ui, i18n::t("import.invalid_input"), theme::ERR_CRIMSON);
                 ui.add_space(4.0);
                 ui.label(RichText::new(err).color(theme::TEXT_PRIMARY));
             });
@@ -539,43 +471,53 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
             theme::accent_card_frame(accent).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if is_ok {
-                        theme::status_badge(ui, "VERSÃO SUPORTADA VALIDADA", theme::EMERALD_OK);
+                        theme::status_badge(ui, i18n::t("import.supported_ok"), theme::EMERALD_OK);
                     } else if det.supported_spec.is_none() {
-                        theme::status_badge(ui, "VERSÃO NÃO SUPORTADA", theme::ERR_CRIMSON);
+                        theme::status_badge(ui, i18n::t("import.unsupported"), theme::ERR_CRIMSON);
                     } else {
-                        theme::status_badge(ui, "ARQUIVOS AUSENTES", theme::ERR_CRIMSON);
+                        theme::status_badge(ui, i18n::t("import.missing_files"), theme::ERR_CRIMSON);
                     }
-                    theme::status_badge(ui, "Pacote PS3 (.PKG)", theme::ELECTRIC_BLUE);
+                    theme::status_badge(ui, i18n::t("import.pkg_badge"), theme::ELECTRIC_BLUE);
                 });
 
                 ui.add_space(8.0);
-                ui.label(RichText::new(format!("Título detectado: {}", det.title)).strong());
-                ui.label(format!("Title ID: {}", det.title_id));
-                ui.label(format!("Content ID: {}", det.content_id));
-                ui.label(format!("Versão: {}", det.app_version));
-                ui.label(format!("Arquivos encontrados: {}", det.file_count));
+                ui.label(
+                    RichText::new(i18n::tf("import.detected_title", &[("title", &det.title)]))
+                        .strong(),
+                );
+                ui.label(i18n::tf("import.title_id", &[("id", &det.title_id)]));
+                ui.label(i18n::tf("import.content_id", &[("id", &det.content_id)]));
+                ui.label(i18n::tf(
+                    "import.app_version",
+                    &[("ver", &det.app_version)],
+                ));
+                ui.label(i18n::tf(
+                    "import.file_count",
+                    &[("n", &det.file_count.to_string())],
+                ));
 
                 if let Some(spec) = det.supported_spec {
+                    let region = spec.region.display_name();
                     ui.label(
-                        RichText::new(format!("Região verificada: {}", spec.region.display_name()))
-                            .color(theme::EMERALD_OK),
+                        RichText::new(i18n::tf(
+                            "import.region_ok",
+                            &[("region", region.as_str())],
+                        ))
+                        .color(theme::EMERALD_OK),
                     );
                 } else {
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new(
-                            "Esta edição não é suportada atualmente. Apenas Sonic the Hedgehog 4: Episode I — EU Retail (NPEB00153) é aceito.",
-                        )
-                        .color(theme::ERR_CRIMSON),
+                        RichText::new(i18n::t("import.unsupported_help")).color(theme::ERR_CRIMSON),
                     );
                 }
 
                 if !det.missing_files.is_empty() {
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new(format!(
-                            "Arquivos obrigatórios ausentes: {}",
-                            det.missing_files.join(", ")
+                        RichText::new(i18n::tf(
+                            "import.missing_required",
+                            &[("files", &det.missing_files.join(", "))],
                         ))
                         .color(theme::ERR_CRIMSON),
                     );
@@ -591,11 +533,9 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
             .map(|d| d.is_supported_and_valid())
             .unwrap_or(false);
         ui.add_enabled_ui(can_next, |ui| {
+            let next = i18n::t("import.next_rap");
             if ui
-                .add(theme::gold_button(
-                    "Próximo: Licença .RAP →",
-                    Vec2::new(220.0, 40.0),
-                ))
+                .add(theme::gold_button(&next, Vec2::new(220.0, 40.0)))
                 .clicked()
             {
                 app.wizard.step = Some(WizardStep::SelectRap);
@@ -608,33 +548,30 @@ fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
     let expected_rap = default_title().expected_rap_filename;
     theme::card_frame().show(ui, |ui| {
         ui.label(
-            RichText::new("Passo 2 — Selecione o arquivo de licença .RAP")
+            RichText::new(i18n::t("import.rap_title"))
                 .size(16.0)
                 .strong(),
         );
         ui.label(
-            RichText::new(format!(
-                "Forneça o arquivo .RAP da sua licença legal (esperado: {}). A validação estrutural é feita agora e a validação criptográfica definitiva ocorre na decriptação do EBOOT.BIN.",
-                expected_rap
-            ))
-            .size(13.0)
-            .color(theme::TEXT_SECONDARY),
+            RichText::new(i18n::tf("import.rap_help", &[("name", expected_rap)]))
+                .size(13.0)
+                .color(theme::TEXT_SECONDARY),
         );
 
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             let btn_label = if app.wizard.selected_rap_path.is_some() {
-                "🔄  Substituir Arquivo .RAP"
+                i18n::t("import.replace_rap")
             } else {
-                "🔑  Selecionar Arquivo .RAP"
+                i18n::t("import.select_rap")
             };
             if ui
-                .add(theme::primary_button(btn_label, Vec2::new(230.0, 38.0)))
+                .add(theme::primary_button(&btn_label, Vec2::new(230.0, 38.0)))
                 .clicked()
             {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter("PS3 License (*.rap)", &["rap"])
-                    .set_title("Selecionar arquivo de licença .RAP")
+                    .set_title(i18n::t("import.rap_dialog"))
                     .pick_file()
                 {
                     app.wizard.set_rap(path);
@@ -645,7 +582,7 @@ fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
         if let Some(ref err) = app.wizard.rap_error {
             ui.add_space(10.0);
             theme::accent_card_frame(theme::ERR_CRIMSON).show(ui, |ui| {
-                theme::status_badge(ui, "RAP INVÁLIDO", theme::ERR_CRIMSON);
+                theme::status_badge(ui, i18n::t("import.rap_invalid"), theme::ERR_CRIMSON);
                 ui.add_space(4.0);
                 ui.label(RichText::new(err).color(theme::TEXT_PRIMARY));
             });
@@ -659,15 +596,18 @@ fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 theme::status_badge(
                     ui,
                     if ok {
-                        "ESTRUTURA & ASSOCIAÇÃO VALIDADAS"
+                        i18n::t("import.rap_ok")
                     } else {
-                        "CORRESPONDÊNCIA NÃO CONFIRMADA"
+                        i18n::t("import.rap_unconfirmed")
                     },
                     accent,
                 );
                 ui.add_space(6.0);
-                ui.label(format!("Arquivo: {}", val.filename));
-                ui.label(format!("Tamanho: {} bytes (estrutura válida)", val.size_bytes));
+                ui.label(i18n::tf("import.file_label", &[("name", &val.filename)]));
+                ui.label(i18n::tf(
+                    "import.rap_size",
+                    &[("n", &val.size_bytes.to_string())],
+                ));
                 ui.label(RichText::new(&val.summary).color(theme::TEXT_SECONDARY));
                 if let Some(ref w) = val.warning {
                     ui.add_space(4.0);
@@ -678,7 +618,7 @@ fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
         ui.add_space(16.0);
         ui.horizontal(|ui| {
-            if ui.button("← Voltar").clicked() {
+            if ui.button(i18n::t("import.back")).clicked() {
                 app.wizard.step = Some(WizardStep::SelectGame);
             }
             ui.add_space(8.0);
@@ -689,8 +629,9 @@ fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 .map(|r| r.is_valid_structure && r.matches_content_id)
                 .unwrap_or(false);
             ui.add_enabled_ui(can_next, |ui| {
+                let next = i18n::t("import.next_review");
                 if ui
-                    .add(theme::gold_button("Próximo: Revisão →", Vec2::new(200.0, 40.0)))
+                    .add(theme::gold_button(&next, Vec2::new(200.0, 40.0)))
                     .clicked()
                 {
                     app.wizard.step = Some(WizardStep::ReviewAndRun);
@@ -703,7 +644,7 @@ fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
 fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
     theme::card_frame().show(ui, |ui| {
         ui.label(
-            RichText::new("Confirmar Resumo & Iniciar Preparação")
+            RichText::new(i18n::t("import.review_title"))
                 .size(16.5)
                 .strong(),
         );
@@ -712,50 +653,72 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
         if app.wizard.mode == ImportMode::ZipBundle {
             if let Some(ref info) = app.wizard.zip_inspection {
                 if let Some(spec) = info.pkg.supported_spec {
-                    ui.label(RichText::new(format!("Jogo: {}", spec.display_title)).strong());
-                    ui.label(format!("Região: {}", spec.region.display_name()));
+                    ui.label(
+                        RichText::new(i18n::tf(
+                            "import.game_label",
+                            &[("title", spec.display_title)],
+                        ))
+                        .strong(),
+                    );
+                    let region = spec.region.display_name();
+                    ui.label(i18n::tf(
+                        "import.region_label",
+                        &[("region", region.as_str())],
+                    ));
                 }
-                ui.label(format!("Title ID: {} ({})", info.pkg.title_id, info.pkg.content_id));
-                ui.label(format!("Arquivo ZIP: {}", info.zip_path.display()));
-                ui.label(format!("PKG interno: {}", info.pkg.candidate.archive_path));
-                ui.label(format!("RAP interno: {}", info.rap.candidate.archive_path));
-                ui.label(
-                    RichText::new("Status: Validação prévia OK (criptografia será confirmada na decriptação do EBOOT.BIN)")
-                        .color(theme::EMERALD_OK),
-                );
+                ui.label(format!(
+                    "{} ({})",
+                    i18n::tf("import.title_id", &[("id", &info.pkg.title_id)]),
+                    i18n::tf("import.content_id", &[("id", &info.pkg.content_id)])
+                ));
+                ui.label(i18n::tf(
+                    "import.zip_file",
+                    &[("path", &info.zip_path.display().to_string())],
+                ));
+                ui.label(i18n::tf(
+                    "import.inner_pkg",
+                    &[("path", &info.pkg.candidate.archive_path)],
+                ));
+                ui.label(i18n::tf(
+                    "import.inner_rap",
+                    &[("path", &info.rap.candidate.archive_path)],
+                ));
+                ui.label(RichText::new(i18n::t("import.precheck_ok")).color(theme::EMERALD_OK));
             }
         } else {
             if let Some(ref det) = app.wizard.detected_game {
-                ui.label(format!("Jogo: {} ({})", det.title, det.title_id));
-                ui.label(format!("Origem: {}", det.path.display()));
+                ui.label(i18n::tf(
+                    "import.game_label",
+                    &[("title", &format!("{} ({})", det.title, det.title_id))],
+                ));
+                ui.label(i18n::tf(
+                    "import.origin",
+                    &[("path", &det.path.display().to_string())],
+                ));
             }
             if let Some(ref rap) = app.wizard.rap_validation {
-                ui.label(format!("Licença .RAP: {} (16 bytes — estrutura validada)", rap.filename));
+                ui.label(i18n::tf("import.rap_review", &[("name", &rap.filename)]));
             }
         }
 
-        ui.label(format!(
-            "Destino da preparação: {}",
-            app.paths.game_prepared_dir("NPEB00153").display()
+        ui.label(i18n::tf(
+            "import.dest",
+            &[(
+                "path",
+                &app.paths.game_prepared_dir("NPEB00153").display().to_string(),
+            )],
         ));
 
         ui.add_space(10.0);
-        if app.wizard.keys.is_none() {
-            ui.label(
-                RichText::new("Selecione um arquivo de chaves válido (cartão acima) para continuar.")
-                    .color(theme::WARN_AMBER),
-            );
-        }
         if app.toolchain.promoted_runtime_exe.is_none() {
             ui.label(
-                RichText::new("Runtime não encontrado: a pasta Runtime\\ deve estar ao lado do launcher.")
-                    .color(theme::ERR_CRIMSON),
+                RichText::new(i18n::t("import.need_runtime_folder")).color(theme::ERR_CRIMSON),
             );
         }
 
         ui.add_space(14.0);
         ui.horizontal(|ui| {
-            if ui.button("← Voltar").clicked() {
+            if ui.button(i18n::t("import.back")).clicked() {
                 app.wizard.step = Some(if app.wizard.mode == ImportMode::ZipBundle {
                     WizardStep::SelectGame
                 } else {
@@ -763,12 +726,10 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 });
             }
             ui.add_space(8.0);
-            let can_run = app.wizard.keys.is_some() && app.toolchain.promoted_runtime_exe.is_some();
+            let can_run = app.toolchain.promoted_runtime_exe.is_some();
+            let confirm = i18n::t("import.confirm");
             if ui
-                .add_enabled(can_run, theme::gold_button(
-                    "⚡  Confirmar e Preparar Jogo",
-                    Vec2::new(260.0, 44.0),
-                ))
+                .add_enabled(can_run, theme::gold_button(&confirm, Vec2::new(260.0, 44.0)))
                 .clicked()
             {
                 let input_opt = if app.wizard.mode == ImportMode::ZipBundle {
@@ -788,16 +749,15 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     None
                 };
 
-                if let (Some(input), Some(keys_file)) = (input_opt, app.wizard.keys_path.clone()) {
+                if let Some(input) = input_opt {
                     let req = PipelineRequest {
                         input,
-                        keys_file,
                         paths: app.paths.clone(),
                         toolchain: app.toolchain.clone(),
                     };
                     app.logger.info(
                         LogCategory::Import,
-                        "Usuário confirmou e iniciou pipeline de importação e preparação.",
+                        i18n::t("import.log_started"),
                     );
                     app.wizard.applied_result = false;
                     app.wizard.handle = Some(start_preparation_async(req, app.logger.clone()));
@@ -816,7 +776,7 @@ fn render_step_running(app: &mut LauncherApp, ui: &mut egui::Ui) {
         .and_then(|h| h.progress.lock().ok().map(|s| s.clone()));
 
     let Some(snap) = snapshot else {
-        ui.label("Nenhuma preparação em andamento.");
+        ui.label(i18n::t("import.no_prep"));
         return;
     };
 
@@ -834,7 +794,7 @@ fn render_step_running(app: &mut LauncherApp, ui: &mut egui::Ui) {
             app.save_config();
             app.reload_game_artwork(ui.ctx());
             app.wizard.applied_result = true;
-            app.show_toast("Sonic 4 EU preparado e pronto para jogar!", false);
+            app.show_toast(&i18n::t("import.ready_toast"), false);
         }
     }
 
@@ -854,8 +814,9 @@ fn render_step_running(app: &mut LauncherApp, ui: &mut egui::Ui) {
             );
             if snap.running {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let cancel = i18n::t("common.cancel");
                     if ui
-                        .add(theme::danger_button("Cancelar", Vec2::new(110.0, 30.0)))
+                        .add(theme::danger_button(&cancel, Vec2::new(110.0, 30.0)))
                         .clicked()
                     {
                         if let Some(ref h) = app.wizard.handle {
@@ -883,27 +844,25 @@ fn render_step_running(app: &mut LauncherApp, ui: &mut egui::Ui) {
             theme::accent_card_frame(box_col).show(ui, |ui| {
                 ui.label(
                     RichText::new(if snap.stage == PipelineStage::Cancelled {
-                        "Preparação cancelada:"
+                        i18n::t("import.cancelled_title")
                     } else {
-                        "Falha na preparação:"
+                        i18n::t("import.failed_title")
                     })
                     .strong()
                     .color(box_col),
                 );
                 ui.label(err);
                 ui.label(
-                    RichText::new(
-                        "Arquivos temporários foram limpos automaticamente e qualquer instalação anterior foi preservada.",
-                    )
-                    .size(12.0)
-                    .color(theme::TEXT_MUTED),
+                    RichText::new(i18n::t("import.cleanup_note"))
+                        .size(12.0)
+                        .color(theme::TEXT_MUTED),
                 );
             });
         }
 
         ui.add_space(12.0);
         ui.label(
-            RichText::new("Log da Preparação:")
+            RichText::new(i18n::t("import.prep_log"))
                 .strong()
                 .color(theme::TEXT_SECONDARY),
         );
@@ -925,29 +884,25 @@ fn render_step_running(app: &mut LauncherApp, ui: &mut egui::Ui) {
         if !snap.running {
             ui.horizontal(|ui| {
                 if snap.stage == PipelineStage::Completed {
+                    let play = i18n::t("import.goto_play");
                     if ui
-                        .add(theme::gold_button(
-                            "▶  Ir para Tela Principal e Jogar",
-                            Vec2::new(260.0, 42.0),
-                        ))
+                        .add(theme::gold_button(&play, Vec2::new(260.0, 42.0)))
                         .clicked()
                     {
                         app.active_tab = NavTab::Home;
                     }
-                    if ui.button("Configurar Gráficos").clicked() {
+                    if ui.button(i18n::t("import.cfg_graphics")).clicked() {
                         app.active_tab = NavTab::Graphics;
                     }
                 } else {
+                    let retry = i18n::t("import.retry");
                     if ui
-                        .add(theme::primary_button(
-                            "🔄  Tentar Novamente",
-                            Vec2::new(190.0, 40.0),
-                        ))
+                        .add(theme::primary_button(&retry, Vec2::new(190.0, 40.0)))
                         .clicked()
                     {
                         app.wizard.reset_for_retry();
                     }
-                    if ui.button("Escolher Outros Arquivos").clicked() {
+                    if ui.button(i18n::t("import.other_files")).clicked() {
                         app.wizard.handle = None;
                         app.wizard.step = Some(WizardStep::SelectGame);
                     }

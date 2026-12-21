@@ -3,7 +3,7 @@
 //! the caller.
 
 use sonic4_prep::error::ErrorKind;
-use sonic4_prep::keys::KeyStore;
+use sonic4_prep::keyvault;
 use sonic4_prep::prepare::{self, CpkPlacement, OutputLayout};
 use sonic4_prep::{rap, zipimp, PrepError, PrepResult};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -58,12 +58,13 @@ fn run(
     zip_fd: RawFd,
     pkg_fd: RawFd,
     rap_fd: RawFd,
-    keys_path: &Path,
     out: &Path,
     rep: &Reporter,
 ) -> PrepResult<String> {
-    let keys = KeyStore::load(keys_path)?;
     fs::create_dir_all(out).map_err(|e| PrepError::io("create output", e))?;
+    let cache = out.join("Cache").join("rpcs3-keyvault");
+    let runtime_ini = out.join("platform_runtime.ini");
+    let keys = keyvault::load_with_runtime_ini(&cache, &runtime_ini)?;
     let _ = fs::remove_file(out.join(INSTALL_MARKER));
 
     let tmp_pkg = out.join("import.pkg.tmp");
@@ -98,7 +99,7 @@ fn run(
         hdd0_dir: out.join("dev_hdd0"),
         cpk: CpkPlacement::MoveAndSymlink,
     };
-    let result = prepare::prepare_file(&mut pkg_file, &rap_bytes, &rap_name, &keys, &layout, &CANCEL, |st, f, d| {
+    let result = prepare::prepare_file(&mut pkg_file, &rap_bytes, &rap_name, Some(&keys), &layout, &CANCEL, |st, f, d| {
         rep.report(st.code(), f, d)
     });
     drop(pkg_file);
@@ -126,6 +127,7 @@ fn write_c(buf: *mut c_char, len: usize, text: &str) {
 
 /// Imports and prepares the game into `out_dir`.
 /// Pass `zip_fd` (>= 0) for a ZIP holding the PKG and RAP, or `pkg_fd` + `rap_fd`.
+/// `keys_path` is ignored: platform material is loaded from the public RPCS3 vault.
 /// Returns 0 on success; otherwise writes "<error_code>: <message>" to `msg`.
 /// On success `msg` receives the install record JSON.
 #[no_mangle]
@@ -140,13 +142,14 @@ pub extern "C" fn s4p_prepare(
     msg: *mut c_char,
     msg_len: usize,
 ) -> c_int {
+    let _ = keys_path;
     CANCEL.store(false, Ordering::SeqCst);
-    let (Some(keys), Some(out)) = (c_path(keys_path), c_path(out_dir)) else {
-        write_c(msg, msg_len, "io: missing keys file or output folder");
+    let Some(out) = c_path(out_dir) else {
+        write_c(msg, msg_len, "io: missing output folder");
         return 1;
     };
     let rep = Reporter { cb, user };
-    match run(zip_fd, pkg_fd, rap_fd, &keys, &out, &rep) {
+    match run(zip_fd, pkg_fd, rap_fd, &out, &rep) {
         Ok(json) => {
             write_c(msg, msg_len, &json);
             0
@@ -158,14 +161,11 @@ pub extern "C" fn s4p_prepare(
     }
 }
 
-/// Validates a keys file without preparing anything. Returns 0 when usable.
+/// Confirms the platform crypto source can be loaded into `cache_dir`.
 #[no_mangle]
 pub extern "C" fn s4p_check_keys(keys_path: *const c_char, msg: *mut c_char, msg_len: usize) -> c_int {
-    let Some(p) = c_path(keys_path) else {
-        write_c(msg, msg_len, "io: missing keys file");
-        return 1;
-    };
-    match KeyStore::load(&p) {
+    let cache = c_path(keys_path).unwrap_or_else(keyvault::default_cache_dir);
+    match keyvault::load(&cache) {
         Ok(k) => {
             let missing = k.missing_entries(None);
             if missing.is_empty() {

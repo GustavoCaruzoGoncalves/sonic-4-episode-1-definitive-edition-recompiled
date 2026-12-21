@@ -80,6 +80,16 @@ impl AppPaths {
         self.data_root.join("ShaderCache")
     }
 
+    /// Cache of the downloaded RPCS3 `key_vault` sources. Not a user keys file.
+    pub fn platform_cache_dir(&self) -> PathBuf {
+        self.data_root.join("Cache").join("rpcs3-keyvault")
+    }
+
+    /// Application-generated INI consumed by the runtime EDAT reader.
+    pub fn platform_runtime_ini(&self) -> PathBuf {
+        self.data_root.join("Cache").join("platform_runtime.ini")
+    }
+
     pub fn pipeline_cache_file(&self) -> PathBuf {
         self.shader_cache_dir().join("ps3recomp_pipeline.cache")
     }
@@ -95,6 +105,7 @@ impl AppPaths {
             self.launcher_logs_dir(),
             self.shader_cache_dir(),
             self.backups_dir(),
+            self.data_root.join("Cache"),
         ] {
             fs::create_dir_all(dir)?;
         }
@@ -176,6 +187,7 @@ pub fn sanitize_segment(input: &str) -> String {
 }
 
 /// Checks that `candidate` stays inside `root` after lexical normalization.
+#[allow(dead_code)]
 pub fn is_safe_relative_path(rel: &str) -> bool {
     let p = Path::new(rel);
     if p.is_absolute() {

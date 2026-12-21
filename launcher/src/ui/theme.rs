@@ -6,9 +6,11 @@ pub const BG_SIDEBAR: Color32 = Color32::from_rgb(10, 18, 42);
 pub const BG_CARD: Color32 = Color32::from_rgb(16, 28, 60);
 pub const BG_CARD_ALT: Color32 = Color32::from_rgb(20, 35, 74);
 pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(38, 66, 128);
+#[allow(dead_code)]
 pub const BORDER_ELECTRIC: Color32 = Color32::from_rgb(30, 200, 255);
 
 pub const SONIC_BLUE: Color32 = Color32::from_rgb(0, 92, 230);
+#[allow(dead_code)]
 pub const SONIC_BLUE_HOVER: Color32 = Color32::from_rgb(18, 120, 255);
 pub const ELECTRIC_BLUE: Color32 = Color32::from_rgb(30, 200, 255);
 pub const RING_GOLD: Color32 = Color32::from_rgb(255, 199, 44);
@@ -35,26 +37,26 @@ pub fn apply_sonic_theme(ctx: &egui::Context) {
     visuals.extreme_bg_color = Color32::from_rgb(5, 10, 24);
     visuals.override_text_color = Some(TEXT_PRIMARY);
     visuals.selection.bg_fill = SONIC_BLUE;
-    visuals.selection.stroke = Stroke::new(1.0, ELECTRIC_BLUE);
+    visuals.selection.stroke = Stroke::new(1.0_f32, ELECTRIC_BLUE);
 
     visuals.widgets.noninteractive.bg_fill = BG_CARD;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER_SUBTLE);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT_PRIMARY);
     visuals.widgets.noninteractive.rounding = Rounding::same(8.0);
 
     visuals.widgets.inactive.bg_fill = BG_CARD_ALT;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER_SUBTLE);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT_PRIMARY);
     visuals.widgets.inactive.rounding = Rounding::same(8.0);
 
     visuals.widgets.hovered.bg_fill = Color32::from_rgb(26, 48, 102);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.2, ELECTRIC_BLUE);
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.2_f32, ELECTRIC_BLUE);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
     visuals.widgets.hovered.rounding = Rounding::same(8.0);
 
     visuals.widgets.active.bg_fill = SONIC_BLUE;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.5, RING_GOLD);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, RING_GOLD);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
     visuals.widgets.active.rounding = Rounding::same(8.0);
 
     style.visuals = visuals;
@@ -64,7 +66,7 @@ pub fn apply_sonic_theme(ctx: &egui::Context) {
 pub fn card_frame() -> egui::Frame {
     egui::Frame::none()
         .fill(BG_CARD)
-        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+        .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
         .rounding(Rounding::same(12.0))
         .inner_margin(Margin::same(16.0))
 }
@@ -72,7 +74,7 @@ pub fn card_frame() -> egui::Frame {
 pub fn accent_card_frame(accent: Color32) -> egui::Frame {
     egui::Frame::none()
         .fill(BG_CARD_ALT)
-        .stroke(Stroke::new(1.2, accent))
+        .stroke(Stroke::new(1.2_f32, accent))
         .rounding(Rounding::same(12.0))
         .inner_margin(Margin::same(16.0))
 }
@@ -133,7 +135,7 @@ pub fn paint_sonic_hero_backdrop(painter: &egui::Painter, rect: Rect, time: f64)
         let b = Pos2::new(x2.clamp(rect.left(), rect.right()), y - 8.0);
         painter.line_segment(
             [a, b],
-            Stroke::new(1.5, Color32::from_rgba_unmultiplied(30, 200, 255, 42)),
+            Stroke::new(1.5_f32, Color32::from_rgba_unmultiplied(30, 200, 255, 42)),
         );
     }
 
@@ -146,7 +148,7 @@ pub fn paint_sonic_hero_backdrop(painter: &egui::Painter, rect: Rect, time: f64)
     painter.rect_stroke(
         rect,
         Rounding::same(14.0),
-        Stroke::new(1.2, Color32::from_rgba_unmultiplied(30, 200, 255, 130)),
+        Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(30, 200, 255, 130)),
     );
 }
 
@@ -179,15 +181,20 @@ pub fn paint_golden_ring(
     );
 }
 
-pub fn status_badge(ui: &mut egui::Ui, label: &str, color: Color32) {
+pub fn status_badge(ui: &mut egui::Ui, label: impl AsRef<str>, color: Color32) {
     let fill = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 34);
     egui::Frame::none()
         .fill(fill)
-        .stroke(Stroke::new(1.0, color))
+        .stroke(Stroke::new(1.0_f32, color))
         .rounding(Rounding::same(99.0))
         .inner_margin(Margin::symmetric(10.0, 4.0))
         .show(ui, |ui| {
-            ui.label(egui::RichText::new(label).color(color).size(12.5).strong());
+            ui.label(
+                egui::RichText::new(label.as_ref())
+                    .color(color)
+                    .size(12.5)
+                    .strong(),
+            );
         });
 }
 
@@ -216,7 +223,7 @@ pub fn primary_button(text: &str, min_size: Vec2) -> egui::Button<'_> {
             .color(Color32::WHITE),
     )
     .fill(SONIC_BLUE)
-    .stroke(Stroke::new(1.2, ELECTRIC_BLUE))
+    .stroke(Stroke::new(1.2_f32, ELECTRIC_BLUE))
     .rounding(Rounding::same(10.0))
     .min_size(min_size)
 }
@@ -229,7 +236,7 @@ pub fn gold_button(text: &str, min_size: Vec2) -> egui::Button<'_> {
             .color(Color32::from_rgb(16, 20, 34)),
     )
     .fill(RING_GOLD)
-    .stroke(Stroke::new(1.2, Color32::from_rgb(255, 238, 155)))
+    .stroke(Stroke::new(1.2_f32, Color32::from_rgb(255, 238, 155)))
     .rounding(Rounding::same(10.0))
     .min_size(min_size)
 }
@@ -242,7 +249,7 @@ pub fn danger_button(text: &str, min_size: Vec2) -> egui::Button<'_> {
             .color(Color32::WHITE),
     )
     .fill(ERR_CRIMSON)
-    .stroke(Stroke::new(1.0, Color32::from_rgb(255, 138, 145)))
+    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(255, 138, 145)))
     .rounding(Rounding::same(10.0))
     .min_size(min_size)
 }

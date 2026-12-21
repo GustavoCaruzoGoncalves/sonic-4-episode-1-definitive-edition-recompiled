@@ -1,4 +1,4 @@
-//! End-to-end preparation: PKG + RAP + keys -> runnable game layout.
+//! End-to-end preparation: PKG + RAP + platform crypto material -> runnable game layout.
 //!
 //! The EBOOT is decrypted and checked against the expected hash before the
 //! large data files are extracted, so a wrong license fails in seconds.
@@ -118,10 +118,7 @@ pub fn inspect_pkg_file(f: &mut File, keys: Option<&KeyStore>) -> PrepResult<Ins
         let app_version = "01.00".to_string();
         // We can't read contents without PKG_AES_KEY
         let contents = pkg::PkgContents {
-            header: pkg::PkgHeader {
-                content_id: header.content_id.clone(),
-                ..Default::default()
-            },
+            header: header.clone(),
             entries: Vec::new(),
             sfo_title_id: None,
             title: Some(title.clone()),
@@ -169,7 +166,7 @@ pub fn decrypt_eboot_file(
     }
     let missing = keys.missing_entries(Some(info.key_revision));
     if !missing.is_empty() {
-        return Err(PrepError::new(ErrorKind::MissingKeys, format!("the keys file is missing: {}", missing.join(", "))));
+        return Err(PrepError::new(ErrorKind::MissingKeys, format!("the platform crypto material is missing: {}", missing.join(", "))));
     }
     let klic = rap::rap_to_klicensee(rap_bytes, keys)?;
     let elf = selfdec::decrypt(&eboot, Some(&klic), keys)?;
@@ -193,7 +190,7 @@ pub fn decrypt_eboot_with_keys(
     rap_bytes: &[u8; 16],
     keys: Option<&KeyStore>,
 ) -> PrepResult<selfdec::DecryptedElf> {
-    let keys = keys.ok_or_else(|| PrepError::new(ErrorKind::MissingKeys, "keys file required for EBOOT decryption"))?;
+    let keys = keys.ok_or_else(|| PrepError::new(ErrorKind::MissingKeys, "platform crypto material required for EBOOT decryption"))?;
     decrypt_eboot_file(&mut open_pkg(pkg_path)?, insp, rap_bytes, keys)
 }
 
@@ -266,8 +263,11 @@ where
     let insp = inspect_pkg_file(f, keys)?;
     let _ = rap_file_name;
 
-    // If keys are provided, decrypt EBOOT and extract files
-    if let Some(keys) = keys {
+    // Keys are mandatory for the initial import (EBOOT and PKG decryption).
+    let Some(keys) = keys else {
+        return Err(PrepError::new(ErrorKind::MissingKeys, "platform crypto material required for initial game import"));
+    };
+    let (elf_sha256, self_key_revision) = {
         progress(Stage::DecryptingEboot, 0.05, "Decrypting EBOOT.BIN with the .rap license");
         let elf = decrypt_eboot_file(f, &insp, rap_bytes, keys)?;
 
@@ -325,18 +325,16 @@ where
         }
         fs::write(home.join("exdata").join(insp.spec.expected_rap_filename), rap_bytes)
             .map_err(|e| PrepError::io("install .rap", e))?;
-    } else {
-        // Without keys, we can't decrypt or extract - user must provide keys for initial import
-        return Err(PrepError::new(ErrorKind::MissingKeys, "keys file required for initial game import"));
-    }
+        (elf.sha256.clone(), elf.info.key_revision)
+    };
 
     let game = PreparedGame {
         title_id: insp.spec.title_id.to_string(),
         content_id: insp.spec.content_id.to_string(),
         title: insp.title.clone(),
         app_version: insp.app_version.clone(),
-        elf_sha256: "".to_string(),
-        self_key_revision: 0,
+        elf_sha256,
+        self_key_revision,
         prep_version: crate::VERSION.to_string(),
     };
     progress(Stage::Done, 1.0, "Ready");

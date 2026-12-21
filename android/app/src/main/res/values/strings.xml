@@ -1,17 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Sonic 4 Recomp</string>
-    <string name="subtitle">Alpha 1 · v%1$s</string>
-    <string name="disclaimer">Unofficial fan project, not affiliated with SEGA or Sony. You need your own copy of Sonic the Hedgehog 4: Episode I (EU, NPEB00153), its .rap license and your own PS3 keys file. No game files or keys are included.</string>
+    <string name="subtitle">Beta · v%1$s</string>
+    <string name="disclaimer">Unofficial fan project, not affiliated with SEGA or Sony. You need your own copy of Sonic the Hedgehog 4: Episode I (EU, NPEB00153) and its .rap license. No game files are included.</string>
 
     <string name="setup_title">First-time setup</string>
     <string name="replace_title">Replace game files</string>
-    <string name="step_keys">1. Keys file</string>
-    <string name="keys_missing">No keys file loaded</string>
-    <string name="keys_ok">Keys file loaded</string>
-    <string name="select_keys">Select keys file</string>
-    <string name="replace_keys">Replace keys file</string>
-    <string name="step_game">2. Game files</string>
+    <string name="step_game">Game files</string>
     <string name="mode_zip">ZIP (PKG + RAP)</string>
     <string name="mode_separate">PKG and RAP separately</string>
     <string name="select_zip">Select ZIP</string>
@@ -28,7 +23,7 @@
     <string name="reimport">Replace game files</string>
     <string name="clear_data">Clear all data</string>
     <string name="clear_confirm_title">Clear all data?</string>
-    <string name="clear_confirm_msg">This deletes the prepared game, your saves and the stored keys file. It cannot be undone.</string>
+    <string name="clear_confirm_msg">This deletes the prepared game and your saves. It cannot be undone.</string>
     <string name="clear_done">All data cleared</string>
     <string name="confirm_delete">Delete</string>
     <string name="dismiss">Cancel</string>
@@ -51,16 +46,30 @@
     <string name="prep_ok">Game prepared</string>
     <string name="low_space">Not enough free space: about %1$d MB needed, %2$d MB available.</string>
 
-    <string name="err_missing_keys">The keys file is missing entries needed for this game.</string>
-    <string name="err_invalid_keys">The keys file could not be read.</string>
+    <string name="err_missing_keys">The platform crypto source could not be loaded. The first import needs a network connection.</string>
+    <string name="err_invalid_keys">The platform crypto source could not be read.</string>
     <string name="err_invalid_pkg">The PKG file is not valid or is damaged.</string>
     <string name="err_unsupported_game">Unsupported game or version. Only Sonic the Hedgehog 4: Episode I EU (NPEB00153) is supported.</string>
     <string name="err_invalid_rap">The .rap license is invalid or does not belong to this game.</string>
     <string name="err_hash_mismatch">The decrypted EBOOT is not the supported EU retail build.</string>
-    <string name="err_decrypt_failed">Decryption failed. Check the keys file and the .rap license.</string>
+    <string name="err_decrypt_failed">Decryption failed. Check the PKG and the .rap license.</string>
     <string name="err_invalid_zip">The ZIP must contain the game\'s .pkg and .rap files.</string>
     <string name="err_missing_files">The package is missing game files.</string>
     <string name="err_cancelled">Cancelled.</string>
     <string name="err_io">Could not read or write a file.</string>
     <string name="err_generic">Unexpected error.</string>
+    <string name="err_wrong_zip">Select a .zip file that contains the PKG and RAP.</string>
+    <string name="err_wrong_pkg">Select a .pkg file.</string>
+    <string name="err_wrong_rap">Select a .rap license file.</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_title">Updates</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_none">No newer Beta is available.</string>
+    <string name="update_available">Version %1$s is available.\n\n%2$s</string>
+    <string name="update_install">Download and install</string>
+    <string name="update_downloading">Downloading and verifying the APK…</string>
+    <string name="update_bad_hash">The downloaded APK failed the SHA-256 check and was discarded.</string>
+    <string name="update_bad_signature">The update is signed with a different key. The installed app was kept. Uninstall only if you accept losing this install\'s data.</string>
+    <string name="update_need_permission">Allow installs from this app, then try the update again.</string>
+    <string name="update_failed">Update failed: %1$s</string>
 </resources>

@@ -1,0 +1,56 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "linux-debug",
+      "displayName": "Linux Debug",
+      "description": "Debug build for Linux with Vulkan backend",
+      "binaryDir": "${sourceDir}/build/linux-debug",
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "PS3RECOMP_RSX_VULKAN": "ON",
+        "PS3RECOMP_RSX_OPENGL": "ON",
+        "PS3RECOMP_ATRAC_LGPL": "OFF",
+        "PS3RECOMP_FIBER_BACKEND": "ucontext",
+        "PS3RECOMP_BUILD_TESTS": "OFF",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
+      "name": "linux-release",
+      "displayName": "Linux Release",
+      "description": "Release build for Linux with Vulkan backend",
+      "binaryDir": "${sourceDir}/build/linux-release",
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PS3RECOMP_RSX_VULKAN": "ON",
+        "PS3RECOMP_RSX_OPENGL": "ON",
+        "PS3RECOMP_ATRAC_LGPL": "OFF",
+        "PS3RECOMP_FIBER_BACKEND": "ucontext",
+        "PS3RECOMP_BUILD_TESTS": "OFF",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "linux-debug",
+      "configurePreset": "linux-debug",
+      "jobs": 8
+    },
+    {
+      "name": "linux-release",
+      "configurePreset": "linux-release",
+      "jobs": 8
+    }
+  ]
+}

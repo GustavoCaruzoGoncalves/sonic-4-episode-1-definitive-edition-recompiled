@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * On-disk layout shared with the native runtime (android_sdl_main.cpp):
- * files/EBOOT.elf, files/vfs/PS3_GAME, files/dev_hdd0, files/user.keys,
+ * files/EBOOT.elf, files/vfs/PS3_GAME, files/dev_hdd0, files/platform_runtime.ini,
  * files/install.json (written by the preparation step), files/sonic4.log.
  */
 final class GameInstall {
@@ -22,7 +22,7 @@ final class GameInstall {
 
     static File root(Context c) { return c.getFilesDir(); }
     static File elf(Context c) { return new File(root(c), "EBOOT.elf"); }
-    static File keys(Context c) { return new File(root(c), "user.keys"); }
+    static File runtimeIni(Context c) { return new File(root(c), "platform_runtime.ini"); }
     static File marker(Context c) { return new File(root(c), "install.json"); }
     static File gameLog(Context c) { return new File(root(c), "sonic4.log"); }
     static File prepLog(Context c) { return new File(root(c), "prepare.log"); }
@@ -52,7 +52,7 @@ final class GameInstall {
         deleteTree(new File(r, "ps3recomp_pipeline.cache"));
     }
 
-    /** Removes everything the app stored, including saves and the keys file. */
+    /** Removes everything the app stored, including saves and the generated runtime material. */
     static void clearAll(Context c) {
         File[] children = root(c).listFiles();
         if (children != null) for (File f : children) deleteTree(f);

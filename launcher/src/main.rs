@@ -6,6 +6,7 @@ mod config;
 mod diagnostics;
 mod game_format;
 mod hardware;
+mod i18n;
 mod input;
 mod logging;
 mod paths;
@@ -23,10 +24,18 @@ fn main() -> eframe::Result<()> {
         std::process::exit(updater::install::run_helper(&args));
     }
 
+    let default_paths = paths::AppPaths::new(paths::AppPaths::default_data_root());
+    let (config, _) = config::LauncherConfig::load_or_default(&default_paths.config_file());
+    if let Some(lang) = config.language.as_deref() {
+        i18n::set_language(lang);
+    } else {
+        i18n::set_language(&i18n::detect_os_language());
+    }
+
     let icon = build_window_icon(64);
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Sonic 4 Recomp Launcher — Episode I (EU Retail)")
+            .with_title(i18n::t("app.title"))
             .with_inner_size([1240.0, 780.0])
             .with_min_inner_size([960.0, 620.0])
             .with_drag_and_drop(true)
@@ -39,9 +48,43 @@ fn main() -> eframe::Result<()> {
         native_options,
         Box::new(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
+            install_cjk_fonts(&cc.egui_ctx);
             Ok(Box::new(LauncherApp::new(cc)))
         }),
     )
+}
+
+fn install_cjk_fonts(ctx: &egui::Context) {
+    let candidates = [
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+        "C:\\Windows\\Fonts\\msyh.ttc",
+        "C:\\Windows\\Fonts\\msyh.ttf",
+        "C:\\Windows\\Fonts\\msjh.ttc",
+        "C:\\Windows\\Fonts\\YuGothR.ttc",
+        "C:\\Windows\\Fonts\\msgothic.ttc",
+        "C:\\Windows\\Fonts\\malgun.ttf",
+        "C:\\Windows\\Fonts\\NotoSansCJK-Regular.ttc",
+    ];
+    let Some(path) = candidates.iter().find(|p| std::path::Path::new(p).is_file()) else {
+        return;
+    };
+    let Ok(bytes) = std::fs::read(path) else {
+        return;
+    };
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "noto_cjk".to_owned(),
+        egui::FontData::from_owned(bytes).into(),
+    );
+    if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+        family.push("noto_cjk".to_owned());
+    }
+    if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+        family.push("noto_cjk".to_owned());
+    }
+    ctx.set_fonts(fonts);
 }
 
 /// Generates an original Sonic-inspired Golden Ring window icon (RGBA) in memory.
@@ -132,20 +175,19 @@ mod tests {
         let (loaded, warn) = config::LauncherConfig::load_or_default(&cfg_path);
         assert!(warn.is_none());
         assert_eq!(loaded.global_graphics.width, 2560);
-        assert_eq!(loaded.keys_file.as_deref(), Some("C:/keys/sonic4.keys"));
+        assert!(loaded.keys_file.is_none(), "legacy keys_file must not be written back");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
     /// End-to-end import with real user files. Skipped unless
-    /// SONIC4_TEST_PKG, SONIC4_TEST_RAP, SONIC4_TEST_KEYS and SONIC4_RUNTIME_EXE are set.
+    /// SONIC4_TEST_PKG, SONIC4_TEST_RAP and SONIC4_RUNTIME_EXE are set.
     #[test]
     fn test_end_to_end_pipeline_with_user_files() {
-        let (Some(pkg), Some(rap), Some(keys)) = (
+        let (Some(pkg), Some(rap)) = (
             env_file("SONIC4_TEST_PKG"),
             env_file("SONIC4_TEST_RAP"),
-            env_file("SONIC4_TEST_KEYS"),
         ) else {
-            eprintln!("skipped: SONIC4_TEST_PKG / SONIC4_TEST_RAP / SONIC4_TEST_KEYS not set");
+            eprintln!("skipped: SONIC4_TEST_PKG / SONIC4_TEST_RAP not set");
             return;
         };
         let toolchain = paths::DiscoveredToolchain::discover_with_options(None, true);
@@ -162,7 +204,6 @@ mod tests {
                 source_path: pkg,
                 rap_path: rap,
             },
-            keys_file: keys,
             paths: paths.clone(),
             toolchain,
         };
@@ -228,6 +269,68 @@ mod tests {
             zw.write_all(data).unwrap();
         }
         zw.finish().unwrap();
+    }
+
+    #[test]
+    fn test_real_user_zip_inspect_when_provided() {
+        let Some(zip_path) = env_file("SONIC4_TEST_ZIP") else {
+            eprintln!("skipped: SONIC4_TEST_ZIP not set");
+            return;
+        };
+        let _guard = i18n::test_lock();
+        i18n::set_language("en");
+        let inspection = game_format::zip_import::inspect_game_zip(&zip_path)
+            .unwrap_or_else(|e| panic!("real ZIP rejected: {e}"));
+        assert!(inspection.is_ready_to_import());
+        assert_eq!(inspection.pkg.title_id, "NPEB00153");
+        assert!(inspection.rap.candidate.filename.to_ascii_lowercase().ends_with(".rap"));
+    }
+
+    /// Full ZIP import with the user's real archive. Skipped unless
+    /// SONIC4_TEST_ZIP and SONIC4_RUNTIME_EXE are set.
+    #[test]
+    fn test_real_user_zip_pipeline_when_provided() {
+        let Some(zip_path) = env_file("SONIC4_TEST_ZIP") else {
+            eprintln!("skipped: SONIC4_TEST_ZIP not set");
+            return;
+        };
+        let toolchain = paths::DiscoveredToolchain::discover_with_options(None, true);
+        if toolchain.promoted_runtime_exe.is_none() {
+            eprintln!("skipped: SONIC4_RUNTIME_EXE not set");
+            return;
+        }
+        let inspection = game_format::zip_import::inspect_game_zip(&zip_path)
+            .unwrap_or_else(|e| panic!("real ZIP rejected: {e}"));
+        assert!(inspection.is_ready_to_import());
+        let tmp_root = std::env::temp_dir().join("sonic4_launcher_zip_e2e_test");
+        let _ = std::fs::remove_dir_all(&tmp_root);
+        let paths = paths::AppPaths::new(tmp_root.clone());
+        let logger = logging::AppLogger::new(paths.launcher_logs_dir());
+        let req = pipeline::PipelineRequest {
+            input: pipeline::PipelineInput::ZipArchive(inspection),
+            paths: paths.clone(),
+            toolchain,
+        };
+        let handle = pipeline::start_preparation_async(req, logger);
+        loop {
+            let snap = handle.progress.lock().unwrap().clone();
+            if !snap.running {
+                assert_eq!(
+                    snap.stage,
+                    pipeline::PipelineStage::Completed,
+                    "{:?} | {:?}",
+                    snap.error,
+                    snap.log_lines
+                );
+                let rec = snap.result.expect("record");
+                assert_eq!(rec.title_id, "NPEB00153");
+                assert_eq!(rec.elf_sha256, catalog::default_title().expected_elf_sha256);
+                assert!(Path::new(&rec.runtime_exe_path).is_file());
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = std::fs::remove_dir_all(&tmp_root);
     }
 
     #[test]

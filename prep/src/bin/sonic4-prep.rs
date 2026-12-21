@@ -1,10 +1,10 @@
 //! Developer CLI for the preparation pipeline.
 //!
-//! sonic4-prep inspect  --pkg <file.pkg> --keys <keys>
-//! sonic4-prep eboot    --pkg <file.pkg> --rap <file.rap> --keys <keys> --out <EBOOT.elf>
-//! sonic4-prep prepare  (--pkg <file.pkg> --rap <file.rap> | --zip <file.zip>) --keys <keys> --out <dir> [--android]
+//! sonic4-prep inspect  --pkg <file.pkg>
+//! sonic4-prep eboot    --pkg <file.pkg> --rap <file.rap> --out <EBOOT.elf>
+//! sonic4-prep prepare  (--pkg <file.pkg> --rap <file.rap> | --zip <file.zip>) --out <dir> [--android]
 
-use sonic4_prep::keys::KeyStore;
+use sonic4_prep::keyvault;
 use sonic4_prep::prepare::{self, CpkPlacement, OutputLayout};
 use sonic4_prep::{rap, zipimp};
 use std::collections::HashMap;
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 fn usage() -> ! {
-    eprintln!("usage: sonic4-prep <inspect|eboot|prepare> [--pkg F] [--rap F] [--zip F] --keys F [--out P] [--android]");
+    eprintln!("usage: sonic4-prep <inspect|eboot|prepare> [--pkg F] [--rap F] [--zip F] [--out P] [--android]");
     std::process::exit(2)
 }
 
@@ -50,10 +50,10 @@ fn read_rap(p: &Path) -> sonic4_prep::PrepResult<[u8; 16]> {
 }
 
 fn run(cmd: &str, opts: &HashMap<String, String>, android: bool) -> sonic4_prep::PrepResult<()> {
-    let keys = KeyStore::load(&path(opts, "keys"))?;
+    let keys = keyvault::load(&keyvault::default_cache_dir())?;
     match cmd {
         "inspect" => {
-            let insp = prepare::inspect_pkg(&path(opts, "pkg"), &keys)?;
+            let insp = prepare::inspect_pkg(&path(opts, "pkg"), Some(&keys))?;
             println!("content_id={}", insp.contents.header.content_id);
             println!("title={}", insp.title);
             println!("app_version={}", insp.app_version);
@@ -61,7 +61,7 @@ fn run(cmd: &str, opts: &HashMap<String, String>, android: bool) -> sonic4_prep:
         }
         "eboot" => {
             let pkg = path(opts, "pkg");
-            let insp = prepare::inspect_pkg(&pkg, &keys)?;
+            let insp = prepare::inspect_pkg(&pkg, Some(&keys))?;
             let elf = prepare::decrypt_eboot(&pkg, &insp, &read_rap(&path(opts, "rap"))?, &keys)?;
             std::fs::write(path(opts, "out"), &elf.bytes).map_err(|e| sonic4_prep::PrepError::io("write ELF", e))?;
             println!("key_revision={:04X}", elf.info.key_revision);
@@ -109,6 +109,7 @@ fn run(cmd: &str, opts: &HashMap<String, String>, android: bool) -> sonic4_prep:
             if opts.contains_key("zip") {
                 let _ = std::fs::remove_file(&pkg);
             }
+            keys.write_ini(&out.join("platform_runtime.ini"))?;
             println!("{}", serde_json::to_string_pretty(&game).unwrap());
         }
         _ => usage(),

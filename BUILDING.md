@@ -9,13 +9,14 @@ it; nothing from the game is stored here. All paths below are examples.
 The decrypted `EBOOT.elf` of Sonic the Hedgehog 4: Episode I, EU, version 01.00
 (`NPEB00153`), SHA-256
 `d212badebbeb2eb0ea0f08604fb44a7c7fb1953d69f7a4b58879cec54e7221ce`.
-Produce it from your PKG and `.rap` with the preparation CLI and your keys file
-([docs/KEYS.md](docs/KEYS.md)):
+Produce it from your PKG and `.rap` with the preparation CLI
+([docs/KEYS.md](docs/KEYS.md)). The CLI loads platform constants from RPCS3's
+public `key_vault` sources; it does not take a keys file:
 
 ```powershell
 cd prep
 cargo run --release --bin sonic4-prep -- eboot --pkg D:\game\Sonic4.pkg `
-    --rap D:\game\EP0177-NPEB00153_00-SONICDL000000000.rap --keys D:\keys\ps3.keys `
+    --rap D:\game\EP0177-NPEB00153_00-SONICDL000000000.rap `
     --out D:\work\EBOOT.elf
 ```
 
@@ -72,8 +73,8 @@ cd ..
 ```
 
 The packaging script builds the launcher (embedding the SHA-256 of the runtime it
-bundles), assembles `build/dist/Sonic4RecompLauncher_Windows_x64_v<version>/`,
-zips it and runs `tools/security/scan_release.py` on the folder and the ZIP.
+bundles), assembles the portable Windows ZIP and runs `tools/security/scan_release.py`
+on the folder and the ZIP. Linux packages are produced with `./scripts/package-linux.sh`.
 
 For development you can point the launcher at any runtime with
 `SONIC4_RUNTIME_EXE=<path>`.
@@ -100,8 +101,8 @@ signed with `apksigner` before installing. Never commit a keystore.
 ```powershell
 cd prep
 cargo test --release
-cargo run --release --bin sonic4-prep -- inspect --pkg <pkg> --keys <keys>
-cargo run --release --bin sonic4-prep -- prepare --zip <zip> --keys <keys> --out <dir> [--android]
+cargo run --release --bin sonic4-prep -- inspect --pkg <pkg>
+cargo run --release --bin sonic4-prep -- prepare --zip <zip> --out <dir> [--android]
 ```
 
 ## Release checks

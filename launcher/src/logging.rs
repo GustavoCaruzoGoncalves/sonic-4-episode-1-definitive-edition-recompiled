@@ -130,6 +130,7 @@ impl AppLogger {
         }
     }
 
+    #[allow(dead_code)]
     pub fn log_file_path(&self) -> PathBuf {
         self.inner
             .lock()

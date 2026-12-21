@@ -1,6 +1,7 @@
 use crate::catalog::InstalledGameRecord;
 use crate::config::LauncherConfig;
 use crate::hardware::HardwareReport;
+use crate::i18n;
 use crate::input::XInputPoller;
 use crate::logging::{AppLogger, LogCategory};
 use crate::paths::{AppPaths, DiscoveredToolchain};
@@ -65,16 +66,21 @@ impl LauncherApp {
         let _ = default_paths.ensure_base_dirs();
 
         let (config, load_warn) = LauncherConfig::load_or_default(&default_paths.config_file());
+        let mut config = config;
+        if let Some(lang) = config.language.as_deref() {
+            i18n::set_language(lang);
+        } else {
+            let detected = i18n::detect_os_language();
+            i18n::set_language(&detected);
+            config.language = Some(detected);
+        }
         let paths = config.effective_paths();
         let _ = paths.ensure_base_dirs();
 
         let logger = AppLogger::new(paths.launcher_logs_dir());
         logger.info(
             LogCategory::Launcher,
-            format!(
-                "Sonic 4 Recomp Launcher v{} iniciado.",
-                env!("CARGO_PKG_VERSION")
-            ),
+            crate::i18n::tf("app.started", &[("ver", env!("CARGO_PKG_VERSION"))]),
         );
         if let Some(warn) = load_warn {
             logger.warn(LogCategory::Launcher, warn);
@@ -83,26 +89,40 @@ impl LauncherApp {
         let toolchain = DiscoveredToolchain::discover();
         logger.info(
             LogCategory::Launcher,
-            format!(
-                "Runtime: encontrado={} | modo={} | prep v{}",
-                toolchain.promoted_runtime_exe.is_some(),
-                if toolchain.bundled_mode {
-                    "Pacote"
-                } else {
-                    "Desenvolvimento"
-                },
-                sonic4_prep::VERSION
+            crate::i18n::tf(
+                "app.log_runtime",
+                &[
+                    (
+                        "found",
+                        if toolchain.promoted_runtime_exe.is_some() {
+                            "true"
+                        } else {
+                            "false"
+                        },
+                    ),
+                    (
+                        "mode",
+                        &if toolchain.bundled_mode {
+                            crate::i18n::t("app.mode_bundled")
+                        } else {
+                            crate::i18n::t("app.mode_dev")
+                        },
+                    ),
+                    ("ver", sonic4_prep::VERSION),
+                ],
             ),
         );
 
         let hardware = HardwareReport::detect();
         logger.info(
             LogCategory::Launcher,
-            format!(
-                "Hardware: {} | {} | {}",
-                hardware.primary_gpu_name(),
-                hardware.vulkan_status,
-                hardware.display_resolution
+            crate::i18n::tf(
+                "app.log_hardware",
+                &[
+                    ("gpu", &hardware.primary_gpu_name()),
+                    ("vk", &hardware.vulkan_status),
+                    ("res", &hardware.display_resolution),
+                ],
             ),
         );
 
@@ -131,10 +151,8 @@ impl LauncherApp {
             artwork_loaded: false,
             updates,
         };
-        if let Some(k) = app.config.keys_file.clone() {
-            app.wizard.set_keys(std::path::PathBuf::from(k));
-        }
         app.reload_game_artwork(&cc.egui_ctx);
+        app.save_config();
         app
     }
 
@@ -181,7 +199,7 @@ impl LauncherApp {
 
     pub fn launch_selected_game(&mut self) {
         let Some(rec) = self.selected_game_record().cloned() else {
-            self.show_toast("Importe e prepare o jogo antes de iniciar.", true);
+            self.show_toast(&i18n::t("toast.need_import"), true);
             return;
         };
         match self.runtime.launch_game(
@@ -189,7 +207,6 @@ impl LauncherApp {
             &self.config.global_graphics,
             &self.config.global_audio,
             &self.config.global_input,
-            self.config.keys_file.as_deref().map(Path::new),
             &self.config.linux_overlay,
             &self.paths,
             &self.toolchain,
@@ -197,7 +214,7 @@ impl LauncherApp {
         ) {
             Ok(pid) => {
                 self.show_toast(
-                    &format!("Sonic 4 iniciado (PID {}). Verificando AUDIO_KEY...", pid),
+                    &i18n::tf("toast.started", &[("pid", &pid.to_string())]),
                     false,
                 );
             }
@@ -210,7 +227,7 @@ impl LauncherApp {
 
     pub fn stop_running_game(&mut self) {
         match self.runtime.stop_game(&self.logger) {
-            Ok(_) => self.show_toast("Jogo encerrado com segurança.", false),
+            Ok(_) => self.show_toast(&i18n::t("toast.stopped"), false),
             Err(e) => self.show_toast(&e, true),
         }
     }
@@ -227,27 +244,17 @@ impl LauncherApp {
                 if ext == "zip" {
                     self.wizard.set_zip(path);
                     self.active_tab = NavTab::ImportWizard;
-                    self.show_toast("Arquivo .ZIP analisado via arrastar e soltar.", false);
+                    self.show_toast(&i18n::t("import.drop_zip"), false);
                 } else if ext == "rap" {
                     self.wizard.set_rap(path);
                     self.wizard.step = Some(WizardStep::SelectRap);
                     self.active_tab = NavTab::ImportWizard;
-                    self.show_toast("Arquivo .RAP carregado via arrastar e soltar.", false);
+                    self.show_toast(&i18n::t("import.drop_rap"), false);
                 } else if ext == "pkg" {
-                    let keys = self.wizard.keys.clone();
-                    self.wizard.set_source(path, keys.as_ref());
+                    self.wizard.set_source(path);
                     self.wizard.step = Some(WizardStep::SelectGame);
                     self.active_tab = NavTab::ImportWizard;
-                    self.show_toast("Pacote .PKG analisado via arrastar e soltar.", false);
-                } else {
-                    self.wizard.set_keys(path);
-                    if let Some(p) = self.wizard.keys_path.clone() {
-                        if self.wizard.keys.is_some() {
-                            self.config.keys_file = Some(p.to_string_lossy().to_string());
-                            self.save_config();
-                        }
-                    }
-                    self.active_tab = NavTab::ImportWizard;
+                    self.show_toast(&i18n::t("import.drop_pkg"), false);
                 }
             }
         }
@@ -314,11 +321,11 @@ impl eframe::App for LauncherApp {
         // Left Sidebar Navigation
         egui::SidePanel::left("sonic4_sidebar")
             .resizable(false)
-            .exact_width(232.0)
+            .exact_width(248.0)
             .frame(
                 egui::Frame::none()
                     .fill(theme::BG_SIDEBAR)
-                    .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+                    .stroke(Stroke::new(1.0_f32, theme::BORDER_SUBTLE))
                     .inner_margin(egui::Margin::symmetric(14.0, 16.0)),
             )
             .show(ctx, |ui| {
@@ -348,18 +355,20 @@ impl eframe::App for LauncherApp {
                 ui.separator();
                 ui.add_space(8.0);
 
-                let nav_items: &[(NavTab, &str)] = &[
-                    (NavTab::Home, "🏠   Início"),
-                    (NavTab::ImportWizard, "📦   Importar Jogo"),
-                    (NavTab::Graphics, "🖥   Gráficos"),
-                    (NavTab::AudioInput, "🎮   Áudio & Controle"),
-                    (NavTab::Games, "🗂   Gerenciar Jogos"),
-                    (NavTab::Diagnostics, "📋   Logs & Diagnóstico"),
-                    (NavTab::Updates, "⬆   Atualizações"),
-                    (NavTab::About, "ℹ   Sobre"),
+                let nav_items: &[(NavTab, &str, &str)] = &[
+                    (NavTab::Home, "🏠", "nav.home"),
+                    (NavTab::ImportWizard, "📦", "nav.import"),
+                    (NavTab::Graphics, "🖥", "nav.graphics"),
+                    (NavTab::AudioInput, "🎮", "nav.audio"),
+                    (NavTab::Games, "🗂", "nav.games"),
+                    (NavTab::Diagnostics, "📋", "nav.diagnostics"),
+                    (NavTab::Updates, "⬆", "nav.updates"),
+                    (NavTab::About, "ℹ", "nav.about"),
                 ];
 
-                for &(tab, label) in nav_items {
+                for &(tab, icon, key) in nav_items {
+                    let label_owned = format!("{icon}   {}", i18n::t(key));
+                    let label = label_owned.as_str();
                     let active = self.active_tab == tab;
                     let fill = if active {
                         theme::SONIC_BLUE
@@ -367,7 +376,7 @@ impl eframe::App for LauncherApp {
                         Color32::TRANSPARENT
                     };
                     let stroke = if active {
-                        Stroke::new(1.0, theme::ELECTRIC_BLUE)
+                        Stroke::new(1.0_f32, theme::ELECTRIC_BLUE)
                     } else {
                         Stroke::NONE
                     };
@@ -377,17 +386,15 @@ impl eframe::App for LauncherApp {
                         theme::TEXT_SECONDARY
                     };
 
-                    let label = if tab == NavTab::Updates
-                        && self.updates.notification_visible(&self.config.update)
-                    {
-                        "⬆   Atualizações  •"
-                    } else {
-                        label
-                    };
+                    let notify = tab == NavTab::Updates
+                        && self.updates.notification_visible(&self.config.update);
+                    let label_notify = format!("{label}  •");
+                    let label = if notify { label_notify.as_str() } else { label };
                     let btn = egui::Button::new(RichText::new(label).size(14.0).color(text_col))
                         .fill(fill)
                         .stroke(stroke)
                         .rounding(Rounding::same(9.0))
+                        .wrap()
                         .min_size(Vec2::new(ui.available_width(), 38.0));
 
                     if ui.add(btn).clicked() {
@@ -403,11 +410,30 @@ impl eframe::App for LauncherApp {
                             .size(11.0)
                             .color(theme::TEXT_MUTED),
                     );
+                    let mut lang = i18n::current_language();
+                    let lang_name = i18n::supported_languages()
+                        .iter()
+                        .find(|(code, _)| *code == lang)
+                        .map(|(_, name)| *name)
+                        .unwrap_or("English");
+                    egui::ComboBox::from_id_salt("launcher_language")
+                        .selected_text(lang_name)
+                        .show_ui(ui, |ui| {
+                            for (code, name) in i18n::supported_languages() {
+                                ui.selectable_value(&mut lang, (*code).to_string(), *name);
+                            }
+                        });
+                    if lang != i18n::current_language() {
+                        i18n::set_language(&lang);
+                        self.config.language = Some(lang.clone());
+                        self.hardware = HardwareReport::detect();
+                        self.save_config();
+                    }
                     ui.label(
                         RichText::new(if self.hardware.vulkan_available {
-                            "● Vulkan Pronto"
+                            i18n::t("app.vulkan_ready")
                         } else {
-                            "● Vulkan Indisponível"
+                            i18n::t("app.vulkan_missing")
                         })
                         .size(11.5)
                         .color(if self.hardware.vulkan_available {
@@ -466,12 +492,12 @@ impl eframe::App for LauncherApp {
             painter.rect_stroke(
                 screen.shrink(24.0),
                 Rounding::same(16.0),
-                Stroke::new(2.5, theme::RING_GOLD),
+                Stroke::new(2.5_f32, theme::RING_GOLD),
             );
             painter.text(
                 screen.center(),
                 egui::Align2::CENTER_CENTER,
-                "Solte o arquivo .ZIP (PKG+RAP), .PKG, .RAP ou o arquivo de chaves aqui",
+                i18n::t("app.drop"),
                 egui::FontId::proportional(24.0),
                 Color32::WHITE,
             );

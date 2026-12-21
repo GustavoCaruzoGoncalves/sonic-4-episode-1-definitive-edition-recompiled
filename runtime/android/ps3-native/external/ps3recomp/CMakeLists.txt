@@ -293,7 +293,11 @@ if(UNIX)
     # spirv-cross's C API. Debian ships it as a shared library and Homebrew as
     # a static one, under different pkg-config names -- and pkg-config itself
     # is not a given on a Mac, so fall back to a plain header + library search.
+    # Android is UNIX to CMake, but the NDK sysroot has no spirv-cross. Host
+    # pkg-config would otherwise pick the x86_64 desktop library and fail the
+    # ARM64 link. Android uses the Vulkan SPIR-V path, which does not need MSL.
     set(SPVC_OK OFF)
+    if(NOT ANDROID)
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
         pkg_check_modules(SPVC QUIET spirv-cross-c-shared)
@@ -317,8 +321,9 @@ if(UNIX)
             set(SPVC_OK ON)
         endif()
     endif()
+    endif()
 
-    if(glslang_FOUND AND SPVC_OK
+    if(NOT ANDROID AND glslang_FOUND AND SPVC_OK
        AND TARGET glslang::glslang AND TARGET glslang::SPIRV)
         add_library(ps3recomp_msl_translation INTERFACE)
         target_compile_definitions(ps3recomp_msl_translation INTERFACE

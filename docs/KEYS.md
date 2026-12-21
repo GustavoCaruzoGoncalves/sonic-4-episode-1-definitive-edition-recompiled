@@ -1,73 +1,73 @@
-# Keys file
+# Material de plataforma para importar o jogo
 
-Sonic 4 Recomp contains **no PlayStation 3 keys**: not in the source, not in the
-Windows package and not in the APK. To import your game you supply your own keys
-file. This page documents the format only; it does not tell you where to get keys.
+O Sonic 4 Recomp **não inclui chaves de PlayStation 3** no código-fonte, no
+pacote Windows nem no APK.
 
-The file is used:
+O fluxo de importação pede somente os arquivos do próprio jogo:
 
-- by the import step (Windows launcher, Android app, `sonic4-prep` CLI) to read the
-  PKG, convert the `.rap` licence and decrypt `EBOOT.BIN`;
-- by the runtime, through `PS3RECOMP_KEYS_FILE`, only if a game opens EDAT/SDAT
-  files (Sonic 4 does not in the tested paths).
+- um ZIP com o PKG e o RAP correspondente; ou
+- o PKG e o RAP selecionados separadamente.
 
-Windows remembers the path you picked. Android copies the file into the app's
-private storage (`files/user.keys`) so you can re-import later; "Clear all data"
-deletes it. Key values are never written to logs or diagnostic exports.
+O launcher, o aplicativo Android e o CLI **não pedem**, **não procuram** e
+**não dependem** de um arquivo `.keys` fornecido pelo usuário. Também não
+varrem o computador, instalações do RPCS3, pastas de firmware nem diretórios
+pessoais em busca de material criptográfico.
 
-## Format
+## Por que o PKG e o RAP não bastam sozinhos
 
-An INI-style text file, at most 1 MiB, compatible with the `keys` file used by
-scetool. Lines starting with `#` or `;` are comments. Section names are matched
-case-insensitively; hex values may contain spaces.
+Um PKG retail está criptografado. O RAP de 16 bytes vira o klicensee da
+licença, mas essa conversão e a decriptação do PKG/`EBOOT.BIN` usam constantes
+de plataforma. Sem essas constantes a importação falha com erro explícito. O
+sucesso não é simulado.
 
-```ini
-[SECTION_NAME]
-key=<hex>
-```
+Os recompiladores públicos de PS3 resolvem isso de formas diferentes: alguns
+pedem um dump já decriptado, outros invocam o RPCS3, e outros leem o
+`key_vault` público do RPCS3 na hora da preparação. Este projeto usa o último
+caminho.
 
-SELF loader sections use the scetool fields. The section name does not matter;
-the import picks the section whose `self_type` and `revision` match the EBOOT:
+## Como o material é obtido
 
-```ini
-[appldr]
-type=SELF
-revision=<hex>
-self_type=NPDRM
-erk=<hex>
-riv=<hex>
-pub=<hex>
-priv=<hex>
-ctype=<number>
-```
+Na primeira importação, o preparador baixa:
 
-## Required sections
+- `https://raw.githubusercontent.com/RPCS3/rpcs3/master/rpcs3/Crypto/key_vault.h`
+- `https://raw.githubusercontent.com/RPCS3/rpcs3/master/rpcs3/Crypto/key_vault.cpp`
 
-| Section | Used for | Size |
-|---|---|---|
-| `PKG_AES_KEY` | PKG header and data decryption | 16 bytes |
-| `RAP_KEY`, `RAP_PBOX`, `RAP_E1`, `RAP_E2` | `.rap` to klicensee conversion | 16 bytes each |
-| `NP_klic_key` | NPDRM klicensee decryption | 16 bytes |
-| a section with `self_type=NPDRM` and the EBOOT's key revision | `EBOOT.BIN` (NPDRM SELF) decryption | `erk` 32 bytes, `riv` 16 bytes |
+Esses arquivos-fonte ficam no cache do aplicativo. O código extrai as
+constantes nomeadas em memória. Nada disso é gravado no repositório.
 
-`PKG_AES_KEY` and the four `RAP_*` sections are not part of a stock scetool keys
-file (scetool keeps those values built in); add them as plain `[NAME]` + `key=`
-sections.
+O cache padrão no Linux é `$XDG_CACHE_HOME/sonic4recomp/rpcs3-keyvault` para o
+CLI, ou `Sonic4Recomp/Cache/rpcs3-keyvault` na pasta de dados do launcher. No
+Android o cache fica no armazenamento privado do aplicativo.
 
-The import reports exactly which sections are missing, by name, without printing
-any value.
+A primeira importação precisa de rede. As seguintes reutilizam o cache.
 
-## Optional sections (runtime, other tools)
+## Processamento do RAP
 
-| Section | Used by |
-|---|---|
-| `EDAT_KEY_0`, `EDAT_KEY_1`, `NP_OMAC_KEY_2`, `SDAT_KEY` | runtime EDAT/SDAT reader (`libs/filesystem/edat.c`) |
-| `NP_PSX_KEY`, `NP_klic_free`, `NP_PSP_KEY_1`, `NP_PSP_KEY_2` | EDAT klicensee candidates |
-| `PSP_PKG_KEY` | `tools/pkg_extract.py` for PSP-type packages |
+1. O arquivo `.rap` precisa ter 16 bytes e não pode ser só zeros ou `0xFF`.
+2. O nome do arquivo pode ser diferente do content ID; a validação real é
+   criptográfica.
+3. O RAP é convertido em klicensee com `RAP_KEY`, `RAP_PBOX`, `RAP_E1` e
+   `RAP_E2`.
+4. Esse klicensee decripta o `EBOOT.BIN` NPDRM e gera o sidecar
+   `key.edat.rifkey`.
+5. O RAP também é instalado em `exdata` para o runtime.
 
-## Safety
+Um RAP incompatível falha na decriptação do EBOOT. O jogo não é marcado como
+pronto.
 
-- Never commit a keys file. `.gitignore` excludes `*.keys`, and
-  `tools/security/scan_release.py` fails on keys files and on known key values.
-- Do not attach your keys file to bug reports. The launcher's diagnostic export
-  and the Android log viewer do not include it.
+## Runtime
+
+O leitor EDAT/SDAT do runtime continua lendo constantes de plataforma pelo
+arquivo apontado em `PS3RECOMP_KEYS_FILE`. Esse arquivo é gerado pelo próprio
+aplicativo (`Cache/platform_runtime.ini` no desktop,
+`platform_runtime.ini` no Android). O usuário não o seleciona.
+
+## Segurança
+
+- Nunca faça commit das fontes baixadas do `key_vault`, do INI gerado nem de
+  qualquer arquivo de keys. O `.gitignore` exclui `*.keys`, e
+  `tools/security/scan_release.py` falha se encontrar arquivos de keys ou
+  valores conhecidos.
+- Não anexe o material interno a relatórios de bug. A exportação de
+  diagnóstico do launcher e o visualizador de log do Android não o incluem.
+- Os valores nunca são escritos em logs.

@@ -1,16 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="subtitle">Alpha 1 · v%1$s</string>
-    <string name="disclaimer">Projeto de fãs não oficial, sem afiliação com SEGA ou Sony. Você precisa da sua própria cópia de Sonic the Hedgehog 4: Episode I (EU, NPEB00153), da licença .rap e do seu próprio arquivo de chaves do PS3. Nenhum arquivo do jogo ou chave é incluído.</string>
+    <string name="subtitle">Beta · v%1$s</string>
+    <string name="disclaimer">Projeto de fãs não oficial, sem afiliação com SEGA ou Sony. Você precisa da sua própria cópia de Sonic the Hedgehog 4: Episode I (EU, NPEB00153) e da licença .rap. Nenhum arquivo do jogo é incluído.</string>
 
     <string name="setup_title">Configuração inicial</string>
     <string name="replace_title">Substituir arquivos do jogo</string>
-    <string name="step_keys">1. Arquivo de chaves</string>
-    <string name="keys_missing">Nenhum arquivo de chaves carregado</string>
-    <string name="keys_ok">Arquivo de chaves carregado</string>
-    <string name="select_keys">Selecionar arquivo de chaves</string>
-    <string name="replace_keys">Trocar arquivo de chaves</string>
-    <string name="step_game">2. Arquivos do jogo</string>
+    <string name="step_game">Arquivos do jogo</string>
     <string name="mode_zip">ZIP (PKG + RAP)</string>
     <string name="mode_separate">PKG e RAP separados</string>
     <string name="select_zip">Selecionar ZIP</string>
@@ -27,7 +22,7 @@
     <string name="reimport">Substituir arquivos do jogo</string>
     <string name="clear_data">Limpar todos os dados</string>
     <string name="clear_confirm_title">Limpar todos os dados?</string>
-    <string name="clear_confirm_msg">Isto apaga o jogo preparado, seus saves e o arquivo de chaves guardado. Não dá para desfazer.</string>
+    <string name="clear_confirm_msg">Isto apaga o jogo preparado e seus saves. Não dá para desfazer.</string>
     <string name="clear_done">Todos os dados foram apagados</string>
     <string name="confirm_delete">Apagar</string>
     <string name="dismiss">Cancelar</string>
@@ -50,16 +45,30 @@
     <string name="prep_ok">Jogo preparado</string>
     <string name="low_space">Espaço livre insuficiente: são necessários cerca de %1$d MB, há %2$d MB disponíveis.</string>
 
-    <string name="err_missing_keys">O arquivo de chaves não tem entradas necessárias para este jogo.</string>
-    <string name="err_invalid_keys">Não foi possível ler o arquivo de chaves.</string>
+    <string name="err_missing_keys">A fonte de material criptográfico da plataforma não pôde ser carregada. A primeira importação precisa de conexão com a rede.</string>
+    <string name="err_invalid_keys">Não foi possível ler a fonte de material criptográfico da plataforma.</string>
     <string name="err_invalid_pkg">O arquivo PKG é inválido ou está danificado.</string>
     <string name="err_unsupported_game">Jogo ou versão não suportados. Apenas Sonic the Hedgehog 4: Episode I EU (NPEB00153) é suportado.</string>
     <string name="err_invalid_rap">A licença .rap é inválida ou não pertence a este jogo.</string>
     <string name="err_hash_mismatch">O EBOOT decriptado não é a versão EU retail suportada.</string>
-    <string name="err_decrypt_failed">A decriptação falhou. Verifique o arquivo de chaves e a licença .rap.</string>
+    <string name="err_decrypt_failed">A decriptação falhou. Verifique o PKG e a licença .rap.</string>
     <string name="err_invalid_zip">O ZIP precisa conter os arquivos .pkg e .rap do jogo.</string>
     <string name="err_missing_files">Faltam arquivos do jogo no pacote.</string>
     <string name="err_cancelled">Cancelado.</string>
     <string name="err_io">Não foi possível ler ou gravar um arquivo.</string>
     <string name="err_generic">Erro inesperado.</string>
+    <string name="err_wrong_zip">Selecione um arquivo .zip que contenha o PKG e o RAP.</string>
+    <string name="err_wrong_pkg">Selecione um arquivo .pkg.</string>
+    <string name="err_wrong_rap">Selecione um arquivo de licença .rap.</string>
+    <string name="update_check">Verificar atualizações</string>
+    <string name="update_title">Atualizações</string>
+    <string name="update_checking">Verificando atualizações…</string>
+    <string name="update_none">Nenhuma Beta mais recente está disponível.</string>
+    <string name="update_available">A versão %1$s está disponível.\n\n%2$s</string>
+    <string name="update_install">Baixar e instalar</string>
+    <string name="update_downloading">Baixando e verificando o APK…</string>
+    <string name="update_bad_hash">O APK baixado falhou na verificação SHA-256 e foi descartado.</string>
+    <string name="update_bad_signature">A atualização está assinada com outra chave. O aplicativo instalado foi mantido. Desinstale somente se aceitar perder os dados desta instalação.</string>
+    <string name="update_need_permission">Permita instalações a partir deste aplicativo e tente atualizar novamente.</string>
+    <string name="update_failed">A atualização falhou: %1$s</string>
 </resources>

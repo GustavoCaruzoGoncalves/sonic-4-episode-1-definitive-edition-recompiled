@@ -1,0 +1,11 @@
+{
+  "ps3recomp": {
+    "commit": "f4ef570f3ceda6678d96a1f0ebfc99884148ab50"
+  },
+  "graphics_backend": {
+    "vulkan": true,
+    "opengl": true,
+    "opengl_es": false
+  },
+  "platform": "linux"
+}

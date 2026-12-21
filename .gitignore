@@ -1,5 +1,8 @@
 # Build output
 /build/
+runtime/linux/ps3-native/build/
+runtime/linux/ps3-native/external/ps3recomp/build/
+runtime/linux/ps3-native/external/ps3recomp/ps3recomp_boot_smoke
 target/
 android/.gradle/
 android/app/build/
@@ -16,6 +19,12 @@ android/local.properties
 *.dll
 *.lib
 *.zip
+*.tar.gz
+*.AppImage
+*.deb
+*.rpm
+docs/evidence/
+*.partial
 
 # IDE
 .idea/

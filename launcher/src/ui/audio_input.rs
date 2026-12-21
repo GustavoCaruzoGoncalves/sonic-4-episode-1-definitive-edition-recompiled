@@ -1,29 +1,27 @@
 use crate::app::LauncherApp;
 use crate::config::EnterButton;
+use crate::i18n;
 use crate::ui::theme;
 use eframe::egui::{self, Pos2, RichText, Stroke, Vec2};
 
 pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
-    theme::section_heading(
-        ui,
-        "Áudio & Controles",
-        "Configurações conectadas diretamente a cellAudio e cellPad, com detecção e teste em tempo real de controles SDL / XInput.",
-    );
+    let title = i18n::t("audio.title");
+    let subtitle = i18n::t("audio.subtitle");
+    theme::section_heading(ui, &title, &subtitle);
 
     let mut changed = false;
 
     ui.columns(2, |cols| {
-        // Left: Audio Settings
         theme::card_frame().show(&mut cols[0], |ui| {
-            ui.label(RichText::new("Áudio (cellAudio)").size(16.0).strong());
+            ui.label(RichText::new(i18n::t("audio.section")).size(16.0).strong());
             ui.add_space(8.0);
 
             if ui
                 .checkbox(
                     &mut app.config.global_audio.enabled,
-                    "Habilitar Saída de Áudio",
+                    i18n::t("audio.enable"),
                 )
-                .on_hover_text("Quando desativado, define PS3_NO_AUDIO=1 no runtime.")
+                .on_hover_text(i18n::t("audio.enable_hint"))
                 .changed()
             {
                 changed = true;
@@ -31,7 +29,7 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
             ui.add_enabled_ui(app.config.global_audio.enabled, |ui| {
                 if ui
-                    .checkbox(&mut app.config.global_audio.muted, "Silenciar (Mute — PS3_MUTE=1)")
+                    .checkbox(&mut app.config.global_audio.muted, i18n::t("audio.mute"))
                     .changed()
                 {
                     changed = true;
@@ -39,13 +37,13 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.label("Buffer / Latência (ms):");
+                    ui.label(i18n::t("audio.buffer"));
                     if ui
                         .add(
                             egui::Slider::new(&mut app.config.global_audio.buffer_ms, 0..=120)
                                 .suffix(" ms"),
                         )
-                        .on_hover_text("0 = Automático (padrão do runtime). Define PS3_AUDIO_BUF_MS.")
+                        .on_hover_text(i18n::t("audio.buffer_hint"))
                         .changed()
                     {
                         changed = true;
@@ -55,9 +53,9 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 if ui
                     .checkbox(
                         &mut app.config.global_audio.downmixer_enabled,
-                        "Downmixer Experimental (Recomendado para Sonic 4 EU)",
+                        i18n::t("audio.downmix"),
                     )
-                    .on_hover_text("Define PS3RECOMP_AUDIO_EXPERIMENTAL_DOWNMIXER1=1.")
+                    .on_hover_text(i18n::t("audio.downmix_hint"))
                     .changed()
                 {
                     changed = true;
@@ -66,25 +64,26 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
             ui.add_space(8.0);
             ui.label(
-                RichText::new(
-                    "Nota: seleção manual de dispositivo de saída e volume fino dentro do processo ainda não são expostos pelo cellAudio; use o mixer de volume do Windows.",
-                )
-                .size(11.5)
-                .color(theme::TEXT_MUTED),
+                RichText::new(i18n::t("audio.note"))
+                    .size(11.5)
+                    .color(theme::TEXT_MUTED),
             );
         });
 
-        // Right: Input Settings
         theme::card_frame().show(&mut cols[1], |ui| {
-            ui.label(RichText::new("Controles & Teclado (cellPad)").size(16.0).strong());
+            ui.label(
+                RichText::new(i18n::t("audio.input_section"))
+                    .size(16.0)
+                    .strong(),
+            );
             ui.add_space(8.0);
 
             if ui
                 .checkbox(
                     &mut app.config.global_input.keyboard_enabled,
-                    "Habilitar Controle via Teclado",
+                    i18n::t("audio.keyboard"),
                 )
-                .on_hover_text("Quando desativado, define PAD_NO_KEYBOARD=1.")
+                .on_hover_text(i18n::t("audio.keyboard_hint"))
                 .changed()
             {
                 changed = true;
@@ -92,7 +91,7 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label("Botão de Confirmação:");
+                ui.label(i18n::t("audio.enter"));
                 egui::ComboBox::from_id_salt("enter_btn")
                     .selected_text(app.config.global_input.enter_button.label_pt())
                     .show_ui(ui, |ui| {
@@ -119,22 +118,19 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     });
             })
             .response
-            .on_hover_text("Define PS3_ENTER_BUTTON (cross ou circle).");
+            .on_hover_text(i18n::t("audio.enter_hint"));
 
             ui.add_space(8.0);
             ui.label(
-                RichText::new(
-                    "Mapeamento customizado de botões e zona morta (deadzone) por software serão adicionados quando cellPad expor configuração por arquivo.",
-                )
-                .size(11.5)
-                .color(theme::TEXT_MUTED),
+                RichText::new(i18n::t("audio.mapping_note"))
+                    .size(11.5)
+                    .color(theme::TEXT_MUTED),
             );
         });
     });
 
     ui.add_space(14.0);
 
-    // Live XInput Controller Detection & Tester
     let snapshots = app.xinput.poll_all();
     let any_connected = snapshots.iter().any(|s| s.connected);
     if any_connected {
@@ -147,25 +143,21 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
     theme::card_frame().show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Detecção & Teste de Controle ao Vivo")
-                    .size(16.0)
-                    .strong(),
-            );
+            ui.label(RichText::new(i18n::t("audio.live")).size(16.0).strong());
             let connected_count = snapshots.iter().filter(|s| s.connected).count();
             if connected_count > 0 {
                 theme::status_badge(
                     ui,
-                    &format!("{} controle(s) conectado(s)", connected_count),
+                    i18n::tf("audio.connected_n", &[("n", &connected_count.to_string())]),
                     theme::EMERALD_OK,
                 );
             } else {
                 theme::status_badge(
                     ui,
                     if cfg!(target_os = "linux") {
-                        "Nenhum controle em /dev/input/js*"
+                        i18n::t("audio.none_linux")
                     } else {
-                        "Nenhum controle XInput detectado"
+                        i18n::t("audio.none_win")
                     },
                     theme::TEXT_MUTED,
                 );
@@ -177,17 +169,17 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
             for slot in 0..4u32 {
                 let s = &snapshots[slot as usize];
                 let lbl = if s.connected {
-                    format!(
-                        "Controle {} ({})",
-                        slot + 1,
-                        if s.name.is_empty() {
-                            "Conectado"
-                        } else {
-                            s.name.as_str()
-                        }
+                    let name = if s.name.is_empty() {
+                        i18n::t("audio.connected")
+                    } else {
+                        s.name.clone()
+                    };
+                    i18n::tf(
+                        "audio.slot_named",
+                        &[("n", &(slot + 1).to_string()), ("name", &name)],
                     )
                 } else {
-                    format!("Slot {} (Vazio)", slot + 1)
+                    i18n::tf("audio.slot_empty", &[("n", &(slot + 1).to_string())])
                 };
                 if ui
                     .selectable_label(app.config.global_input.selected_controller_slot == slot, lbl)
@@ -203,13 +195,23 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
         let active = &snapshots[app.config.global_input.selected_controller_slot.min(3) as usize];
         if active.connected {
             ui.horizontal(|ui| {
-                draw_stick_pad(ui, "Analógico Esquerdo", active.thumb_lx, active.thumb_ly);
+                draw_stick_pad(
+                    ui,
+                    &i18n::t("audio.left_stick"),
+                    active.thumb_lx,
+                    active.thumb_ly,
+                );
                 ui.add_space(16.0);
-                draw_stick_pad(ui, "Analógico Direito", active.thumb_rx, active.thumb_ry);
+                draw_stick_pad(
+                    ui,
+                    &i18n::t("audio.right_stick"),
+                    active.thumb_rx,
+                    active.thumb_ry,
+                );
                 ui.add_space(16.0);
 
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("Gatilhos (Triggers)").strong());
+                    ui.label(RichText::new(i18n::t("audio.triggers")).strong());
                     ui.add(
                         egui::ProgressBar::new(active.left_trigger as f32 / 255.0)
                             .text(format!("LT / L2: {}", active.left_trigger))
@@ -229,28 +231,35 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
                         );
                     }
                     ui.label(
-                        RichText::new(format!(
-                            "SDL bruto LX {:+6} LY {:+6} RX {:+6} RY {:+6}",
-                            active.raw_lx, active.raw_ly, active.raw_rx, active.raw_ry
+                        RichText::new(i18n::tf(
+                            "audio.raw_sdl",
+                            &[
+                                ("lx", &format!("{:+6}", active.raw_lx)),
+                                ("ly", &format!("{:+6}", active.raw_ly)),
+                                ("rx", &format!("{:+6}", active.raw_rx)),
+                                ("ry", &format!("{:+6}", active.raw_ry)),
+                            ],
                         ))
                         .size(12.0)
                         .color(theme::TEXT_SECONDARY),
                     );
                     ui.label(
-                        RichText::new(format!(
-                            "Eventos: {:.0} Hz • idade da leitura: {:.1} ms",
-                            active.event_hz, active.poll_age_ms
+                        RichText::new(i18n::tf(
+                            "audio.events",
+                            &[
+                                ("hz", &format!("{:.0}", active.event_hz)),
+                                ("ms", &format!("{:.1}", active.poll_age_ms)),
+                            ],
                         ))
                         .size(12.0)
                         .color(theme::TEXT_SECONDARY),
                     );
                     ui.add_space(8.0);
                     let pressed = active.pressed_labels();
-                    ui.label(RichText::new("Botões Pressionados:").strong());
+                    ui.label(RichText::new(i18n::t("audio.pressed")).strong());
                     if pressed.is_empty() {
                         ui.label(
-                            RichText::new("Nenhum botão pressionado — teste apertando no controle.")
-                                .color(theme::TEXT_MUTED),
+                            RichText::new(i18n::t("audio.none_pressed")).color(theme::TEXT_MUTED),
                         );
                     } else {
                         ui.horizontal_wrapped(|ui| {
@@ -263,10 +272,7 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
             });
         } else {
             ui.label(
-                RichText::new(
-                    "Conecte um controle reconhecido pelo SDL (USB, Bluetooth ou dongle) para testar analógicos, gatilhos e botões em tempo real.",
-                )
-                .color(theme::TEXT_SECONDARY),
+                RichText::new(i18n::t("audio.connect_hint")).color(theme::TEXT_SECONDARY),
             );
         }
     });
@@ -286,20 +292,20 @@ fn draw_stick_pad(ui: &mut egui::Ui, label: &str, raw_x: i16, raw_y: i16) {
         let radius = 42.0;
 
         p.circle_filled(center, radius, theme::BG_DEEP);
-        p.circle_stroke(center, radius, Stroke::new(1.2, theme::BORDER_SUBTLE));
+        p.circle_stroke(center, radius, Stroke::new(1.2_f32, theme::BORDER_SUBTLE));
         p.line_segment(
             [
                 Pos2::new(center.x - radius, center.y),
                 Pos2::new(center.x + radius, center.y),
             ],
-            Stroke::new(1.0, theme::BORDER_SUBTLE),
+            Stroke::new(1.0_f32, theme::BORDER_SUBTLE),
         );
         p.line_segment(
             [
                 Pos2::new(center.x, center.y - radius),
                 Pos2::new(center.x, center.y + radius),
             ],
-            Stroke::new(1.0, theme::BORDER_SUBTLE),
+            Stroke::new(1.0_f32, theme::BORDER_SUBTLE),
         );
 
         let nx = (raw_x as f32 / 32767.0).clamp(-1.0, 1.0);
@@ -309,6 +315,6 @@ fn draw_stick_pad(ui: &mut egui::Ui, label: &str, raw_x: i16, raw_y: i16) {
             center.y + ny * (radius - 6.0),
         );
         p.circle_filled(dot, 6.0, theme::ELECTRIC_BLUE);
-        p.circle_stroke(dot, 6.0, Stroke::new(1.5, theme::RING_GOLD));
+        p.circle_stroke(dot, 6.0, Stroke::new(1.5_f32, theme::RING_GOLD));
     });
 }

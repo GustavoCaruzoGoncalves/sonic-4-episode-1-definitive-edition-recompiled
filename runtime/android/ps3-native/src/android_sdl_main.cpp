@@ -202,7 +202,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     set_default("PS3_FLASH3_ROOT", path);
     snprintf(path, sizeof path, "%s/vfs", root);
     set_default("PS3_VFS_ROOT", path);
-    snprintf(path, sizeof path, "%s/user.keys", root);
+    snprintf(path, sizeof path, "%s/platform_runtime.ini", root);
     if (access(path, R_OK) == 0) set_default("PS3RECOMP_KEYS_FILE", path);
     snprintf(path, sizeof path, "%s/spirv_cache", root);
     mkdir(path, 0755);

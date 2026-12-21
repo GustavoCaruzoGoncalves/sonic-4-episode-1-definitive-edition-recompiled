@@ -6,6 +6,7 @@ use std::sync::Mutex;
 
 #[derive(Debug, Clone, Default)]
 pub struct ControllerSnapshot {
+    #[allow(dead_code)]
     pub slot: u32,
     pub name: String,
     pub guid: String,
@@ -53,6 +54,7 @@ impl ControllerSnapshot {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
 struct XInputGamepad {
@@ -65,6 +67,7 @@ struct XInputGamepad {
     s_thumb_ry: i16,
 }
 
+#[cfg(not(target_os = "linux"))]
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
 struct XInputState {
@@ -72,10 +75,13 @@ struct XInputState {
     gamepad: XInputGamepad,
 }
 
+#[cfg(not(target_os = "linux"))]
 type FnXInputGetState = unsafe extern "system" fn(u32, *mut XInputState) -> u32;
 
 pub struct XInputPoller {
+    #[cfg(not(target_os = "linux"))]
     _lib: Option<Library>,
+    #[cfg(not(target_os = "linux"))]
     get_state: Option<FnXInputGetState>,
     #[cfg(target_os = "linux")]
     linux_pads: Mutex<Option<SdlGamepads>>,
@@ -112,6 +118,7 @@ struct SdlGamepads {
 
 impl XInputPoller {
     pub fn new() -> Self {
+        #[cfg(not(target_os = "linux"))]
         unsafe {
             for dll in ["xinput1_4.dll", "xinput9_1_0.dll", "xinput1_3.dll"] {
                 if let Ok(lib) = Library::new(dll) {
@@ -120,15 +127,15 @@ impl XInputPoller {
                         return Self {
                             _lib: Some(lib),
                             get_state: Some(func),
-                            #[cfg(target_os = "linux")]
-                            linux_pads: Mutex::new(None),
                         };
                     }
                 }
             }
         }
         Self {
+            #[cfg(not(target_os = "linux"))]
             _lib: None,
+            #[cfg(not(target_os = "linux"))]
             get_state: None,
             #[cfg(target_os = "linux")]
             linux_pads: Mutex::new(None),
@@ -179,6 +186,7 @@ impl XInputPoller {
                     thumb_ly: st.gamepad.s_thumb_ly,
                     thumb_rx: st.gamepad.s_thumb_rx,
                     thumb_ry: st.gamepad.s_thumb_ry,
+                    ..Default::default()
                 };
             }
         }
@@ -234,6 +242,23 @@ impl XInputPoller {
             let raw_ly = axis(1);
             let raw_rx = axis(2);
             let raw_ry = axis(3);
+            let sticks_u8 = [raw_lx, raw_ly, raw_rx, raw_ry]
+                .iter()
+                .all(|v| (0..=255).contains(v))
+                && [raw_lx, raw_ly, raw_rx, raw_ry]
+                    .iter()
+                    .any(|v| (64..=192).contains(v));
+            let to_i16 = |raw: i16| -> i16 {
+                if sticks_u8 {
+                    (((raw as i32) - 128) * 256).clamp(-32768, 32767) as i16
+                } else {
+                    raw
+                }
+            };
+            let lx = to_i16(raw_lx);
+            let ly = to_i16(raw_ly);
+            let rx = to_i16(raw_rx);
+            let ry = to_i16(raw_ry);
             let sample = (raw_lx, raw_ly, raw_rx, raw_ry, buttons);
             if sdl.last_axes[index] != sample {
                 sdl.event_marks.push(std::time::Instant::now());
@@ -249,10 +274,10 @@ impl XInputPoller {
                 buttons,
                 left_trigger: trigger(axis(4)),
                 right_trigger: trigger(axis(5)),
-                thumb_lx: raw_lx,
-                thumb_ly: raw_ly.saturating_neg(),
-                thumb_rx: raw_rx,
-                thumb_ry: raw_ry.saturating_neg(),
+                thumb_lx: lx,
+                thumb_ly: ly.saturating_neg(),
+                thumb_rx: rx,
+                thumb_ry: ry.saturating_neg(),
                 raw_lx,
                 raw_ly,
                 raw_rx,
@@ -294,7 +319,7 @@ impl SdlGamepads {
                  leftshoulder:b6,rightshoulder:b7,\
                  dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,\
                  leftx:a0,lefty:a1,rightx:a2,righty:a3,\
-                 lefttrigger:a4,righttrigger:a5,\
+                 lefttrigger:a5,righttrigger:a4,\
                  platform:Linux,",
             )
             .ok()?;
@@ -359,11 +384,14 @@ impl SdlGamepads {
             }
             let already = self.pads.iter().any(|(open, _, _)| *open == pad);
             if already {
+                // SDL_GameControllerOpen increments the refcount even when the
+                // same pointer is already tracked. Drop the extra reference.
+                unsafe { (self.close)(pad) };
                 continue;
             }
             let name = unsafe { (self.name)(pad) };
             let name = if name.is_null() {
-                format!("Controle {index}")
+                crate::i18n::tf("input.unnamed", &[("index", &index.to_string())])
             } else {
                 unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned()
             };

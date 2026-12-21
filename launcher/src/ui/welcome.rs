@@ -1,4 +1,5 @@
 use crate::app::{LauncherApp, NavTab};
+use crate::i18n;
 use crate::ui::theme;
 use eframe::egui::{self, RichText, Vec2};
 
@@ -15,16 +16,20 @@ pub fn render_welcome(app: &mut LauncherApp, ui: &mut egui::Ui) {
         theme::status_badge(ui, platform_badge(), theme::ELECTRIC_BLUE);
         ui.add_space(10.0);
         ui.label(
-            RichText::new("Bem-vindo ao Sonic 4 Recomp Launcher")
+            RichText::new(i18n::t("welcome.title"))
                 .size(28.0)
                 .strong()
                 .color(theme::TEXT_PRIMARY),
         );
         ui.add_space(4.0);
         ui.label(
-            RichText::new(platform_welcome_desc())
-                .size(14.0)
-                .color(theme::TEXT_SECONDARY),
+            RichText::new(if cfg!(target_os = "linux") {
+                i18n::t("welcome.linux")
+            } else {
+                i18n::t("welcome.windows")
+            })
+            .size(14.0)
+            .color(theme::TEXT_SECONDARY),
         );
     });
 
@@ -32,44 +37,50 @@ pub fn render_welcome(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
     ui.columns(3, |cols| {
         theme::card_frame().show(&mut cols[0], |ui| {
-            theme::status_badge(ui, "PASSO 1", theme::ELECTRIC_BLUE);
+            theme::status_badge(
+                ui,
+                i18n::tf("welcome.step_n", &[("n", "1")]),
+                theme::ELECTRIC_BLUE,
+            );
             ui.add_space(8.0);
-            ui.label(RichText::new("Importar Jogo Original").size(16.0).strong());
+            ui.label(RichText::new(i18n::t("welcome.step1")).size(16.0).strong());
             ui.add_space(4.0);
             ui.label(
-                RichText::new(
-                    "Selecione um .ZIP com o .PKG e o .RAP, ou o .PKG da edição EU (NPEB00153) obtida legalmente, e o seu arquivo de chaves.",
-                )
-                .size(13.0)
-                .color(theme::TEXT_SECONDARY),
+                RichText::new(i18n::t("welcome.step1d"))
+                    .size(13.0)
+                    .color(theme::TEXT_SECONDARY),
             );
         });
 
         theme::card_frame().show(&mut cols[1], |ui| {
-            theme::status_badge(ui, "PASSO 2", theme::RING_GOLD);
+            theme::status_badge(
+                ui,
+                i18n::tf("welcome.step_n", &[("n", "2")]),
+                theme::RING_GOLD,
+            );
             ui.add_space(8.0);
-            ui.label(RichText::new("Licença .RAP Local").size(16.0).strong());
+            ui.label(RichText::new(i18n::t("welcome.step2")).size(16.0).strong());
             ui.add_space(4.0);
             ui.label(
-                RichText::new(
-                    "Forneça seu arquivo .RAP correspondente (EP0177-NPEB00153_00-SONICDL000000000.rap). Ele permanece 100% local.",
-                )
-                .size(13.0)
-                .color(theme::TEXT_SECONDARY),
+                RichText::new(i18n::t("welcome.step2d"))
+                    .size(13.0)
+                    .color(theme::TEXT_SECONDARY),
             );
         });
 
         theme::card_frame().show(&mut cols[2], |ui| {
-            theme::status_badge(ui, "PASSO 3", theme::EMERALD_OK);
+            theme::status_badge(
+                ui,
+                i18n::tf("welcome.step_n", &[("n", "3")]),
+                theme::EMERALD_OK,
+            );
             ui.add_space(8.0);
-            ui.label(RichText::new("Configurar & Jogar").size(16.0).strong());
+            ui.label(RichText::new(i18n::t("welcome.step3")).size(16.0).strong());
             ui.add_space(4.0);
             ui.label(
-                RichText::new(
-                    "Ajuste resolução, modo de exibição, VSync/Present Mode, áudio e controle — e jogue com desempenho nativo.",
-                )
-                .size(13.0)
-                .color(theme::TEXT_SECONDARY),
+                RichText::new(i18n::t("welcome.step3d"))
+                    .size(13.0)
+                    .color(theme::TEXT_SECONDARY),
             );
         });
     });
@@ -79,25 +90,25 @@ pub fn render_welcome(app: &mut LauncherApp, ui: &mut egui::Ui) {
     theme::card_frame().show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(
-                RichText::new("GPU Detectada:")
+                RichText::new(i18n::t("welcome.gpu"))
                     .strong()
                     .color(theme::TEXT_SECONDARY),
             );
             ui.label(RichText::new(app.hardware.primary_gpu_name()).strong());
             ui.separator();
             ui.label(
-                RichText::new("Vulkan:")
+                RichText::new(i18n::t("welcome.vulkan"))
                     .strong()
                     .color(theme::TEXT_SECONDARY),
             );
             if app.hardware.vulkan_available {
-                theme::status_badge(ui, "Operacional", theme::EMERALD_OK);
+                theme::status_badge(ui, i18n::t("welcome.ok"), theme::EMERALD_OK);
             } else {
-                theme::status_badge(ui, "Indisponível", theme::ERR_CRIMSON);
+                theme::status_badge(ui, i18n::t("welcome.unavailable"), theme::ERR_CRIMSON);
             }
             ui.separator();
             ui.label(
-                RichText::new("Monitor:")
+                RichText::new(i18n::t("welcome.monitor"))
                     .strong()
                     .color(theme::TEXT_SECONDARY),
             );
@@ -113,7 +124,7 @@ pub fn render_welcome(app: &mut LauncherApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         if ui
             .add(theme::gold_button(
-                "Iniciar Assistente de Importação",
+                &i18n::t("home.import"),
                 Vec2::new(280.0, 44.0),
             ))
             .clicked()
@@ -125,7 +136,7 @@ pub fn render_welcome(app: &mut LauncherApp, ui: &mut egui::Ui) {
         ui.add_space(8.0);
         if ui
             .add(theme::primary_button(
-                "Ir para Tela Principal",
+                &i18n::t("welcome.goto_home"),
                 Vec2::new(200.0, 44.0),
             ))
             .clicked()
@@ -137,32 +148,12 @@ pub fn render_welcome(app: &mut LauncherApp, ui: &mut egui::Ui) {
     });
 }
 
-#[cfg(target_os = "windows")]
-fn platform_badge() -> &'static str {
-    "WINDOWS NATIVE RECOMPILATION"
-}
-
-#[cfg(target_os = "linux")]
-fn platform_badge() -> &'static str {
-    "LINUX NATIVE PORT"
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-fn platform_badge() -> &'static str {
-    "NATIVE RECOMPILATION"
-}
-
-#[cfg(target_os = "windows")]
-fn platform_welcome_desc() -> &'static str {
-    "Sonic the Hedgehog 4: Episode I — EU Retail (NPEB00153) nativo para Windows x86-64 com Vulkan."
-}
-
-#[cfg(target_os = "linux")]
-fn platform_welcome_desc() -> &'static str {
-    "Sonic the Hedgehog 4: Episode I — EU Retail (NPEB00153) nativo para Linux x86-64 com Vulkan/OpenGL."
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-fn platform_welcome_desc() -> &'static str {
-    "Sonic the Hedgehog 4: Episode I — EU Retail (NPEB00153) nativo para a sua plataforma com Vulkan/OpenGL."
+fn platform_badge() -> String {
+    if cfg!(target_os = "windows") {
+        i18n::t("welcome.badge_windows")
+    } else if cfg!(target_os = "linux") {
+        i18n::t("welcome.badge_linux")
+    } else {
+        "NATIVE RECOMPILATION".to_string()
+    }
 }

@@ -18,8 +18,8 @@ final class PrepNative {
      */
     static native String prepare(int zipFd, int pkgFd, int rapFd, String keysPath, String outDir, Listener listener);
 
-    /** Returns "OK:..." when the keys file has every section the import needs. */
-    static native String checkKeys(String keysPath);
+    /** Returns "OK:..." when the platform crypto source can be loaded. */
+    static native String checkKeys(String cacheDir);
 
     static native void cancel();
 

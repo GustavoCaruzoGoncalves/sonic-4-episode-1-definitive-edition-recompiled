@@ -1,0 +1,15 @@
+#pragma once
+
+/* Title shown in the Vulkan window. */
+#define PS3_GAME_TITLE "Sonic 4 Episode I"
+
+/* Graphics backend name (matches the build configuration). */
+#if defined(PS3RECOMP_RSX_VULKAN)
+#  define RSX_BACKEND_NAME "Vulkan"
+#elif defined(PS3RECOMP_RSX_OPENGL)
+#  define RSX_BACKEND_NAME "OpenGL"
+#elif defined(PS3RECOMP_RSX_OPENGL_ES)
+#  define RSX_BACKEND_NAME "OpenGL ES"
+#else
+#  define RSX_BACKEND_NAME "null (headless)"
+#endif
