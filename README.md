@@ -3,7 +3,7 @@
 An unofficial, fan-made native recompilation of **Sonic the Hedgehog 4: Episode I**
 (PlayStation 3, EU, `NPEB00153`) for **Windows x64**, **Linux x86-64** and **Android ARM64**.
 
-> **Beta (`0.9.0-beta.1`).** This version is still in development. Expect bugs,
+> **Beta (`0.9.0-beta.2`).** This version is still in development. Expect bugs,
 > crashes and missing features. Read [Known issues](#known-issues) and
 > [CHANGELOG.md](CHANGELOG.md) before installing.
 
@@ -52,19 +52,19 @@ Beta builds are published as a single prerelease on the [Releases](../../release
 
 ### Linux
 
-- `Sonic4-Recompiled-Linux-x86_64-Portable-v0.9.0-beta.1.tar.gz` — portable
-- `Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.AppImage` — portable, simpler to run
-- `Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.deb` — Debian, Ubuntu, Linux Mint
-- `Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.rpm` — Fedora and compatible distributions
+- `Sonic4-Recompiled-Linux-x86_64-Portable-v0.9.0-beta.2.tar.gz` — portable
+- `Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.AppImage` — portable, simpler to run
+- `Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.deb` — Debian, Ubuntu, Linux Mint
+- `Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.rpm` — Fedora and compatible distributions
 
 ### Windows
 
-- `Sonic4-Recompiled-Windows-x64-Portable-v0.9.0-beta.1.zip` — portable
-- `Sonic4-Recompiled-Windows-x64-Setup-v0.9.0-beta.1.exe` — per-user installer
+- `Sonic4-Recompiled-Windows-x64-Portable-v0.9.0-beta.2.zip` — portable
+- `Sonic4-Recompiled-Windows-x64-Setup-v0.9.0-beta.2.exe` — per-user installer
 
 ### Android
 
-- `Sonic4-Recompiled-Android-ARM64-v0.9.0-beta.1.apk`
+- `Sonic4-Recompiled-Android-ARM64-v0.9.0-beta.2.apk`
 
 The release includes `SHA256SUMS.txt`.
 

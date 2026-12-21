@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.9.0-beta.2 — Beta
+
+RecompLauncher integration for the existing PKG + RAP flow.
 
 ### Added
 
 - RecompLauncher support: `recomplauncher.json`, headless `--recomplauncher-prepare` and `--recomplauncher-play`, hosted data under `RECOMPLAUNCHER_DATA`, launcher settings, save backup paths, and the Android save door.
 - When RecompLauncher starts the game, the built-in updater stays off.
+- Windows, Linux and AppImage packages ship `recomplauncher.json`.
 
 ## 0.9.0-beta.1 — Beta
 

@@ -127,10 +127,7 @@ folder, and only to RecompLauncher.
 - Online / PSN features do not work.
 - There is no verified Redump CRC list, so the JSON does not declare `dumps`.
 - Mods are not supported.
-- The published `v0.9.0-beta.1` binaries were built before this integration.
-  Players receive Easy Setup only after a new release ships the JSON and the
-  prepare/play flags.
-- Android save-door support needs a newly signed APK. Signing secrets were not
-  available in this workspace.
 - Store listing changes for Beta filenames, Linux and the Easy Setup ticks
   depend on RecompLauncher review after the matching release is published.
+- Easy Setup, launcher settings and save backups appear for players only after
+  that review accepts a release that contains `recomplauncher.json`.

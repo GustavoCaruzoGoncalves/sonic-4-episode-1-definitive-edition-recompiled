@@ -6,7 +6,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
 !ifndef VERSION
-  !define VERSION "0.9.0-beta.1"
+  !define VERSION "0.9.0-beta.2"
 !endif
 !ifndef STAGE
   !define STAGE "..\..\build\windows-pack\portable"

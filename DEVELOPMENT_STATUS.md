@@ -1,6 +1,6 @@
 # Development status
 
-State of `0.9.0-beta.1`. This page lists what was tested, what was not, and the
+State of `0.9.0-beta.2`. This page lists what was tested, what was not, and the
 known technical debt. "Tested" means it was run on the machine named here for
 this Beta; nothing else is implied.
 
@@ -13,9 +13,9 @@ this Beta; nothing else is implied.
 | Import | ZIP or PKG + RAP | ZIP or PKG + RAP | ZIP or PKG + RAP |
 | User data | `%LOCALAPPDATA%\Sonic4Recomp` | `~/.local/share/Sonic4Recomp` | app-private storage |
 
-All platforms are published in a single GitHub prerelease, `v0.9.0-beta.1`.
+All platforms are published in a single GitHub prerelease, `v0.9.0-beta.2`.
 
-## Test results for 0.9.0-beta.1
+## Test results for 0.9.0-beta.2
 
 ### Linux Mint 22.3, kernel 7.0.0-44-generic, Ryzen 7 5700X, RTX 5060
 
@@ -30,7 +30,7 @@ All platforms are published in a single GitHub prerelease, `v0.9.0-beta.1`.
 
 ### Windows packaging on this Linux host
 
-- The Windows launcher `0.9.0-beta.1` was cross-compiled.
+- The Windows launcher `0.9.0-beta.2` was cross-compiled.
 - Portable ZIP and NSIS installer were produced.
 - Under Wine, the installer installed to `%LOCALAPPDATA%\Programs\Sonic4Recomp`, the launcher started, uninstall removed the program, user data remained, and reinstall succeeded.
 - A clean Windows 10/11 machine or VM was **not** available. Game import and game execution on Windows were **not** retested in this Beta cycle.
@@ -38,7 +38,7 @@ All platforms are published in a single GitHub prerelease, `v0.9.0-beta.1`.
 
 ### Android
 
-- Signed ARM64 APK built: `versionName 0.9.0-beta.1`, `versionCode 90001`.
+- Signed ARM64 APK built: `versionName 0.9.0-beta.2`, `versionCode 90002`.
 - APK signature verified.
 - The Poco F7 was **not connected** during this cycle, so install, update-over-existing, PKG+RAP import and game start on device were **not** retested now.
 - The existing phone app was not uninstalled.

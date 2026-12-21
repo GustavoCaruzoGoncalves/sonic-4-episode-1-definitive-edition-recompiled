@@ -16,21 +16,21 @@ Updating or uninstalling the launcher **does not delete** settings, the game lib
 
 ## Linux portable
 
-1. Download `Sonic4-Recompiled-Linux-x86_64-Portable-v0.9.0-beta.1.tar.gz`.
+1. Download `Sonic4-Recompiled-Linux-x86_64-Portable-v0.9.0-beta.2.tar.gz`.
 2. Extract it and run `Sonic4RecompLauncher`.
 3. If the game does not start, run `./check-deps.sh`.
 
 ## Linux AppImage
 
 ```bash
-chmod +x Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.AppImage
-./Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.AppImage
+chmod +x Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.AppImage
+./Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.AppImage
 ```
 
 ## Linux Debian / Ubuntu / Mint
 
 ```bash
-sudo apt install ./Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.deb
+sudo apt install ./Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.deb
 ```
 
 The launcher appears in the menu as **Sonic 4 Recompiled**.
@@ -46,22 +46,22 @@ sudo apt remove sonic4-recompiled
 ## Linux Fedora
 
 ```bash
-sudo dnf install ./Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.1.rpm
+sudo dnf install ./Sonic4-Recompiled-Linux-x86_64-v0.9.0-beta.2.rpm
 ```
 
 Dependencies: `SDL2`, `vulkan-loader`, `mesa-libGL`, `spirv-cross`.
 
 ## Windows portable
 
-Extract `Sonic4-Recompiled-Windows-x64-Portable-v0.9.0-beta.1.zip` and open `Sonic4RecompLauncher.exe`.
+Extract `Sonic4-Recompiled-Windows-x64-Portable-v0.9.0-beta.2.zip` and open `Sonic4RecompLauncher.exe`.
 
 ## Windows installer
 
-Run `Sonic4-Recompiled-Windows-x64-Setup-v0.9.0-beta.1.exe`. Installation is per-user, into `%LOCALAPPDATA%\Programs\Sonic4Recomp`, with a Start-menu shortcut. Uninstall removes the program and keeps `%LOCALAPPDATA%\Sonic4Recomp`.
+Run `Sonic4-Recompiled-Windows-x64-Setup-v0.9.0-beta.2.exe`. Installation is per-user, into `%LOCALAPPDATA%\Programs\Sonic4Recomp`, with a Start-menu shortcut. Uninstall removes the program and keeps `%LOCALAPPDATA%\Sonic4Recomp`.
 
 ## Android
 
-Install `Sonic4-Recompiled-Android-ARM64-v0.9.0-beta.1.apk`. Later updates need the same signature. If the signature differs, the app reports the error and **does not** uninstall the existing version.
+Install `Sonic4-Recompiled-Android-ARM64-v0.9.0-beta.2.apk`. Later updates need the same signature. If the signature differs, the app reports the error and **does not** uninstall the existing version.
 
 ## Import
 

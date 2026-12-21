@@ -1,6 +1,6 @@
 [package]
 name = "sonic4-prep"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 edition = "2021"
 description = "Shared game import and preparation for Sonic 4 Recomp (PKG, RAP, NPDRM SELF, ZIP). Contains no keys."
 license = "MIT"
