@@ -61,6 +61,7 @@
     <string name="err_wrong_pkg">Selecione um arquivo .pkg.</string>
     <string name="err_wrong_rap">Selecione um arquivo de licença .rap.</string>
     <string name="update_check">Verificar atualizações</string>
+    <string name="update_hosted">O RecompLauncher mantém este aplicativo atualizado.</string>
     <string name="update_title">Atualizações</string>
     <string name="update_checking">Verificando atualizações…</string>
     <string name="update_none">Nenhuma Beta mais recente está disponível.</string>

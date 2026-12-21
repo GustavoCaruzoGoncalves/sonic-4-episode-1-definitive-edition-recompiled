@@ -44,6 +44,7 @@ stage_common() {
     mkdir -p "$dest/Runtime" "$dest/LICENSES"
     install -m 0755 "$LAUNCHER_BIN" "$dest/Sonic4RecompLauncher"
     install -m 0755 "$RUNTIME_EXE" "$dest/Runtime/ps3-native"
+    install -m 0644 "$REPO_DIR/recomplauncher.json" "$dest/recomplauncher.json"
     install -m 0755 "$PACK_DIR/check-deps.sh" "$dest/check-deps.sh"
     cat > "$dest/version.json" <<EOF
 {
@@ -96,6 +97,19 @@ echo "=== AppImage ==="
 APPDIR="$WORKDIR/Sonic4Recompiled.AppDir"
 stage_common "$APPDIR/usr/bin" "linux-appimage"
 install -m 0755 "$PACK_DIR/AppRun" "$APPDIR/AppRun"
+install -m 0644 "$REPO_DIR/recomplauncher.json" "$APPDIR/recomplauncher.json"
+python3 - "$APPDIR/recomplauncher.json" "Sonic4-Recompiled-Linux-x86_64-v${VERSION}.AppImage" <<'PY'
+import json, sys
+path, appimage = sys.argv[1], sys.argv[2]
+data = json.load(open(path, encoding="utf-8"))
+for section in ("start", "prepare"):
+    programs = data.get(section, {}).get("program", [])
+    if appimage not in programs:
+        programs.insert(1, appimage)
+        data[section]["program"] = programs
+json.dump(data, open(path, "w", encoding="utf-8"), indent=2)
+open(path, "a", encoding="utf-8").write("\n")
+PY
 install -m 0644 "$PACK_DIR/sonic4-recompiled.desktop" "$APPDIR/sonic4-recompiled.desktop"
 # AppImage desktop Exec must be the AppRun target name.
 sed -i 's/^Exec=.*/Exec=Sonic4RecompLauncher/' "$APPDIR/sonic4-recompiled.desktop"

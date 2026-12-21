@@ -54,6 +54,7 @@ New-Item -ItemType Directory -Force (Join-Path $Stage "Runtime") | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $Stage "LICENSES") | Out-Null
 
 Copy-Item $LauncherExe (Join-Path $Stage "Sonic4RecompLauncher.exe")
+Copy-Item (Join-Path $RepoRoot "recomplauncher.json") (Join-Path $Stage "recomplauncher.json")
 Copy-Item $RuntimeExe (Join-Path $Stage "Runtime\ps3-native-module.exe")
 
 # OpenGL guest shaders import spirv-cross-c-shared.dll at process start.

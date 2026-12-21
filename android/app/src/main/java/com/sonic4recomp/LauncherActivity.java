@@ -112,9 +112,13 @@ public class LauncherActivity extends Activity {
         Button licenses = button(getString(R.string.licenses), BG, MUTED);
         licenses.setOnClickListener(v -> showLicenses());
         col.addView(licenses, fullWidth());
-        Button update = button(getString(R.string.update_check), BG, MUTED);
-        update.setOnClickListener(v -> UpdateChecker.check(this));
-        col.addView(update, fullWidth());
+        if (!hostedByRecompLauncher()) {
+            Button update = button(getString(R.string.update_check), BG, MUTED);
+            update.setOnClickListener(v -> UpdateChecker.check(this));
+            col.addView(update, fullWidth());
+        } else {
+            col.addView(text(getString(R.string.update_hosted), 12, MUTED, false));
+        }
         // targetSdk 35 is edge-to-edge: keep content clear of the system bars and cutout.
         scroll.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -157,9 +161,13 @@ public class LauncherActivity extends Activity {
         Button clear = button(getString(R.string.clear_data), CARD, ERROR);
         clear.setOnClickListener(v -> confirmClear());
         tools.addView(clear, fullWidth());
-        Button update = button(getString(R.string.update_check), CARD, Color.WHITE);
-        update.setOnClickListener(v -> UpdateChecker.check(this));
-        tools.addView(update, fullWidth());
+        if (!hostedByRecompLauncher()) {
+            Button update = button(getString(R.string.update_check), CARD, Color.WHITE);
+            update.setOnClickListener(v -> UpdateChecker.check(this));
+            tools.addView(update, fullWidth());
+        } else {
+            tools.addView(text(getString(R.string.update_hosted), 13, MUTED, false));
+        }
     }
 
     private void renderSetup(LinearLayout col) {
@@ -597,5 +605,10 @@ public class LauncherActivity extends Activity {
 
     private void space(LinearLayout parent, int dpH) {
         parent.addView(new View(this), new LinearLayout.LayoutParams(1, dp(dpH)));
+    }
+
+    private boolean hostedByRecompLauncher() {
+        Intent intent = getIntent();
+        return intent != null && "1".equals(intent.getStringExtra("RECOMPLAUNCHER"));
     }
 }

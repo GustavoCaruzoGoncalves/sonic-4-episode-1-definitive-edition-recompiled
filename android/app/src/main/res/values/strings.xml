@@ -62,6 +62,7 @@
     <string name="err_wrong_pkg">Select a .pkg file.</string>
     <string name="err_wrong_rap">Select a .rap license file.</string>
     <string name="update_check">Check for updates</string>
+    <string name="update_hosted">RecompLauncher keeps this app up to date.</string>
     <string name="update_title">Updates</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_none">No newer Beta is available.</string>

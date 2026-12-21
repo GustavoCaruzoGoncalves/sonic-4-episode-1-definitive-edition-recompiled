@@ -49,6 +49,7 @@ LAUNCHER_EXE="$REPO_DIR/launcher/target/x86_64-pc-windows-gnu/release/Sonic4Reco
 rm -rf "$STAGE"
 mkdir -p "$STAGE/Runtime" "$STAGE/LICENSES"
 cp "$LAUNCHER_EXE" "$STAGE/Sonic4RecompLauncher.exe"
+cp "$REPO_DIR/recomplauncher.json" "$STAGE/recomplauncher.json"
 cp "$RUNTIME_EXE" "$STAGE/Runtime/ps3-native-module.exe"
 if [[ -n "$SPIRV_DLL" ]]; then
     cp "$SPIRV_DLL" "$STAGE/Runtime/spirv-cross-c-shared.dll"

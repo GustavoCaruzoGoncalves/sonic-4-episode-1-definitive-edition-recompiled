@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="com.recomplauncher.app" />
+    </queries>
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00400000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
@@ -29,6 +32,12 @@
             android:authorities="com.sonic4recomp.updates"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <provider
+            android:name="com.recomplauncher.savedoor.RecompSaveDoor"
+            android:authorities="${applicationId}.recompsaves"
+            android:exported="true">
+            <meta-data android:name="recomplauncher.saves" android:value="{files}/dev_hdd0/home/00000001/savedata" />
+        </provider>
         <activity
             android:name=".Sonic4Activity"
             android:exported="false"
