@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same values as launcher/src/ui/theme.rs. -->
+<resources>
+    <color name="bg_deep">#FF090D1A</color>
+    <color name="bg_card">#FF12192E</color>
+    <color name="border_subtle">#FF222C4A</color>
+    <color name="sonic_blue">#FF1C5CEC</color>
+    <color name="electric_blue">#FF78AEFF</color>
+    <color name="text_primary">#FFF1F4FC</color>
+    <color name="text_secondary">#FFABB7D4</color>
+    <color name="icon_background">#FF123A9C</color>
+</resources>
