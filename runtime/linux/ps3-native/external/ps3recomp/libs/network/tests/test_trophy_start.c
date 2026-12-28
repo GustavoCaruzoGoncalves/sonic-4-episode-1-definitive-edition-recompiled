@@ -13,6 +13,11 @@ int spu_coh_is_reserved(uint32_t a) { (void)a; return 0; }
 void spu_coh_notify_write(uint32_t a) { (void)a; }
 void spu_lockline_lock(void) {}
 void spu_lockline_unlock(void) {}
+void (*g_ps3_guest_caller)(u32, u64, u64, u64, u64, u64, u64, u64, u64);
+s32 cellSysutilQueueGuestCallbackArgs(u32 opd, const u64 args[8])
+{
+    (void)opd; (void)args; return 0;
+}
 int main(void)
 {
     vm_base = calloc(1, 65536);

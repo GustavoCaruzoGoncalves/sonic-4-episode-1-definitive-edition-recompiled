@@ -18,14 +18,16 @@
  *
  * Layouts (SDK ABI):
  *   SceNpScoreRankData                                             128 bytes
- *     0 npId (36) | 36 onlineName (48) | 84 pcId | 88 serialRank | 92 rank
- *     96 highestRank | 104 scoreValue s64 | 112 hasGameData | 120 recordDate u64
+ *     0 npId (36) | 36 onlineName (52) | 88 pcId | 92 serialRank | 96 rank
+ *     100 highestRank | 104 hasGameData | 112 scoreValue s64 | 120 recordDate u64
+ *     (Sonic 4 reads 0x5C, 0x60 and the 64-bit 0x70 of a row at 00127604)
  *   SceNpScorePlayerRankData { s32 hasData; pad[4]; RankData }    136 bytes
  *   SceNpScoreComment { char utf8Comment[64] }                     64 bytes
  */
 
 #include "sceNp.h"
 #include "np_psnr.h"
+#include "np_ranking.h"
 #include "../../runtime/ppu/ppu_context.h"
 #include "../../runtime/ppu/ppu_memory.h"
 #include "../../include/ps3emu/nid.h"
@@ -45,6 +47,7 @@ static void sleep_10ms(void) { struct timespec ts = { 0, 10000000L }; nanosleep(
 #define SCORE_ERROR_NO_SERVER      0x8002A1A1u   /* community server error: unavailable */
 #define SCORE_ERROR_INVALID_ID     0x8002A106u
 #define SCORE_ERROR_ABORTED        0x8002A10Au
+#define SCORE_ERROR_NO_ENTRY       0x8002A412u   /* game ranking not found */
 
 #define TITLE_MAX 8
 #define TRANS_MAX 32
@@ -57,15 +60,19 @@ typedef struct {
     s32 result;
     /* where the reply goes */
     u32 tmp_rank_ea;
-    u32 rank_ea, comment_ea, total_ea, last_sort_ea;
+    u32 rank_ea, comment_ea, total_ea, last_sort_ea, info_ea, info_size;
     u32 array_num;
     int by_id;
+    int request;     /* np_ranking's number, 0 with psnr */
 } score_trans;
 
 static int         s_titles[TITLE_MAX + 1];   /* 1-based ids */
 static score_trans s_trans[TRANS_MAX + 1];
 
 extern const char* np_psnr_online_id(void);
+static void service_poll(score_trans* t);
+static void service_wait(score_trans* t, int request);
+static void service_drop(score_trans* t);
 
 /* ---------------------------------------------------------------------------
  * Contexts
@@ -121,6 +128,7 @@ s32 sceNpScoreDestroyTransactionCtx(s32 transId)
 {
     score_trans* t = trans_get(transId);
     if (!t) return (s32)SCORE_ERROR_INVALID_ID;
+    service_drop(t);
     t->state = T_FREE;   /* a reply still in flight finds the slot free and is dropped */
     return CELL_OK;
 }
@@ -132,6 +140,7 @@ s32 sceNpScoreAbortTransaction(s32 transId)
 {
     score_trans* t = trans_get(transId);
     if (!t) return (s32)SCORE_ERROR_INVALID_ID;
+    service_drop(t);
     if (t->state == T_PENDING) { t->state = T_DONE; t->result = (s32)SCORE_ERROR_ABORTED; }
     return CELL_OK;
 }
@@ -141,7 +150,7 @@ s32 sceNpScorePollAsync(s32 transId, u32 result)
 {
     score_trans* t = trans_get(transId);
     if (!t) return (s32)SCORE_ERROR_INVALID_ID;
-    if (t->state == T_PENDING) np_psnr_pump();
+    if (t->state == T_PENDING) { if (t->request) service_poll(t); else np_psnr_pump(); }
     if (t->state == T_PENDING) return 1;
     if (result) vm_write32(result, (u32)t->result);
     return 0;
@@ -152,7 +161,7 @@ s32 sceNpScoreWaitAsync(s32 transId, u32 result)
     score_trans* t = trans_get(transId);
     if (!t) return (s32)SCORE_ERROR_INVALID_ID;
     for (int i = 0; i < 1000 && t->state == T_PENDING; i++) {   /* ~10 s */
-        np_psnr_pump();
+        if (t->request) service_poll(t); else np_psnr_pump();
         if (t->state == T_PENDING) sleep_10ms();
     }
     if (t->state == T_PENDING) { t->state = T_DONE; t->result = (s32)SCORE_ERROR_NO_SERVER; }
@@ -185,13 +194,19 @@ static void on_recorded(void* user, const psnr_msg* m)
 }
 
 /* RECORD_SCORE: board u32 | order u8 | score s64 | comment blob */
-static s32 record(s32 transId, u32 boardId, s64 score, u32 comment, u32 tmpRank)
+static s32 record(s32 transId, u32 boardId, s64 score, u32 comment, u32 gameInfo, u32 tmpRank)
 {
     score_trans* t = trans_get(transId);
     u8 body[4 + 1 + 8 + 2 + 64];
     if (!t) return (s32)SCORE_ERROR_INVALID_ID;
     t->state = T_PENDING;
     t->tmp_rank_ea = tmpRank;
+    if (np_ranking_active()) {
+        const u32 info[2] = { gameInfo ? vm_read32(gameInfo) : 0, gameInfo ? vm_read32(gameInfo + 4) : 0 };
+        printf("[sceNpScore] RecordScore(board %u, %lld) -> ranking service\n", boardId, (long long)score);
+        service_wait(t, np_ranking->record(boardId, score, info));
+        return CELL_OK;
+    }
     if (!np_psnr_connected()) return fail_now(t, (s32)SCORE_ERROR_NO_SERVER);
 
     u8* p = psnr_put32(body, boardId);
@@ -213,16 +228,16 @@ static s32 record(s32 transId, u32 boardId, s64 score, u32 comment, u32 tmpRank)
 s32 sceNpScoreRecordScoreAsync(s32 transId, u32 boardId, s64 score, u32 comment,
                                u32 gameInfo, u32 tmpRank, s32 prio, u32 option)
 {
-    (void)gameInfo; (void)prio; (void)option;
-    return record(transId, boardId, score, comment, tmpRank);
+    (void)prio; (void)option;
+    return record(transId, boardId, score, comment, gameInfo, tmpRank);
 }
 
 /* (transId, boardId, score, comment*, gameInfo*, tmpRank*, option) */
 s32 sceNpScoreRecordScore(s32 transId, u32 boardId, s64 score, u32 comment,
                           u32 gameInfo, u32 tmpRank, u32 option)
 {
-    (void)gameInfo; (void)option;
-    s32 r = record(transId, boardId, score, comment, tmpRank);
+    (void)option;
+    s32 r = record(transId, boardId, score, comment, gameInfo, tmpRank);
     return r < 0 ? r : sceNpScoreWaitAsync(transId, 0);
 }
 
@@ -242,10 +257,10 @@ static const u8* put_rank(u32 at, const u8* e, const u8* end, u32 comment_at)
     memset(vm_ptr8(at), 0, 128);
     memcpy(vm_ptr8(at), id, strnlen(id, 16));           /* npId.handle */
     memcpy(vm_ptr8(at + 36), id, strnlen(id, 16));      /* onlineName */
-    vm_write32(at + 88, rank);                          /* serialRank */
-    vm_write32(at + 92, rank);                          /* rank */
-    vm_write32(at + 96, rank);                          /* highestRank */
-    vm_write64(at + 104, score);
+    vm_write32(at + 92, rank);                          /* serialRank */
+    vm_write32(at + 96, rank);                          /* rank */
+    vm_write32(at + 100, rank);                          /* highestRank */
+    vm_write64(at + 112, score);
     /* CellRtcTick: microseconds since 0001-01-01 */
     vm_write64(at + 120, when ? (when + 62135596800ull) * 1000000ull : 0);
     if (comment_at) {
@@ -253,6 +268,66 @@ static const u8* put_rank(u32 at, const u8* e, const u8* end, u32 comment_at)
         memcpy(vm_ptr8(comment_at), c, cl < 63 ? cl : 63);
     }
     return c + cl + 8;
+}
+
+/* ---- np_ranking ---- */
+
+static void service_drop(score_trans* t)
+{
+    if (t->request && np_ranking) np_ranking->drop(t->request);
+    t->request = 0;
+}
+
+static void service_wait(score_trans* t, int request)
+{
+    t->request = request;
+    if (!request) { t->state = T_DONE; t->result = (s32)SCORE_ERROR_NO_SERVER; }
+}
+
+static void put_service_row(u32 at, u32 info_ea, u32 info_size, const np_ranking_row* r)
+{
+    memset(vm_ptr8(at), 0, 128);
+    memcpy(vm_ptr8(at), r->online_id, strnlen(r->online_id, 16));        /* npId.handle */
+    memcpy(vm_ptr8(at + 36), r->online_id, strnlen(r->online_id, 16));   /* onlineName */
+    vm_write32(at + 92, r->position);
+    vm_write32(at + 96, r->rank);
+    vm_write32(at + 100, r->rank);
+    vm_write64(at + 112, (u64)r->score);
+    vm_write32(at + 104, info_ea ? 1 : 0);
+    vm_write64(at + 120, (r->recorded_unix_ms + 62135596800000ull) * 1000ull);
+    if (info_ea && info_size >= 8) {
+        memset(vm_ptr8(info_ea), 0, info_size);
+        vm_write32(info_ea, r->info[0]);
+        vm_write32(info_ea + 4, r->info[1]);
+    }
+}
+
+static void service_poll(score_trans* t)
+{
+    np_ranking_reply reply;
+    if (!np_ranking || !np_ranking->poll(t->request, &reply)) return;
+    t->request = 0;
+    t->state = T_DONE;
+    t->result = reply.error;
+    if (reply.error && reply.error != (s32)SCORE_ERROR_NO_ENTRY) return;
+    if (t->tmp_rank_ea) vm_write32(t->tmp_rank_ea, reply.rank);
+    if (t->last_sort_ea) vm_write64(t->last_sort_ea, 0);
+    if (t->total_ea) vm_write32(t->total_ea, reply.total);
+    if (!t->rank_ea) return;
+    const u32 count = reply.count < t->array_num ? reply.count : t->array_num;
+    if (t->by_id) {
+        /* One player is asked for at a time here: the signed-in one. */
+        for (u32 i = 0; i < t->array_num; i++) memset(vm_ptr8(t->rank_ea + i * 136), 0, 136);
+        if (count) {
+            vm_write32(t->rank_ea, 1);
+            put_service_row(t->rank_ea + 8, t->info_ea, t->info_size, &reply.rows[0]);
+        }
+    } else {
+        for (u32 i = 0; i < count; i++)
+            put_service_row(t->rank_ea + i * 128, t->info_ea ? t->info_ea + i * t->info_size : 0,
+                            t->info_size, &reply.rows[i]);
+    }
+    t->result = count ? (s32)count : (s32)SCORE_ERROR_NO_ENTRY;
 }
 
 static void on_ranking(void* user, const psnr_msg* m)
@@ -298,7 +373,14 @@ static void ranking_by_range(ppu_context* ctx)
     t->array_num = (u32)stack_arg(ctx, 10);
     t->last_sort_ea = (u32)stack_arg(ctx, 11);
     t->total_ea = (u32)stack_arg(ctx, 12);
+    t->tmp_rank_ea = 0;
+    t->info_ea = (u32)ctx->gpr[10];
+    t->info_size = t->array_num ? (u32)stack_arg(ctx, 9) / t->array_num : 0;
     ctx->gpr[3] = 0;
+    if (np_ranking_active()) {
+        service_wait(t, np_ranking->range((u32)ctx->gpr[4], (u32)ctx->gpr[5], t->array_num));
+        return;
+    }
     if (!np_psnr_connected()) { fail_now(t, (s32)SCORE_ERROR_NO_SERVER); return; }
     u8* p = psnr_put32(body, (u32)ctx->gpr[4]);
     p = psnr_put32(p, (u32)ctx->gpr[5] ? (u32)ctx->gpr[5] : 1);
@@ -329,7 +411,14 @@ static void ranking_by_npid(ppu_context* ctx)
     t->array_num = (u32)stack_arg(ctx, 11);
     t->last_sort_ea = (u32)stack_arg(ctx, 12);
     t->total_ea = (u32)stack_arg(ctx, 13);
+    t->tmp_rank_ea = 0;
+    t->info_ea = (u32)stack_arg(ctx, 9);
+    t->info_size = t->array_num ? (u32)stack_arg(ctx, 10) / t->array_num : 0;
     ctx->gpr[3] = 0;
+    if (np_ranking_active()) {
+        service_wait(t, np_ranking->own((u32)ctx->gpr[4]));
+        return;
+    }
     if (!np_psnr_connected()) { fail_now(t, (s32)SCORE_ERROR_NO_SERVER); return; }
     u32 ids = (u32)ctx->gpr[5], n = t->array_num > 100 ? 100 : t->array_num;
     u8* body = (u8*)malloc(6 + 16 * n);
@@ -357,6 +446,7 @@ extern void ps3_hle_register_ctx(uint32_t nid, const char* name, void (*fn)(ppu_
 
 void np_score_register_ctx(void)
 {
+    if (np_ranking_startup) np_ranking_startup();
     ps3_hle_register_ctx(ps3_compute_nid("sceNpScoreGetRankingByRangeAsync"),
                          "sceNpScoreGetRankingByRangeAsync", hle_ranking_by_range_async);
     ps3_hle_register_ctx(ps3_compute_nid("sceNpScoreGetRankingByRange"),
