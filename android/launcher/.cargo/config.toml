@@ -1,0 +1,6 @@
+[build]
+target = "aarch64-linux-android"
+
+[target.aarch64-linux-android]
+# 16 KiB pages, required from Android 15 on new devices.
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]

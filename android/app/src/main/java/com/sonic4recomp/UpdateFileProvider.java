@@ -4,21 +4,27 @@ import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
+import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 
-/** Minimal content provider so the verified APK can be handed to the system installer. */
+/**
+ * Minimal content provider: hands the verified APK to the system installer and the
+ * diagnostic files to the share sheet. Serves only those two folders, by file name.
+ */
 public class UpdateFileProvider extends ContentProvider {
     static final String AUTHORITY = "com.sonic4recomp.updates";
 
-    static Uri uriFor(Context context, File apk) {
+    static Uri uriFor(File file) {
         return new Uri.Builder()
                 .scheme("content")
                 .authority(AUTHORITY)
-                .appendPath(apk.getName())
+                .appendPath(file.getName())
                 .build();
     }
 
@@ -30,22 +36,41 @@ public class UpdateFileProvider extends ContentProvider {
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         String name = uri.getLastPathSegment();
-        if (name == null || name.contains("..") || name.contains("/") || !name.endsWith(".apk")) {
-            throw new FileNotFoundException("invalid update file");
+        if (name == null || name.contains("..") || name.contains("/")) {
+            throw new FileNotFoundException("invalid file name");
         }
-        File file = new File(new File(getContext().getCacheDir(), "update"), name);
+        Context context = getContext();
+        File folder = name.endsWith(".apk")
+                ? new File(context.getFilesDir(), "Launcher/Updates/downloads")
+                : new File(context.getCacheDir(), "share");
+        File file = new File(folder, name);
         if (!file.isFile()) throw new FileNotFoundException(name);
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
     @Override
     public String getType(Uri uri) {
-        return "application/vnd.android.package-archive";
+        return mimeType(uri.getLastPathSegment());
     }
 
+    static String mimeType(String name) {
+        if (name != null && name.endsWith(".apk")) return "application/vnd.android.package-archive";
+        if (name != null && name.endsWith(".zip")) return "application/zip";
+        return "text/plain";
+    }
+
+    /** Receiving apps ask for the name and size of a shared file. */
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
-        return null;
+        String name = uri.getLastPathSegment();
+        MatrixCursor cursor = new MatrixCursor(
+                new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE});
+        try (ParcelFileDescriptor file = openFile(uri, "r")) {
+            cursor.addRow(new Object[] {name, file.getStatSize()});
+        } catch (IOException ignored) {
+            return null;
+        }
+        return cursor;
     }
 
     @Override
