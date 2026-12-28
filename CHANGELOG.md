@@ -59,3 +59,63 @@ published; `0.9.0-beta.3` existed only in the source and was never released.
   It costs 3 to 5% more GPU time on PC.
 - Android: 3 of the 83 materials of the game failed to compile, and what used them was not drawn.
 - Windows and Android: turning audio off in the settings closed the game at start.
+- A second controller was ignored in some cases.
+- Achievement notifications: wrong characters in names, missing languages, blurred or stretched image.
+- Launcher: links and buttons after a full-width button went past the edge on narrow screens.
+- The `.rpm` package no longer strips the game runtime.
+- Package scripts refuse to pack an old runtime or one without the online library.
+
+### Under the hood
+
+- Code shared by the platforms is in `runtime/common`: frame timing, ultrawide, overlay, icons, settings, online,
+  abilities and the menu inside the game.
+- New crates: `l10n` (translation of the game) and `online-client`.
+- Windows runtime and packages can be built on Linux (`scripts/build-windows-runtime.sh`).
+- The whole project builds without any file taken from the game except the player's own executable; the video
+  behind the first page and the list of shaders are optional.
+
+### Known limitations
+
+See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+
+## 0.9.0-beta.2 — Beta
+
+RecompLauncher integration for the existing PKG + RAP flow.
+
+### Added
+
+- RecompLauncher support: `recomplauncher.json`, headless `--recomplauncher-prepare` and `--recomplauncher-play`, hosted data under `RECOMPLAUNCHER_DATA`, launcher settings, save backup paths, and the Android save door.
+- When RecompLauncher starts the game, the built-in updater stays off.
+- Windows, Linux and AppImage packages ship `recomplauncher.json`.
+
+## 0.9.0-beta.1 — Beta
+
+First public Beta distribution. The project has left the Alpha phase.
+
+### Added
+
+- Beta identification in the launcher, Android app, packages and documentation.
+- Import with PKG + RAP only (ZIP or two separate files). No `.keys` file is requested, searched for or required.
+- Linux: portable build, AppImage, `.deb` and `.rpm`, with an application-menu entry.
+- Windows: portable ZIP and per-user installer.
+- Android: ARM64 APK with update checks, checksum and signature verification.
+- The integrated updater selects the artifact for the installed format, verifies SHA-256 and preserves user data.
+- All platforms are published in a single GitHub release.
+
+### Fixed
+
+- The launcher no longer depends on a user-selected keys file.
+- Personal data (settings, library, saves, cache and language) stays outside the install directory.
+
+### Known issues
+
+- This is a Beta and is still in development.
+- Only the EU edition (`NPEB00153`) is supported.
+- Online / PSN features do not work.
+- The first import needs a network connection to fetch the public RPCS3 `key_vault` sources.
+- `.deb` / `.rpm` updates ask for package-manager authorization.
+- On Android, an APK signed with a different key cannot update the existing install; the app does not uninstall the previous version.
+
+## 0.1.0-alpha.5 and earlier
+
+Alpha development builds. See the older GitHub releases.
