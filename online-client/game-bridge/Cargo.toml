@@ -1,0 +1,18 @@
+[package]
+name = "sonic4-online-bridge"
+version = "0.1.0"
+edition = "2021"
+description = "The online client as a small C library, loaded by the game to register results and read rankings"
+license = "MIT"
+publish = false
+
+# cdylib: a file beside the desktop runtime. rlib: part of the Android launcher library.
+[lib]
+name = "sonic4_online"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sonic4-online-client = { path = ".." }
+
+[dev-dependencies]
+serde_json = "1"
