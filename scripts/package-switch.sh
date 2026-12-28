@@ -15,6 +15,7 @@ for f in sonic4-launcher.nro sonic4-game.nro; do
     [[ "$(head -c 20 "$card/$f" | tail -c 4)" == NRO0 ]] || { echo "ERROR: $f is not a Switch program" >&2; exit 1; }
     grep -aq "$root" "$card/$f" || { echo "ERROR: $f was not built for $root (NX_APP_ROOT)" >&2; exit 1; }
 done
+python3 "$repo/scripts/neutral_paths.py" --check "$card"/*.nro
 grep -aq "$version" "$card/sonic4-launcher.nro" || { echo "ERROR: the launcher is not version $version" >&2; exit 1; }
 [[ ! -e "$card/dev.token" && ! -e "$card/game/dev.token" ]] || { echo "ERROR: a development key is in $card" >&2; exit 1; }
 

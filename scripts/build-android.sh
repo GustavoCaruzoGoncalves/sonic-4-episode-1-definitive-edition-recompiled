@@ -106,6 +106,7 @@ mkdir -p "$JNI"
 "$NDK_BIN/llvm-strip" --strip-unneeded -o "$JNI/libSDL2.so" "$SDL2_INSTALL/lib/libSDL2.so"
 rm -f "$JNI/libsonic4prep.so" # shipped up to 0.9.0-beta.2
 "$NDK_BIN/llvm-strip" --strip-unneeded -o "$JNI/libsonic4launcher.so" "$LAUNCHER_SO"
+python3 "$REPO_DIR/scripts/neutral_paths.py" "$JNI"/*.so
 
 # Vulkan is the only graphics API of this app.
 for so in "$JNI"/*.so; do

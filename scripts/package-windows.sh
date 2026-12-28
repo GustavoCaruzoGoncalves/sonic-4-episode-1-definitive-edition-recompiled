@@ -67,6 +67,8 @@ cp "$RUNTIME_EXE" "$STAGE/Runtime/ps3-native-module.exe"
 cp "$ONLINE_LIB" "$STAGE/Runtime/sonic4_online.dll"
 [[ -f "$SPIRV_DLL" ]] || { echo "ERROR: spirv-cross-c-shared.dll not found (set SPIRV_DLL)" >&2; exit 1; }
 cp "$SPIRV_DLL" "$STAGE/Runtime/spirv-cross-c-shared.dll"
+python3 "$REPO_DIR/scripts/neutral_paths.py" "$STAGE/Sonic4RecompLauncher.exe" "$STAGE/Runtime/sonic4_online.dll"
+python3 "$REPO_DIR/scripts/neutral_paths.py" --check "$STAGE"/Runtime/*   # the runtime is known by its hash
 cp "$REPO_DIR/launcher/packaging/README_INSTALL.txt" "$STAGE/README.txt"
 cp "$REPO_DIR/LICENSE" "$STAGE/LICENSES/LICENSE.txt"
 cp "$REPO_DIR/THIRD_PARTY_NOTICES.md" "$STAGE/LICENSES/THIRD_PARTY_NOTICES.md"

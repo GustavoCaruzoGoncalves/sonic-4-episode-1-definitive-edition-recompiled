@@ -62,6 +62,8 @@ stage_common() {
     install -m 0755 "$LAUNCHER_BIN" "$dest/Sonic4RecompLauncher"
     install -m 0755 "$RUNTIME_EXE" "$dest/Runtime/ps3-native"
     install -m 0755 "$ONLINE_LIB" "$dest/Runtime/libsonic4_online.so"
+    python3 "$REPO_DIR/scripts/neutral_paths.py" "$dest/Sonic4RecompLauncher" "$dest/Runtime/libsonic4_online.so"
+    python3 "$REPO_DIR/scripts/neutral_paths.py" --check "$dest/Runtime/ps3-native"   # known by its hash: never changed here
     install -m 0644 "$REPO_DIR/recomplauncher.json" "$dest/recomplauncher.json"
     install -m 0755 "$PACK_DIR/check-deps.sh" "$dest/check-deps.sh"
     cat > "$dest/version.json" <<EOF
