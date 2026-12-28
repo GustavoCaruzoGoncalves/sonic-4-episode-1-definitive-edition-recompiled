@@ -1,0 +1,89 @@
+//! The gameplay page: the original game, the new features, or a choice of each. PC only.
+use super::{layout, theme};
+use crate::app::LauncherApp;
+use crate::gameplay::{DropDash, GameplayConfig, Mode, SuperMusic};
+use crate::i18n::t;
+use eframe::egui::{RichText, Ui};
+
+pub fn render(app: &mut LauncherApp, ui: &mut Ui) {
+    theme::section_heading(ui, &t("gameplay.title"), &t("gameplay.next_launch"));
+    let g = &mut app.config.global_input.gameplay;
+    let before = g.clone();
+    card(ui, "gameplay.mode", |ui| mode(g, ui));
+    card(ui, "Drop Dash", |ui| drop_dash(g, ui));
+    card(ui, "Peel Out", |ui| {
+        layout::toggle(ui, &mut g.peel_out, &t("gameplay.peel_out"), None);
+        note(ui, "gameplay.peel_out_how");
+    });
+    card(ui, "Super Sonic", |ui| {
+        layout::field(ui, &t("gameplay.music"), Some(&t("gameplay.music_hint")), 220.0, |ui, w| {
+            let options = [SuperMusic::SpecialTheme, SuperMusic::KeepStageMusic].map(|m| (m, music(m), true));
+            let current = music(g.super_sonic_music);
+            layout::choice(ui, "super_music", w, &mut g.super_sonic_music, current, options)
+        });
+        if g.drop_dash != DropDash::Off {
+            note(ui, "gameplay.super_button");
+        }
+    });
+    if *g != before {
+        app.save_config();
+    }
+}
+
+/// A card with its title: a text of the launcher, or a name that is the same in every language.
+fn card(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    theme::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let title = if title.starts_with("gameplay.") { t(title) } else { title.to_string() };
+        ui.label(RichText::new(title).size(16.0).family(theme::bold()));
+        ui.add_space(6.0);
+        add(ui);
+    });
+    ui.add_space(8.0);
+}
+
+fn note(ui: &mut Ui, key: &str) {
+    ui.add_space(4.0);
+    ui.label(RichText::new(t(key)).size(13.0).color(theme::TEXT_SECONDARY));
+}
+
+fn mode(g: &mut GameplayConfig, ui: &mut Ui) {
+    let mut mode = g.mode();
+    let mut options = vec![(Mode::Original, t("gameplay.mode_original")), (Mode::NewFeatures, t("gameplay.mode_new"))];
+    if mode == Mode::Custom {
+        options.push((Mode::Custom, t("preset.custom")));
+    }
+    if layout::segments(ui, &mut mode, &options) {
+        g.apply(mode);
+    }
+    note(ui, match g.mode() {
+        Mode::Original => "gameplay.mode_original_d",
+        Mode::NewFeatures => "gameplay.mode_new_d",
+        Mode::Custom => "gameplay.mode_custom_d",
+    });
+}
+
+fn drop_dash(g: &mut GameplayConfig, ui: &mut Ui) {
+    for (value, key) in [
+        (DropDash::Off, "gameplay.drop_off"),
+        (DropDash::OnSquare, "gameplay.drop_square"),
+        (DropDash::OnCross, "gameplay.drop_cross"),
+    ] {
+        ui.radio_value(&mut g.drop_dash, value, RichText::new(t(key)).size(14.0));
+    }
+    match g.drop_dash {
+        DropDash::Off => {}
+        DropDash::OnSquare => note(ui, "gameplay.drop_square_how"),
+        DropDash::OnCross => note(ui, "gameplay.drop_cross_how"),
+    }
+    if g.drop_dash != DropDash::Off {
+        note(ui, "gameplay.buttons");
+    }
+}
+
+fn music(music: SuperMusic) -> String {
+    t(match music {
+        SuperMusic::SpecialTheme => "gameplay.music_special",
+        SuperMusic::KeepStageMusic => "gameplay.music_stage",
+    })
+}

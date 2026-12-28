@@ -1,0 +1,156 @@
+//! What the player adds to the original game: Drop Dash, Peel Out and the Super Sonic music.
+//!
+//! The variables are read by `runtime/common/abilities/abilities.c`. PC only.
+//! See docs/NEW_SONIC_ABILITIES/CONTROL_MAPPING.md.
+
+use serde::{Deserialize, Serialize};
+
+/// The Drop Dash and the homing attack share two buttons; this says which has which.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum DropDash {
+    Off,
+    /// The homing attack stays on Cross.
+    #[default]
+    OnSquare,
+    /// Cross again in the air, as in Sonic Mania; the homing attack goes to Square.
+    OnCross,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SuperMusic {
+    #[default]
+    SpecialTheme,
+    KeepStageMusic,
+}
+
+/// Ready-made choices. `Custom` is anything else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Original,
+    NewFeatures,
+    Custom,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameplayConfig {
+    pub drop_dash: DropDash,
+    pub peel_out: bool,
+    pub super_sonic_music: SuperMusic,
+}
+
+impl Default for GameplayConfig {
+    fn default() -> Self {
+        Self { drop_dash: DropDash::OnSquare, peel_out: true, super_sonic_music: SuperMusic::SpecialTheme }
+    }
+}
+
+impl GameplayConfig {
+    /// The game exactly as it was.
+    pub fn original() -> Self {
+        Self { drop_dash: DropDash::Off, peel_out: false, super_sonic_music: SuperMusic::SpecialTheme }
+    }
+
+    pub fn mode(&self) -> Mode {
+        if *self == Self::original() {
+            Mode::Original
+        } else if *self == Self::default() {
+            Mode::NewFeatures
+        } else {
+            Mode::Custom
+        }
+    }
+
+    pub fn apply(&mut self, mode: Mode) {
+        match mode {
+            Mode::Original => *self = Self::original(),
+            Mode::NewFeatures => *self = Self::default(),
+            Mode::Custom => {}
+        }
+    }
+
+    /// Only what differs from the original game, so that the original is no variable at all.
+    pub fn variables(&self) -> Vec<(&'static str, &'static str)> {
+        let mut list = Vec::new();
+        match self.drop_dash {
+            DropDash::Off => {}
+            DropDash::OnSquare => list.push(("SONIC4_DROP_DASH", "square")),
+            DropDash::OnCross => list.push(("SONIC4_DROP_DASH", "jump")),
+        }
+        if self.peel_out {
+            list.push(("SONIC4_PEEL_OUT", "1"));
+        }
+        if self.super_sonic_music == SuperMusic::KeepStageMusic {
+            list.push(("SONIC4_SUPER_MUSIC", "stage"));
+        }
+        list
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variables_say_only_what_changed() {
+        let mut c = GameplayConfig::original();
+        assert!(c.variables().is_empty());
+        c.super_sonic_music = SuperMusic::KeepStageMusic;
+        assert_eq!(c.variables(), [("SONIC4_SUPER_MUSIC", "stage")]);
+        c = GameplayConfig::default();
+        assert_eq!(c.variables(), [("SONIC4_DROP_DASH", "square"), ("SONIC4_PEEL_OUT", "1")]);
+        c.drop_dash = DropDash::OnCross;
+        assert_eq!(c.variables()[0], ("SONIC4_DROP_DASH", "jump"));
+    }
+
+    #[test]
+    fn modes_are_recognised_and_applied() {
+        let mut c = GameplayConfig::default();
+        assert_eq!(c.mode(), Mode::NewFeatures);
+        c.drop_dash = DropDash::OnCross;
+        assert_eq!(c.mode(), Mode::Custom);
+        c.apply(Mode::Custom);
+        assert_eq!(c.drop_dash, DropDash::OnCross);
+        c.apply(Mode::Original);
+        assert_eq!((c.mode(), c.variables().len()), (Mode::Original, 0));
+        c.apply(Mode::NewFeatures);
+        assert_eq!(c, GameplayConfig::default());
+    }
+
+    /// The runtime and the menu inside the game write and read the same names.
+    #[test]
+    fn names_match_the_runtime() {
+        let runtime = include_str!("../../runtime/common/abilities/abilities.c");
+        for (name, value) in [("SONIC4_DROP_DASH", "square"), ("SONIC4_DROP_DASH", "jump"), ("SONIC4_PEEL_OUT", "1"), ("SONIC4_SUPER_MUSIC", "stage")] {
+            assert!(runtime.contains(&format!("\"{name}\"")) && runtime.contains(&format!("\"{value}\"")), "{name}={value}");
+        }
+        let menu = include_str!("../../runtime/common/settings_menu/settings_menu.c");
+        for value in [DropDash::Off, DropDash::OnSquare, DropDash::OnCross] {
+            assert!(menu.contains(&format!("\"{value:?}\"")), "{value:?}");
+        }
+        assert!(menu.contains("\"global_input.gameplay\""));
+    }
+
+    #[test]
+    fn choices_survive_a_restart_and_older_files_get_the_defaults() {
+        let mut c = crate::config::LauncherConfig::default();
+        c.global_input.gameplay = GameplayConfig {
+            drop_dash: DropDash::OnCross,
+            peel_out: false,
+            super_sonic_music: SuperMusic::KeepStageMusic,
+        };
+        let dir = std::env::temp_dir().join(format!("sonic4-gameplay-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("launcher_config.toml");
+        c.save_atomic(&file).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("[global_input.gameplay]"));
+        let (back, _) = crate::config::LauncherConfig::load_or_default(&file);
+        assert_eq!(back.global_input.gameplay, c.global_input.gameplay);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        // Also one written while the abilities still had keys of their own.
+        let old = "keyboard_enabled = false\nenter_button = \"Cross\"\n[abilities.drop_dash]\nenabled = true\nkey = \"C\"\n";
+        let old: crate::config::InputConfig = toml::from_str(old).unwrap();
+        assert_eq!(old.gameplay, GameplayConfig::default());
+    }
+}
