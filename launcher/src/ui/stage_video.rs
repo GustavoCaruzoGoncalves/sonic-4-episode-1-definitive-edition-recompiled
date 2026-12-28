@@ -145,7 +145,8 @@ pub fn stop(ctx: &egui::Context) {
 /// The part of the picture that fills `room` without stretching it.
 fn cover(picture: Vec2, room: Vec2) -> Rect {
     let scale = (room.x / picture.x).max(room.y / picture.y);
-    let part = room / (picture * scale);
+    // Rounding can make a part a hair larger than the whole, which clamp() below answers with a panic.
+    let part = (room / (picture * scale)).min(Vec2::splat(1.0));
     let left = (FOCUS - part.x * 0.5).clamp(0.0, 1.0 - part.x);
     // Rather the ground than Sonic at the top of a jump.
     Rect::from_min_size(egui::pos2(left, (1.0 - part.y) * 0.25), part)
@@ -194,6 +195,18 @@ mod tests {
             let shown = part.size() * picture;
             assert!((shown.x / shown.y - room.x / room.y).abs() < 0.01);
             assert!(part.left() < FOCUS && part.right() > FOCUS);
+        }
+    }
+
+    #[test]
+    fn video_fills_every_room_whatever_the_rounding() {
+        for picture in [Vec2::new(1600.0, 640.0), Vec2::new(1280.0, 512.0), Vec2::new(960.0, 384.0)] {
+            for width in (800..12000).map(|w| w as f32 / 3.6) {
+                for height in [180.0, 230.0, 300.5, 411.3] {
+                    let part = cover(picture, Vec2::new(width, height));
+                    assert!(part.left() >= 0.0 && part.right() <= 1.0001, "{width}x{height}");
+                }
+            }
         }
     }
 }
