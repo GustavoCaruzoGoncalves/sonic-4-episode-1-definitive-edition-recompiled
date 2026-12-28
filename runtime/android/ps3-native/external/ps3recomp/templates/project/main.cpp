@@ -30,6 +30,10 @@
 
 /* The lifter's generated header, which declares ppu_context and the function
  * table. It comes first: everything below is written against that struct. */
+#include "ps3emu/ps3_ftrace.h"
+#include "../frame_timing/frame_clock.h"
+#include "../graphics_settings/graphics_settings.h"
+#include <chrono>
 #include "ppu_recomp.h"
 
 /* The Win32 names -- Sleep, GetTickCount64, CreateThread, InterlockedIncrement,
@@ -219,15 +223,42 @@ extern "C" unsigned ppu_boot_frames_presented(void)
 #endif
 }
 
+extern "C" void cellGcm_rsx_flip_tail(void);
+extern "C" int cellGcm_present_when_ready;
 static void present_guest_frame(void)
 {
+    /* PS3RECOMP_FLIP_EARLY=0/1: the guest learns that its flip is done before
+     * the present rather than after it (on by default on Android). */
+    static const bool early = [] {
+        const char* e = getenv("PS3RECOMP_FLIP_EARLY");
+#ifdef __ANDROID__
+        return !(e && *e == '0');
+#else
+        return e && *e && *e != '0';
+#endif
+    }();
+    const uint64_t traced = PS3_FT_ON() ? ps3_ft_now() : 0;
+    if (early) cellGcm_rsx_flip_tail();
     rsx_backend_present();
+    if (traced) ps3_ft_span(PS3_FT_PRESENT, 0, 0, 0, traced, ps3_ft_now());
     /* This thread increments and guest threads read, so interlocked rather
      * than a volatile ++, which on arm64 is neither atomic nor a fence. */
     InterlockedIncrement(&g_frames_presented);
 }
 
-static DWORD WINAPI frame_clock(LPVOID)
+static int frame_time_cmp(const void* a, const void* b)
+{
+    const double da = *(const double*)a, db = *(const double*)b;
+    return (da > db) - (da < db);
+}
+
+static uint64_t present_clock_ns(void)
+{
+    return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+static DWORD WINAPI frame_clock_thread(LPVOID)
 {
 #ifdef __ANDROID__
     ps3_thread_name("video clock");
@@ -242,6 +273,41 @@ static DWORD WINAPI frame_clock(LPVOID)
 
     ULONGLONG next_tick = GetTickCount64();
     unsigned fired_total = 0;
+    /* PS3RECOMP_FPS_LIMIT other than 60: flips complete on a clock of their
+     * own, or as soon as they are drawn when unlimited (the edge below is then
+     * only a fallback). The vblank stays at 59.94 Hz and the simulation has its
+     * own clock (runtime/common/frame_timing), so neither changes speed. */
+    unsigned present_fps = frame_clock_present_fps();
+    uint64_t present_ns = frame_clock_present_period(present_fps, gfx_live(GFX_FRAME_WAIT));
+    bool unlimited = !present_ns && present_fps == FRAME_CLOCK_UNLIMITED;
+    uint64_t next_present = 0;
+    /* PS3RECOMP_FPS_PACE=edge|ready, for the 60 FPS limit. "edge" shows a frame
+     * at the first video edge after it is ready, so one that takes 19 ms waits
+     * out most of a second period and the game follows. "ready" (the default on
+     * Android) keeps the same limit, one frame per 59.94 Hz period, but a frame
+     * that comes later than its slot is shown at once and the next slot counts
+     * from there. The vblank and the simulation keep their own clocks. */
+    const char* const pace = getenv("PS3RECOMP_FPS_PACE");
+#ifdef __ANDROID__
+    const bool ready_pace = !(pace && strcmp(pace, "edge") == 0);
+#else
+    const bool ready_pace = pace && strcmp(pace, "ready") == 0;
+#endif
+    bool may_be_ready = !present_ns && present_fps == 60u && ready_pace;
+    const uint64_t period_ns = frame_clock_present_ns(60u);
+    uint64_t slot = 0;                       /* when the next frame may be shown */
+    auto until_present = [&](uint64_t us) -> uint64_t {
+        if (unlimited && cellGcm_has_flip_pending()) return 0;
+        if (may_be_ready && cellGcm_present_when_ready && cellGcm_has_flip_pending()) {
+            const uint64_t t = present_clock_ns();
+            const uint64_t left = t < slot ? (slot - t) / 1000u + 1u : 0;
+            return left < us ? left : us;
+        }
+        if (!present_ns || !next_present) return us;
+        const uint64_t t = present_clock_ns();
+        const uint64_t left = t < next_present ? (next_present - t) / 1000u + 1u : 0;
+        return left < us ? left : us;
+    };
 #ifdef _WIN32
     /* The vblank decision is QPC, but this thread used to notice it only after
      * WaitForSingleObject(kick, 4). That timeout tracks the scheduler tick, so
@@ -253,6 +319,13 @@ static DWORD WINAPI frame_clock(LPVOID)
 #endif
 
     for (;;) {
+        /* Both can change while the game runs (graphics_settings.h). */
+        gfx_live_poll();
+        present_fps = frame_clock_present_fps();
+        const uint64_t period_now = frame_clock_present_period(present_fps, gfx_live(GFX_FRAME_WAIT));
+        if (period_now != present_ns) { present_ns = period_now; next_present = 0; }
+        unlimited = !present_ns && present_fps == FRAME_CLOCK_UNLIMITED;
+        may_be_ready = !present_ns && present_fps == 60u && ready_pace;
 #ifdef _WIN32
         if (frame_wait_hi < 0) {
             const char* e = getenv("PS3_FRAME_WAIT");
@@ -269,7 +342,7 @@ static DWORD WINAPI frame_clock(LPVOID)
         if (!frame_wait_hi) {
             cellGcm_fifo_kick_wait(4);
         } else {
-            uint64_t us = cellGcm_video_wait_us();
+            uint64_t us = until_present(cellGcm_video_wait_us());
             if (us) {
                 LARGE_INTEGER due;
                 due.QuadPart = -(LONGLONG)us * 10LL; /* 100 ns units, relative */
@@ -295,7 +368,7 @@ static DWORD WINAPI frame_clock(LPVOID)
             if (!frame_wait_hi) {
                 cellGcm_fifo_kick_wait(4);
             } else {
-                uint64_t us = cellGcm_video_wait_us();
+                uint64_t us = until_present(cellGcm_video_wait_us());
                 if (us > 0) {
                     if (kick_drain && !cellGcm_has_flip_pending()) {
                         kicked = cellGcm_fifo_kick_wait_us(us);
@@ -315,6 +388,25 @@ static DWORD WINAPI frame_clock(LPVOID)
         cellGcm_fifo_kick_wait(4);
 #endif
         ULONGLONG now = GetTickCount64();
+
+        if (unlimited && rsx_ok && !cellGcm_has_flip_pending()) cellGcm_rsx_process_fifo();
+        if (rsx_ok && (unlimited ? cellGcm_has_flip_pending() != 0
+                : present_ns && frame_clock_present_due(&next_present, present_clock_ns(), present_ns))) {
+            if (cellGcm_take_flip_pending()) present_guest_frame();
+            cellGcmTickFlip();
+            cellGcm_rsx_process_fifo();
+        }
+
+        const bool ready = may_be_ready && rsx_ok && cellGcm_present_when_ready;
+        if (ready && cellGcm_has_flip_pending()) {
+            const uint64_t t = present_clock_ns();
+            if (t >= slot) {
+                slot = slot + period_ns > t ? slot + period_ns : t;
+                if (cellGcm_take_flip_pending()) present_guest_frame();
+                cellGcmTickFlip();
+                cellGcm_rsx_process_fifo();
+            }
+        }
 
         int fired = 0;
         uint64_t edge_ticks = 0;
@@ -339,18 +431,19 @@ static DWORD WINAPI frame_clock(LPVOID)
             QueryPerformanceFrequency(&qf);
             QueryPerformanceCounter(&q0);
             int presented = 0;
-            if (rsx_ok && cellGcm_take_flip_pending()) {
+            const bool on_edge = (!present_ns && !ready) || !rsx_ok;
+            if (on_edge && rsx_ok && cellGcm_take_flip_pending()) {
                 present_guest_frame();
                 presented = 1;
             }
             QueryPerformanceCounter(&q1);
-            cellGcmTickFlip();
+            if (on_edge) cellGcmTickFlip();
             /* Drain the FIFO on the video edge only. Draining on the 4 ms
              * poll as well let the guest complete several frames of labels
              * per presented image, so a 60 FPS cap on the present still ran
              * the simulation fast. One drain per edge is one guest frame per
              * 59.94 Hz period. */
-            if (rsx_ok) cellGcm_rsx_process_fifo();
+            if (rsx_ok && (on_edge || (ready && !cellGcm_has_flip_pending()))) cellGcm_rsx_process_fifo();
             QueryPerformanceCounter(&q2);
             /* PS3_FRAMELOG=<path>: one line per video edge -- edge time,
              * whether a guest frame was presented, the present and the drain
@@ -370,6 +463,8 @@ static DWORD WINAPI frame_clock(LPVOID)
               } }
             { static int cost = -1; static double present_ms, drain_ms;
               static unsigned cost_n, slow16, slow20, slow25;
+              static double ft[512];
+              static unsigned ft_n, ft_filled;
               if (cost < 0) { const char* e = getenv("PS3RECOMP_VK_FPS"); cost = (e && *e && *e != '0') ? 1 : 0; }
               if (cost && qf.QuadPart) {
                   double pms = (double)(q1.QuadPart - q0.QuadPart) * 1000.0 / (double)qf.QuadPart;
@@ -380,11 +475,29 @@ static DWORD WINAPI frame_clock(LPVOID)
                   if (both > 16.67) slow16++;
                   if (both > 20.0) slow20++;
                   if (both > 25.0) slow25++;
+                  ft[ft_n++ % 512u] = both;
+                  if (ft_n >= 512u) ft_filled = 1;
                   if ((++cost_n % 60u) == 0u) {
                       fprintf(stderr, "[frame-cost] edges=%u present_ms=%.2f drain_ms=%.2f slow16=%u slow20=%u slow25=%u\n",
                               cost_n, present_ms / 60.0, drain_ms / 60.0, slow16, slow20, slow25);
                       present_ms = drain_ms = 0;
                       slow16 = slow20 = slow25 = 0;
+                  }
+                  if ((cost_n % 300u) == 0u) {
+                      const unsigned count = ft_filled ? 512u : ft_n;
+                      double sorted[512];
+                      memcpy(sorted, ft, count * sizeof(double));
+                      qsort(sorted, count, sizeof(double), frame_time_cmp);
+                      double sum = 0.0;
+                      for (unsigned i = 0; i < count; i++) sum += sorted[i];
+                      const unsigned i95 = (count - 1u) * 95u / 100u;
+                      const unsigned i99 = (count - 1u) * 99u / 100u;
+                      const unsigned i999 = (count - 1u) * 999u / 1000u;
+                      const double avg = count ? sum / (double)count : 0.0;
+                      fprintf(stderr, "[frame-time] n=%u avg=%.2fms p95=%.2fms p99=%.2fms p999=%.2fms fps=%.2f 1pct_low=%.2f\n",
+                              count, avg, sorted[i95], sorted[i99], sorted[i999],
+                              avg > 0.0 ? 1000.0 / avg : 0.0,
+                              sorted[i99] > 0.0 ? 1000.0 / sorted[i99] : 0.0);
                   }
               } }
             next_tick += 16;             /* ~60 Hz */
@@ -652,7 +765,7 @@ int main(int argc, char** argv)
     if (auto start = port_extension()->start) start(argv[1]);
     /* stop runs once at process exit, whichever path ends the run. */
     if (port_extension()->stop) std::atexit(port_extension_stop_once);
-    CreateThread(NULL, 4u * 1024 * 1024, frame_clock, NULL, 0, NULL);
+    CreateThread(NULL, 4u * 1024 * 1024, frame_clock_thread, NULL, 0, NULL);
 
 #ifdef PS3_NATIVE_STRICT
     const uint32_t main_stack_top = ppu_thread_allocate_main_stack(ppu_primary_stack_size());

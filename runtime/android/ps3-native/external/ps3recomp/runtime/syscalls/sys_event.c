@@ -495,7 +495,10 @@ int64_t sys_event_queue_receive(ppu_context* ctx)
      * (PS3 priority semantics). Their job objects are fully initialized by now. */
     { extern void ydkj_release_pending_threads(void); ydkj_release_pending_threads(); }
     ppu_thread_note_block(ctx->thread_id);   /* PS3_PRIO_START */
-    if (ps3_log_verbose())
+    /* The game waits about 190 times per second: unlimited, this line wrote
+     * 135 MB to a phone's log in a session of two and a half hours. */
+    static int wait_lines = 0;
+    if (ps3_log_verbose() && PS3_LOG_FIRST(wait_lines, 2000))
         fprintf(stderr, "[WAIT] event_queue_receive(q=%u timeout=%llu) tid=%llu cia=0x%08X lr=0x%08X\n",
                 queue_id, (unsigned long long)timeout_us,
                 (unsigned long long)ctx->thread_id, (uint32_t)ctx->cia, (uint32_t)ctx->lr);

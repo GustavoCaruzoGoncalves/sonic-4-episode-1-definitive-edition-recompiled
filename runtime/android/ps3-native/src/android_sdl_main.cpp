@@ -14,12 +14,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <dlfcn.h>
+#include <sys/resource.h>
 #include <errno.h>
 #include <sched.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
+
+#include "auto_graphics.h"
+#include "glyphs.h"
+#include "perf_overlay.h"
+#include "ultrawide.h"
 
 extern "C" int main(int argc, char** argv);
 
@@ -81,6 +88,11 @@ bool log_line_is_key(const char* s)
 {
     return strstr(s, "SetNotifyEventQueue") || strstr(s, "[android]") ||
            strstr(s, "[native-blocked]") || strstr(s, "[native-stop]") ||
+           strstr(s, "[RSX vulkan]") ||
+           strstr(s, "[frame-cost]") || strstr(s, "[frame-time]") ||
+           strstr(s, "[video]") ||
+           strstr(s, "[trophy]") || strstr(s, "sceNpTrophy") ||
+           strstr(s, "PAD_REPLAY") ||
            strstr(s, "FATAL") || strstr(s, "fatal") || strstr(s, "error");
 }
 
@@ -184,6 +196,26 @@ void* thread_sample_main(void*)
 }
 }
 
+/* Write a file of the APK to `path`, unless it is there already. */
+static bool copy_asset(const char* name, const char* path)
+{
+    size_t size = 0;
+    void* data = SDL_LoadFile(name, &size);
+    if (!data) { SDL_ClearError(); return false; }
+    size_t have = 0;
+    void* old = SDL_LoadFile(path, &have);
+    bool ok = old && have == size && !memcmp(old, data, size);
+    SDL_free(old);
+    if (!ok) {
+        FILE* f = fopen(path, "wb");
+        ok = f && fwrite(data, 1, size, f) == size;
+        if (f && fclose(f) != 0) ok = false;
+    }
+    SDL_free(data);
+    SDL_ClearError();
+    return ok;
+}
+
 extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv)
 {
     char root[1024];
@@ -202,6 +234,9 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     set_default("PS3_FLASH3_ROOT", path);
     snprintf(path, sizeof path, "%s/vfs", root);
     set_default("PS3_VFS_ROOT", path);
+    snprintf(path, sizeof path, "%s/gamedata", root);
+    mkdir(path, 0755);
+    set_default("PS3_GAMEDATA_ROOT", path);
     snprintf(path, sizeof path, "%s/platform_runtime.ini", root);
     if (access(path, R_OK) == 0) set_default("PS3RECOMP_KEYS_FILE", path);
     snprintf(path, sizeof path, "%s/spirv_cache", root);
@@ -209,6 +244,12 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     set_default("PS3RECOMP_SPIRV_CACHE", path);
     snprintf(path, sizeof path, "%s/ps3recomp_pipeline.cache", root);
     set_default("PS3RECOMP_VK_PIPELINE_CACHE", path);
+    /* SDL looks for a relative name in the internal folder before the APK, so a
+     * copy under the asset's own name would hide the list of a later update. */
+    snprintf(path, sizeof path, "%s/pipeline_seed.list", root);
+    remove(path);
+    snprintf(path, sizeof path, "%s/shipped_pipelines.list", root);
+    if (copy_asset("pipeline_seed.list", path)) set_default("PS3RECOMP_VK_PIPELINE_SEED", path);
     set_default("PS3RECOMP_VK_WINDOW", "1");
     set_default("PS3RECOMP_VK_FPS", "0");
     set_default("PS3RECOMP_VK_GUEST_PROGRAMS", "1");
@@ -225,10 +266,24 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     set_default("SDL_IOS_ORIENTATIONS", "LandscapeLeft LandscapeRight");
     set_default("PS3RECOMP_VK_FULLSCREEN", "1");
     load_bench_env(root);
+    /* Optional override for USB tests: the release APK is not debuggable, so
+     * internal files/bench.env cannot be rewritten from adb. */
+    {
+        const char* ext = SDL_AndroidGetExternalStoragePath();
+        if (ext && ext[0]) load_bench_env(ext);
+    }
     set_default("PS3_PRIO_START", "1");
     set_default("RSX_VK_PRESENT_MODE", "mailbox");
     set_default("PS3RECOMP_VK_DIRECT_PRESENT", "1");
-    set_default("PS3RECOMP_OVERLAY", "0");
+    /* One present per flip: presenting again after the flip-time present could show
+     * a swapchain image that has not been drawn yet. */
+    set_default("PS3RECOMP_RSX_SINGLE_PRESENT", "1");
+    snprintf(path, sizeof path, "%s/perf_overlay.conf", root);
+    set_default("PS3RECOMP_OVERLAY_CONFIG", path);
+    snprintf(path, sizeof path, "%s/Config/launcher_config.toml", root);
+    set_default("SONIC4_CONFIG_FILE", path);
+    snprintf(path, sizeof path, "%s/glyphs.conf", root);
+    set_default("SONIC4_GLYPHS_CONF", path);
     set_default("PS3_NATIVE_CONTENT_ID", "NPEB00153");
     set_default("PS3_TITLE", "Sonic the Hedgehog 4 Episode I");
     set_default("PAD_NO_HOST", "1");
@@ -256,7 +311,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     fprintf(stderr, "[android] internal=%s hdd0=%s\n", root, getenv("PS3_HDD0_ROOT"));
     fprintf(stderr, "[android] replay=%s overlay=%s direct=%s sample=%s\n",
             getenv("PAD_REPLAY") ? getenv("PAD_REPLAY") : "off",
-            getenv("PS3RECOMP_OVERLAY") ? getenv("PS3RECOMP_OVERLAY") : "default",
+            getenv("PS3RECOMP_OVERLAY_CONFIG"),
             getenv("PS3RECOMP_VK_DIRECT_PRESENT") ? getenv("PS3RECOMP_VK_DIRECT_PRESENT") : "off",
             getenv("PS3RECOMP_THREAD_SAMPLE") ? getenv("PS3RECOMP_THREAD_SAMPLE") : "off");
     fflush(stderr);
@@ -384,6 +439,28 @@ int default_little_affinity_mask()
     return cached;
 }
 
+/* Fast and slow cores of one design (all Cortex-A53, say) differ only in clock. */
+bool cores_share_design()
+{
+    static int cached = -1;
+    if (cached >= 0) return cached != 0;
+    cached = 0;
+    FILE* f = fopen("/proc/cpuinfo", "r");
+    if (!f) return false;
+    char line[256];
+    unsigned first = 0, part = 0;
+    bool any = false, same = true;
+    while (fgets(line, sizeof line, f)) {
+        const char* v = strncmp(line, "CPU part", 8) == 0 ? strchr(line, ':') : nullptr;
+        if (!v || sscanf(v + 1, "%x", &part) != 1) continue;
+        if (!any) { any = true; first = part; }
+        same = same && part == first;
+    }
+    fclose(f);
+    cached = any && same;
+    return cached != 0;
+}
+
 bool is_audio_bg_thread(const char* name)
 {
     if (!name) return false;
@@ -392,6 +469,7 @@ bool is_audio_bg_thread(const char* name)
            strstr(name, "CriSr") != nullptr ||
            strstr(name, "_cellsurMix") != nullptr ||
            strstr(name, "_sys_mixer") != nullptr ||
+           strcmp(name, "audio mix") == 0 ||
            strncmp(name, "spu ", 4) == 0;
 }
 }
@@ -495,6 +573,38 @@ extern "C" void ps3_android_adpf_frame(void)
         if (g_adpf_sess[i]) g_adpf_report(g_adpf_sess[i], dt);
 }
 
+/* The threads that build a frame, and the two heavy audio ones, for ps3_android_tune. */
+namespace {
+std::atomic<int> g_frame_tids[4], g_heavy_audio_tids[4];
+void remember(std::atomic<int>* list, int tid)
+{
+    for (int i = 0; i < 4; ++i) { int none = 0; if (list[i].compare_exchange_strong(none, tid)) return; }
+}
+void set_cores(int tid, int mask)
+{
+    if (mask <= 0) mask = 0xFFFF;
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    for (int c = 0; c < 32; c++)
+        if (mask & (1 << c)) CPU_SET(c, &set);
+    sched_setaffinity(tid, sizeof set, &set);
+}
+}
+
+/* For comparing within one run (PS3RECOMP_VK_AB). 0: the calling thread on the fast cores
+ * or the slow ones; 1: the frame's threads ahead of normal ones; 2: heavy audio on the
+ * slow cores or anywhere. */
+extern "C" void ps3_android_tune(int what, int on)
+{
+    if (default_little_affinity_mask() <= 0) return;
+    if (what == 0) set_cores(0, on ? default_perf_affinity_mask() : default_little_affinity_mask());
+    for (int i = 0; i < 4; ++i) {
+        const int frame = g_frame_tids[i].load(), audio = g_heavy_audio_tids[i].load();
+        if (what == 1 && frame) setpriority(PRIO_PROCESS, (id_t)frame, on ? -10 : 0);
+        if (what == 2 && audio) set_cores(audio, on ? default_little_affinity_mask() : 0);
+    }
+}
+
 extern "C" void ps3_android_thread_started(const char* name)
 {
     char short_name[16];
@@ -502,12 +612,24 @@ extern "C" void ps3_android_thread_started(const char* name)
     pthread_setname_np(pthread_self(), short_name);
     const int tid = (int)gettid();
     const char* roles = getenv("PS3RECOMP_ANDROID_PERF_ROLES");
-    if (!roles || !roles[0]) roles = "ppu ,video clock,rsx present,spu";
+    if (!roles || !roles[0]) roles = "ppu ,video clock,rsx present,spu,audio mix";
     if (!role_matches(name, roles)) {
         fprintf(stderr, "[android-perf] tid=%d name=\"%s\" policy=none\n", tid, name);
         return;
     }
     const int bg_audio = is_audio_bg_thread(name);
+    if (strcmp(name, "video clock") == 0 || strcmp(name, "ppu main") == 0 || strstr(name, "DRAW_THREAD"))
+        remember(g_frame_tids, tid);
+    if (strncmp(name, "spu ", 4) == 0 || strstr(name, "_cellsurMix")) remember(g_heavy_audio_tids, tid);
+    /* Sound is produced one 5.33 ms block at a time. At normal priority these threads
+     * queue behind the renderer for a core and deliver blocks late, which is heard as
+     * gaps. An app may lower the nice value of its own threads (Android's audio levels
+     * are -16 and -19). PS3RECOMP_AUDIO_PRIORITY=0 leaves them alone. */
+    if (env_int("PS3RECOMP_AUDIO_PRIORITY", 1)) {
+        const int nice = strcmp(name, "audio mix") == 0 ? -19 : bg_audio ? -16 : 0;
+        if (nice && setpriority(PRIO_PROCESS, (id_t)tid, nice) != 0)
+            fprintf(stderr, "[android-perf] tid=%d name=\"%s\" audio priority refused (%d)\n", tid, name, errno);
+    }
     const int clamp = env_int("PS3RECOMP_ANDROID_UCLAMP_MIN", 0);
     if (name && (strcmp(name, "video clock") == 0 ||
                  strcmp(name, "ppu main") == 0 ||
@@ -529,6 +651,19 @@ extern "C" void ps3_android_thread_started(const char* name)
         /* Let SPU / CRI background threads float across all cores so they never
          * starve the 4 big cores nor stall on slow in-order little cores. */
         if (default_little_affinity_mask() > 0) mask = 0;
+    }
+    /* The threads that build a frame stay on the fast cores, and the audio ones run before
+     * them there: the draw thread was found waiting for a core 20% of the time while the
+     * slow cores had room. Bit 1 keeps the small audio helpers on the slow cores. Bit 2
+     * puts the RSX walker there too, which only fits where they are the same design as the
+     * fast ones. The SPU and the surround mixer float: held on slow cores they miss their
+     * 5.33 ms blocks. PS3RECOMP_CORE_PLAN overrides (0: none). */
+    if (!(aff_env && aff_env[0]) && default_little_affinity_mask() > 0) {
+        const int plan = env_int("PS3RECOMP_CORE_PLAN", cores_share_design() ? 3 : 1);
+        const bool heavy_audio = strncmp(name, "spu ", 4) == 0 || strstr(name, "_cellsurMix") != nullptr;
+        if (((plan & 1) && is_audio_bg_thread(name) && !heavy_audio) || ((plan & 2) && strcmp(name, "video clock") == 0) ||
+            ((plan & 4) && heavy_audio))
+            mask = default_little_affinity_mask();
     }
     int aff_rc = 0, aff_err = 0;
     if (mask > 0) {
@@ -561,6 +696,72 @@ extern "C" void ps3_touch_pad_state(uint16_t* buttons, uint8_t* lx, uint8_t* ly,
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_sonic4recomp_Sonic4Activity_nativeSetCutout(JNIEnv*, jclass, jint left, jint right)
+{
+    ultrawide_set_cutout(left, right);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_sonic4recomp_PerfOverlay_nativeToggle(JNIEnv*, jclass)
+{
+    perf_overlay_toggle();
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_sonic4recomp_PerfOverlay_nativeVisible(JNIEnv*, jclass)
+{
+    return perf_overlay_visible() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_sonic4recomp_PerfOverlay_nativeGestureOn(JNIEnv*, jclass)
+{
+    return perf_overlay_gesture() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_sonic4recomp_PerfOverlay_nativeSetInsets(JNIEnv*, jclass, jint left, jint right, jint topLeft, jint topRight)
+{
+    perf_overlay_set_insets(left, right, topLeft, topRight);
+}
+
+/* Copies the panel into `pixels` when it is newer than `shown`. Returns its version, 0 for
+ * "keep the last one", -1 when `pixels` is too small. place: x, y, w, h, output w, output h. */
+extern "C" JNIEXPORT jint JNICALL
+Java_com_sonic4recomp_PerfOverlay_nativePicture(JNIEnv* env, jclass, jobject pixels, jint shown, jintArray place)
+{
+    perf_picture p;
+    if (!perf_overlay_acquire(0, 0, &p)) return 0;
+    jint result = 0;
+    if ((jint)p.version != shown) {
+        const jlong need = (jlong)p.w * p.h * 4;
+        const jint at[6] = { p.x, p.y, p.w, p.h, p.out_w, p.out_h };
+        void* to = pixels ? env->GetDirectBufferAddress(pixels) : nullptr;
+        env->SetIntArrayRegion(place, 0, 6, at);
+        if (!to || env->GetDirectBufferCapacity(pixels) < need) {
+            result = -1;
+        } else {
+            memcpy(to, p.rgba, (size_t)need);
+            result = (jint)p.version;
+        }
+    }
+    perf_overlay_release();
+    return result;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_sonic4recomp_PerfOverlay_nativeSetBattery(JNIEnv*, jclass, jfloat celsius)
+{
+    perf_overlay_set_battery(celsius);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_sonic4recomp_Sonic4Activity_nativeSetPowerSave(JNIEnv*, jclass, jboolean on)
+{
+    auto_gfx_set_power_save(on);
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_sonic4recomp_Sonic4Activity_nativeSetPad(JNIEnv*, jclass, jint buttons, jint lx, jint ly)
 {
     unsigned x = (unsigned)lx, y = (unsigned)ly;
@@ -568,4 +769,18 @@ Java_com_sonic4recomp_Sonic4Activity_nativeSetPad(JNIEnv*, jclass, jint buttons,
     if (y > 255u) y = 255u;
     g_touch_axes.store(x | (y << 8), std::memory_order_relaxed);
     g_touch_buttons.store((uint32_t)buttons & 0xFFFFu, std::memory_order_relaxed);
+    timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);       /* the clock of cellPad.c */
+    glyph_input(GSRC_TOUCH, (uint32_t)buttons & 0xFFFFu, x != 128u || y != 128u,
+                (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_sonic4recomp_Sonic4Activity_nativeButtonLook(JNIEnv*, jclass)
+{
+    const int source = glyph_source();
+    int style, touch;
+    glyph_get_prefs(&style, &touch);
+    if (source == GSRC_KEYBOARD) return -1;     /* before glyph_init: nothing is known yet */
+    return touch * 2 + (source < GSRC_PADS ? 1 : 0);
 }

@@ -99,7 +99,6 @@ if(PS3RECOMP_RSX_VULKAN)
             "-DPS3RECOMP_VULKAN_INCLUDE_DIR=<dir containing vulkan/vulkan.h>")
     endif()
     list(APPEND HLE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/libs/video/rsx_vulkan_backend.c")
-    list(APPEND HLE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/libs/video/perf_overlay.c")
     # HLSL -> SPIR-V for guest programs: a stub unless glslang is found below.
     list(APPEND HLE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/libs/video/rsx_shader_spirv.cpp")
 endif()
@@ -777,6 +776,7 @@ if(UNIX)
             libs/video/tests/test_shader_msl.c
             libs/video/rsx_shader_msl.cpp
             libs/video/rsx_vp_decompiler.c
+            libs/video/rsx_vp_bounds.c
             libs/video/rsx_fp_decompiler.c
         )
         target_include_directories(test_shader_msl PRIVATE
@@ -796,6 +796,7 @@ if(UNIX)
                 libs/video/rsx_vertex_compact.c
                 libs/video/rsx_texture_layout.c
                 libs/video/rsx_vp_decompiler.c
+                libs/video/rsx_vp_bounds.c
                 libs/video/rsx_fp_decompiler.c
             )
             set_source_files_properties(
@@ -821,6 +822,7 @@ if(UNIX)
                 libs/video/rsx_vertex_compact.c
                 libs/video/rsx_texture_layout.c
                 libs/video/rsx_vp_decompiler.c
+                libs/video/rsx_vp_bounds.c
                 libs/video/rsx_fp_decompiler.c
                 libs/video/rsx_tiling.c
             )
@@ -844,6 +846,7 @@ if(UNIX)
                 libs/video/rsx_vertex_compact.c
                 libs/video/rsx_texture_layout.c
                 libs/video/rsx_vp_decompiler.c
+                libs/video/rsx_vp_bounds.c
                 libs/video/rsx_fp_decompiler.c
                 libs/video/rsx_tiling.c
             )
@@ -869,6 +872,7 @@ if(UNIX)
                 libs/video/rsx_vertex_compact.c
                 libs/video/rsx_texture_layout.c
                 libs/video/rsx_vp_decompiler.c
+                libs/video/rsx_vp_bounds.c
                 libs/video/rsx_fp_decompiler.c
                 libs/video/rsx_tiling.c
             )
@@ -917,6 +921,7 @@ if(UNIX)
                 libs/video/rsx_vertex_fetch.c
                 libs/video/rsx_texture_layout.c
                 libs/video/rsx_vp_decompiler.c
+                libs/video/rsx_vp_bounds.c
                 libs/video/rsx_fp_decompiler.c
                 libs/video/rsx_tiling.c
             )

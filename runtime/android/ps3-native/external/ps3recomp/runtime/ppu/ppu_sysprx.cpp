@@ -442,6 +442,25 @@ static int sys_lwmutex_lock_fast(ppu_context* ctx)
     ctx->gpr[3] = 0;
     return 1;
 }
+/* cellSync's try and unlock never wait, never run guest code and leave r2 alone. A
+ * loaded PRX that exports them keeps priority, as in the full call. */
+extern "C" int32_t cellSyncMutexTryLock(void*);
+extern "C" int32_t cellSyncMutexUnlock(void*);
+extern "C" uint32_t prx_resolve_export(uint32_t nid);
+static int cell_sync_mutex_try_lock_fast(ppu_context* ctx)
+{
+    static const uint32_t nid = ps3_compute_nid("cellSyncMutexTryLock");
+    if (prx_resolve_export(nid)) return 0;
+    ctx->gpr[3] = (uint32_t)cellSyncMutexTryLock((void*)(uintptr_t)ctx->gpr[3]);
+    return 1;
+}
+static int cell_sync_mutex_unlock_fast(ppu_context* ctx)
+{
+    static const uint32_t nid = ps3_compute_nid("cellSyncMutexUnlock");
+    if (prx_resolve_export(nid)) return 0;
+    ctx->gpr[3] = (uint32_t)cellSyncMutexUnlock((void*)(uintptr_t)ctx->gpr[3]);
+    return 1;
+}
 static void sys_lwmutex_unlock(ppu_context* ctx);
 static int sys_lwmutex_unlock_fast(ppu_context* ctx)
 {
@@ -1323,6 +1342,8 @@ extern "C" void ppu_sysprx_register(void)
     ps3_hle_register_ctx(ps3_compute_nid("sys_lwmutex_trylock"), "sys_lwmutex_trylock", sys_lwmutex_trylock);
     ps3_hle_register_fast(ps3_compute_nid("sys_lwmutex_lock"),   sys_lwmutex_lock_fast);
     ps3_hle_register_fast(ps3_compute_nid("sys_lwmutex_unlock"), sys_lwmutex_unlock_fast);
+    ps3_hle_register_fast(ps3_compute_nid("cellSyncMutexTryLock"), cell_sync_mutex_try_lock_fast);
+    ps3_hle_register_fast(ps3_compute_nid("cellSyncMutexUnlock"), cell_sync_mutex_unlock_fast);
 
     /* Spinlocks. One guest word each, no kernel object; see the block above. */
     ps3_hle_register_ctx(ps3_compute_nid("sys_spinlock_initialize"), "sys_spinlock_initialize", sys_spinlock_initialize);

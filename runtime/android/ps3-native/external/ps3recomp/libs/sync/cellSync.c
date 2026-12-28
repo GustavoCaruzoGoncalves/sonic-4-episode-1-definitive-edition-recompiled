@@ -87,6 +87,58 @@ static int sync_cas(CellSyncMutex* m, uint32_t ea, uint32_t* expected, uint32_t 
     return ok;
 }
 
+/* A TryLock that keeps answering BUSY for two seconds is a hang. Say once which
+ * PPU thread took the ticket last, or that none did (then an SPU holds it). */
+#if defined(__ANDROID__)
+#include <time.h>
+#include <unistd.h>
+static struct { uint32_t ea; int locked_by, unlocked_by; } s_sync_last[64];
+#define SYNC_LAST(ea) (&s_sync_last[((ea) >> 2) & 63u])
+/* PS3_SYNC_STATS=1: every second and thread, how long it waited for a mutex and held it. */
+static int sync_stats(void) { static int on = -1; if (on < 0) { const char* e = getenv("PS3_SYNC_STATS"); on = e && *e == '1'; } return on; }
+static uint64_t sync_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
+static _Thread_local struct { uint32_t ea; uint64_t since, held, t0, wait, wait_max, hold, hold_max; uint32_t n, busy; } s_ss;
+static void sync_stat_busy(uint32_t ea) { if (sync_stats() && (s_ss.ea != ea || !s_ss.since)) { s_ss.ea = ea; s_ss.since = sync_ns(); s_ss.busy++; } }
+static void sync_stat_lock(void)
+{
+    if (!sync_stats()) return;
+    const uint64_t now = sync_ns();
+    if (s_ss.since) { const uint64_t w = now - s_ss.since; s_ss.wait += w; if (w > s_ss.wait_max) s_ss.wait_max = w; s_ss.since = 0; }
+    s_ss.held = now; s_ss.n++;
+}
+static void sync_stat_unlock(uint32_t ea)
+{
+    if (!sync_stats() || !s_ss.held) return;
+    const uint64_t now = sync_ns(), h = now - s_ss.held;
+    s_ss.held = 0; s_ss.hold += h; if (h > s_ss.hold_max) s_ss.hold_max = h;
+    if (!s_ss.t0) s_ss.t0 = now;
+    if (now - s_ss.t0 < 1000000000ull) return;
+    fprintf(stderr, "[sync-stats] tid=%d ea=%08X locks=%u waited=%u wait_ms=%.1f max=%.2f hold_ms=%.1f max=%.2f in %.0f ms\n", (int)gettid(), ea,
+            s_ss.n, s_ss.busy, s_ss.wait / 1e6, s_ss.wait_max / 1e6, s_ss.hold / 1e6, s_ss.hold_max / 1e6, (now - s_ss.t0) / 1e6);
+    s_ss.n = s_ss.busy = 0; s_ss.wait = s_ss.wait_max = s_ss.hold = s_ss.hold_max = 0; s_ss.t0 = now;
+}
+static void sync_note_lock(uint32_t ea) { SYNC_LAST(ea)->ea = ea; SYNC_LAST(ea)->locked_by = (int)gettid(); sync_stat_lock(); }
+static void sync_note_unlock(uint32_t ea) { sync_stat_unlock(ea); if (SYNC_LAST(ea)->ea == ea) SYNC_LAST(ea)->unlocked_by = (int)gettid(); }
+static void sync_note_busy(uint32_t ea, uint32_t word)
+{
+    static _Thread_local uint32_t last_ea, last_word, n;
+    static _Thread_local time_t since;
+    sync_stat_busy(ea);
+    if (ea != last_ea || word != last_word) { last_ea = ea; last_word = word; n = 0; since = 0; return; }
+    if (++n & 0xFFFFu) return;
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+    if (!since) { since = t.tv_sec ? t.tv_sec : 1; return; }
+    if (since < 0 || t.tv_sec - since < 2) return;
+    since = -1;
+    fprintf(stderr, "[SYNC] TryLock stuck: ea=0x%08X word=%08X tid=%d; last PPU lock by %d, unlock by %d%s\n", ea, word,
+            (int)gettid(), SYNC_LAST(ea)->locked_by, SYNC_LAST(ea)->unlocked_by, SYNC_LAST(ea)->ea == ea ? "" : " (another mutex)");
+}
+#else
+#define sync_note_lock(ea) ((void)0)
+#define sync_note_unlock(ea) ((void)0)
+#define sync_note_busy(ea, word) ((void)0)
+#endif
+
 s32 cellSyncMutexInitialize(CellSyncMutex* mutex)
 {
     unsigned int _ea = (unsigned int)(uintptr_t)mutex;
@@ -130,6 +182,7 @@ s32 cellSyncMutexLock(CellSyncMutex* mutex)
     for (;;) {
         g = sync_bswap32(atomic_load(&mutex->lock));
         if ((uint16_t)(g >> 16) == ticket) {
+            sync_note_lock(_ea);
             if (sync_trace()) fprintf(stderr, "[SYNC] LOCK    ea=0x%08X tid=%lu ticket=%u\n",
                                       _ea, SYNC_TID(), ticket);
             return CELL_OK;
@@ -152,11 +205,14 @@ s32 cellSyncMutexTryLock(CellSyncMutex* mutex)
     uint32_t g   = sync_bswap32(raw);
     uint16_t freed = (uint16_t)(g >> 16), order = (uint16_t)g;
 
-    if (freed != order)                             /* someone holds it */
+    if (freed != order) {                           /* someone holds it */
+        sync_note_busy(_ea, g);
         return CELL_SYNC_ERROR_BUSY;
+    }
 
     uint32_t ng = ((uint32_t)freed << 16) | (uint16_t)(order + 1);
     if (sync_cas(mutex, _ea, &raw, sync_bswap32(ng))) {
+        sync_note_lock(_ea);
         if (sync_trace()) fprintf(stderr, "[SYNC] TRYLOCK ea=0x%08X tid=%lu OK\n", _ea, SYNC_TID());
         return CELL_OK;
     }
@@ -178,8 +234,10 @@ s32 cellSyncMutexUnlock(CellSyncMutex* mutex)
         uint32_t raw = atomic_load(&mutex->lock);
         uint32_t g   = sync_bswap32(raw);
         uint32_t ng  = ((uint32_t)(uint16_t)((g >> 16) + 1) << 16) | (uint16_t)g;
-        if (sync_cas(mutex, _ea, &raw, sync_bswap32(ng)))
+        if (sync_cas(mutex, _ea, &raw, sync_bswap32(ng))) {
+            sync_note_unlock(_ea);
             return CELL_OK;
+        }
     }
 }
 

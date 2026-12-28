@@ -16,6 +16,22 @@ if(ANDROID)
     # ppu_aot_check_return, ps3_native_hle_gate) directly into lifted PPU/SPU loops.
     add_compile_options(-fno-emulated-tls -flto=thin)
     add_link_options(-flto=thin -fno-emulated-tls -Wl,-mllvm,-emulated-tls=0 -Wl,-Bsymbolic -Wl,--thinlto-jobs=8)
+    # Profile-guided layout: which code runs in a level, measured on the devices with
+    # tools/perf/android_pgo.sh. The profile only holds counters by function name; code it
+    # does not know or that has changed is compiled as without it.
+    set(PS3_NATIVE_PGO "use" CACHE STRING "use: apply cmake/android_pgo.profdata; generate: build that records it; off")
+    set(pgo_data "${CMAKE_CURRENT_SOURCE_DIR}/cmake/android_pgo.profdata")
+    if(PS3_NATIVE_PGO STREQUAL "generate")
+        add_compile_options(-fprofile-generate)
+        add_link_options(-fprofile-generate)
+        add_compile_definitions(PS3_NATIVE_PGO_GENERATE)
+    elseif(PS3_NATIVE_PGO STREQUAL "use" AND EXISTS "${pgo_data}")
+        # A changed profile has to change the command line, or nothing is rebuilt.
+        file(MD5 "${pgo_data}" pgo_hash)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pgo_data}")
+        add_compile_options("-fprofile-use=${pgo_data}" -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled
+            -Wno-backend-plugin "-DPS3_NATIVE_PGO_HASH=${pgo_hash}")
+    endif()
 else()
     find_package(Git REQUIRED)
     enable_testing()
@@ -50,6 +66,29 @@ target_include_directories(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR
 target_sources(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/native_config.cpp")
 target_sources(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/native_input.cpp")
 target_sources(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/native_gpu_memory.cpp")
+# Aspect-ratio adaptation shared by the three runtimes.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/ultrawide/Ultrawide.cmake")
+target_sources(ps3recomp_runtime PRIVATE ${SONIC4_ULTRAWIDE_CORE})
+target_include_directories(ps3recomp_runtime PUBLIC "${SONIC4_ULTRAWIDE_DIR}")
+# Performance overlay, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/perf_overlay/PerfOverlay.cmake")
+sonic4_perf_overlay(ps3recomp_runtime)
+# Controller icons, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/glyphs/Glyphs.cmake")
+sonic4_glyphs(ps3recomp_runtime)
+# Results and rankings on the project's server, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/online/Online.cmake")
+sonic4_online(ps3recomp_runtime)
+# Graphics options, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/graphics_settings/GraphicsSettings.cmake")
+sonic4_graphics_settings(ps3recomp_runtime)
+sonic4_graphics_settings_tests()
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/settings_menu/SettingsMenu.cmake")
+sonic4_settings_menu(ps3recomp_runtime)
+sonic4_settings_menu_tests()
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/auto_graphics/AutoGraphics.cmake")
+sonic4_auto_graphics(ps3recomp_runtime)
+sonic4_auto_graphics_tests()
 if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     target_compile_options(ps3recomp_runtime PRIVATE /clang:-ffp-contract=off)
 endif()

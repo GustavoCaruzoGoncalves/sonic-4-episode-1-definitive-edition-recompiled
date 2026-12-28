@@ -23,6 +23,7 @@
 #include "ps3emu/guest_call.h" /* ps3_invoke_guest: AIO completion is a guest OPD */
 #include "ps3emu/fs_write_check.h"
 #include "sdata_decrypt.h"   /* SDATA/EDAT (NPD) decryption for cellFsSdataOpen */
+#include "s4_l10n_overlay.h" /* texts of the language chosen in the launcher */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -498,6 +499,7 @@ static void cellFsOpen(ppu_context* ctx)
         close(hfd);
         ctx->gpr[3] = (uint64_t)(int64_t)CELL_FS_EIO; return;
     }
+    s4_overlay_open(gpath, f);
     int fd = fd_alloc_file(f, gpath);
     if (fd < 0) { fclose(f); ctx->gpr[3] = (uint64_t)(int64_t)CELL_FS_EMFILE; return; }
     if (fd_ptr) vm_write32(fd_ptr, (uint32_t)fd);
@@ -740,6 +742,7 @@ static void cellFsRead(ppu_context* ctx)
     while (total < requested) {
         const size_t length = (size_t)((requested - total) < sizeof chunk ? requested - total : sizeof chunk);
         const size_t read = fread(chunk, 1, length, stream);
+        if (sound_pos >= 0) s4_overlay_read(g_fd_path[descriptor], sound_pos + (int64_t)total, chunk, read);
         if (read) ppu_write_coherent((uint32_t)(buffer + total), chunk, (uint32_t)read);
         total += read;
         if (read < length) break;
@@ -766,6 +769,7 @@ static void cellFsRead(ppu_context* ctx)
     fs_set_dir(fd, f, 1);
     vm_note_write(buf, (size_t)nbytes);   /* kernel write into guest memory */
     size_t n = fread(vm_base + buf, 1, (size_t)nbytes, f);   /* raw bytes, no swap */
+    if (fd >= 0 && fd < FS_MAX) s4_overlay_read(g_fd_path[fd], fpos_before, vm_base + buf, n);
     vm_note_write_check(n < (size_t)nbytes && ferror(f) && errno == EFAULT, "cellFsRead");
     /* PS3_FSLOG_EOF=<fd>,<bytes>: report end-of-file past <bytes> on one descriptor.
      * The intro cinematic is 28 seconds and this port renders it at a few frames
@@ -1569,6 +1573,7 @@ static void fs_aio_submit(ppu_context* ctx, bool write)
             n = write ? fwrite(vm_base + buf, 1, (size_t)size, f)
                       : fread(vm_base + buf, 1, (size_t)size, f);
             if (!write) vm_note_write_check(n < (size_t)size && ferror(f) && errno == EFAULT, "cellFs aio read");
+            if (!write && fd >= 0 && fd < FS_MAX) s4_overlay_read(g_fd_path[fd], (int64_t)offset, vm_base + buf, n);
         }
         if (write) fflush(f);
         if (pos >= 0) HOST_FSEEK64(f, pos);
@@ -1622,6 +1627,7 @@ static void fs_io_with_offset(ppu_context* ctx, int write)
     if (HOST_FSEEK64(f, offset) == 0)
         n = write ? fwrite(vm_base + buf, 1, (size_t)size, f)
                   : fread(vm_base + buf, 1, (size_t)size, f);
+    if (!write && fd >= 0 && fd < FS_MAX) s4_overlay_read(g_fd_path[fd], (int64_t)offset, vm_base + buf, n);
     if (pos >= 0) HOST_FSEEK64(f, pos);
     HOST_UNLOCKFILE(f);
     if (!write) fs_sound_note(fd, (int64_t)offset, n, (uint32_t)ctx->lr, buf);

@@ -4,13 +4,17 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <bit>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include <cstring>
 #include "cellSysmodule.h"
 #include "cellGcmSys.h"
 #include "ps3emu/guest_call.h"
 #include "native_lle.h"
 #include "guest_process.h"
+#include "graphics_settings.h"
 extern "C" ps3_guest_caller_fn g_ps3_guest_caller;
 extern "C" int ps3_native_context_ready(uint32_t);
 extern "C" int ps3_hle_has(uint32_t);
@@ -27,8 +31,36 @@ extern "C" int sys_rsx_guest_range_backed(uint32_t, uint32_t);
 extern "C" int ps3_native_rsxaudio_range_backed(uint32_t,uint32_t);
 extern "C" uint32_t g_ppu_main_stack_addr, g_ppu_main_stack_size;
 extern "C" void ps3_native_gpu_access(uint64_t, uint64_t);
-// The HLE gate runs on every HLE call; hash each literal name once, not per call.
-#define NID(name) ([]() noexcept -> uint32_t { static const uint32_t v = ps3_compute_nid(name); return v; }())
+// The HLE gate runs on every HLE call, so the literal names are hashed by the compiler.
+// Same value as ps3_compute_nid(): SHA-1 of name + suffix, first four bytes little-endian.
+static constexpr uint32_t nid_of(std::string_view name) {
+    constexpr std::string_view suffix(PS3_NID_SUFFIX, PS3_NID_SUFFIX_LEN);
+    const size_t length = name.size() + suffix.size(), total = (length + 9 + 63) / 64 * 64;
+    const auto byte = [&](size_t i) -> uint32_t {
+        if (i < name.size()) return (unsigned char)name[i];
+        if (i < length) return (unsigned char)suffix[i - name.size()];
+        if (i == length) return 0x80;
+        return i < total - 8 ? 0 : (uint32_t)(((uint64_t)length * 8 >> (8 * (total - 1 - i))) & 255);
+    };
+    uint32_t h[5] = {0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u};
+    for (size_t block = 0; block < total; block += 64) {
+        uint32_t w[80] = {};
+        for (size_t i = 0; i < 80; ++i)
+            w[i] = i < 16 ? byte(block + 4 * i) << 24 | byte(block + 4 * i + 1) << 16 |
+                            byte(block + 4 * i + 2) << 8 | byte(block + 4 * i + 3)
+                          : std::rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+        for (size_t i = 0; i < 80; ++i) {
+            const uint32_t f = i < 20 ? ((b & c) | (~b & d)) + 0x5A827999u : i < 40 ? (b ^ c ^ d) + 0x6ED9EBA1u :
+                               i < 60 ? ((b & c) | (b & d) | (c & d)) + 0x8F1BBCDCu : (b ^ c ^ d) + 0xCA62C1D6u;
+            const uint32_t t = std::rotl(a, 5) + f + e + w[i];
+            e = d; d = c; c = std::rotl(b, 30); b = a; a = t;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
+    }
+    return h[0] >> 24 | (h[0] >> 8 & 0xFF00u) | (h[0] << 8 & 0xFF0000u) | h[0] << 24;
+}
+#define NID(name) (std::integral_constant<uint32_t, nid_of(name)>::value)
 static bool guest_backed(uint32_t address, uint32_t size) {
     if (guest_process_current()) return guest_process_range_backed(address, size) != 0;
     const uint64_t end = (uint64_t)address + size;
@@ -181,6 +213,15 @@ extern "C" void ps3_native_hle_gate(uint32_t nid, ppu_context* ctx) {
         }
     }
     }
+    /* First: the audio threads take these locks thousands of times per second. */
+    if (nid == NID("cellSyncMutexTryLock") || nid == NID("cellSyncMutexUnlock")) {
+        const uint32_t ea = (uint32_t)ctx->gpr[3];
+        if ((ea & 3u) || !guest_backed(ea, 4)) {
+            std::fprintf(stderr, "[native-blocked] cellSync mutex ea=0x%08X\n", ea);
+            std::fflush(stderr); ps3_native_stop();
+        }
+        return;
+    }
     if (nid == NID("cellGcmGetTimeStamp") && ctx->gpr[3] < 2048) return;
     if (nid == NID("_sys_strlen") && guest_string_size((uint32_t)ctx->gpr[3])) return;
     if (nid == NID("cellGcmSetFlipMode") && ctx->gpr[3] != CELL_GCM_DISPLAY_VSYNC) {
@@ -278,6 +319,15 @@ extern "C" void ps3_native_hle_gate(uint32_t nid, ppu_context* ctx) {
                                     "sceNpTrophyGetTrophyInfo", "sceNpTrophyUnlockTrophy",
                                     "sceNpTrophyGetTrophyUnlockState", "sceNpTrophyGetGameInfo",
                                     "sceNpTrophyGetGameProgress",
+                                    // The Leaderboards menu; without the ranking service each request ends with "no server".
+                                    "sceNpManagerGetContentRatingFlag", "sceNpManagerGetNpId",
+                                    "sceNpUtilCmpNpId", "sceNpBasicGetFriendListEntryCount",
+                                    "sceNpBasicGetFriendListEntry", "sceNpScoreInit",
+                                    "sceNpScoreTerm", "sceNpScoreCreateTitleCtx",
+                                    "sceNpScoreDestroyTitleCtx", "sceNpScoreCreateTransactionCtx",
+                                    "sceNpScoreDestroyTransactionCtx", "sceNpScoreAbortTransaction",
+                                    "sceNpScorePollAsync", "sceNpScoreRecordScoreAsync",
+                                    "sceNpScoreGetRankingByRangeAsync", "sceNpScoreGetRankingByNpIdAsync",
                                     "cellSyncMutexInitialize",
                                     "cellAudioOutGetConfiguration", "cellAudioSetNotifyEventQueue", "cellAudioGetPortBlockTag", "cellAudioOutGetState",
                                     "cellAudioPortOpen", "cellAudioGetPortConfig",
@@ -412,7 +462,7 @@ extern "C" void ps3_native_hle_gate(uint32_t nid, ppu_context* ctx) {
 ");
         std::fflush(stderr); ps3_native_stop();
     }
-    if (nid == NID("cellVideoOutGetResolution") && ctx->gpr[3] != 2) {
+    if (nid == NID("cellVideoOutGetResolution") && ctx->gpr[3] != (gfx_video_1080() ? 1u : 2u)) {
         std::fprintf(stderr, "[native-blocked] unaudited video resolution id=%llu\n", (unsigned long long)ctx->gpr[3]);
         std::fflush(stderr); ps3_native_stop();
     }
@@ -518,13 +568,6 @@ extern "C" void ps3_native_hle_gate(uint32_t nid, ppu_context* ctx) {
             std::fflush(stderr); ps3_native_stop();
         }
     }
-    if (nid == NID("cellSyncMutexTryLock") || nid == NID("cellSyncMutexUnlock")) {
-        const uint32_t ea = (uint32_t)ctx->gpr[3];
-        if ((ea & 3u) || !guest_backed(ea, 4)) {
-            std::fprintf(stderr, "[native-blocked] cellSync mutex ea=0x%08X\n", ea);
-            std::fflush(stderr); ps3_native_stop();
-        }
-    }
     if (nid == NID("cellSaveDataAutoLoad2") || nid == NID("cellSaveDataAutoSave2")) {
         /* version, dirName, errDialog, setBuf, funcStat OPD, funcFile OPD,
          * container, userdata. Sonic's save call is version 0, errDialog 1,
@@ -580,14 +623,28 @@ extern "C" void ps3_native_hle_gate(uint32_t nid, ppu_context* ctx) {
     }
     if (nid == NID("cellFsStat")) filesystem_path(ctx);
     static std::atomic<unsigned> calls{0};
-    static const auto audited_nids = [] {
-        std::array<uint32_t, std::size(audited)> nids{};
-        for (size_t i = 0; i < nids.size(); ++i) nids[i] = ps3_compute_nid(audited[i]);
-        return nids;
+    /* Open addressing by NID: every import call of the game ends up here. */
+    struct audited_entry { uint32_t nid; const char* name; };
+    constexpr size_t audited_slots = 2048;
+    static_assert(std::size(audited) * 2 <= audited_slots);
+    static const auto audited_table = [] {
+        std::array<audited_entry, audited_slots> table{};
+        for (const char* name : audited) {
+            const uint32_t id = ps3_compute_nid(name);
+            if (id != nid_of(name)) {
+                std::fprintf(stderr, "[native-blocked] NID hash mismatch for %s\n", name);
+                std::fflush(stderr); ps3_native_stop();
+            }
+            size_t i = id % audited_slots;
+            while (table[i].name && table[i].nid != id) i = (i + 1) % audited_slots;
+            if (!table[i].name) table[i] = {id, name};
+        }
+        return table;
     }();
-    for (size_t i = 0; i < audited_nids.size(); ++i) {
-        if (audited_nids[i] == nid) {
-            if (calls.fetch_add(1) < 100) std::fprintf(stderr, "[native-hle] %s lr=0x%08X\n", audited[i], (uint32_t)ctx->lr);
+    for (size_t i = nid % audited_slots; audited_table[i].name; i = (i + 1) % audited_slots) {
+        if (audited_table[i].nid == nid) {
+            if (calls.load(std::memory_order_relaxed) < 100 && calls.fetch_add(1) < 100)
+                std::fprintf(stderr, "[native-hle] %s lr=0x%08X\n", audited_table[i].name, (uint32_t)ctx->lr);
             return;
         }
     }

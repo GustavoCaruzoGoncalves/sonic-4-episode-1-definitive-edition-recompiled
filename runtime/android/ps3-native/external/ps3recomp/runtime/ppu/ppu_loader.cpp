@@ -1776,6 +1776,12 @@ extern "C" PPU_THREAD_LOCAL ppu_context* g_active_ctx;
 extern "C" void ppu_dump_guest_stack(ppu_context*, const char*);
 extern "C" uint32_t g_null_sweep_hi = 0;   /* 0 = not sweeping */
 static uint32_t g_null_sweep_last = 0;
+#if defined(__ANDROID__) && defined(PS3_NATIVE_STRICT)
+extern "C" void ppu_fx_store_watch(void);   /* android_aot_fast.cpp: the flag is folded into its range check */
+#define NULL_SWEEP_SET(v) (g_null_sweep_hi = (v), ppu_fx_store_watch())
+#else
+#define NULL_SWEEP_SET(v) (g_null_sweep_hi = (v))
+#endif
 static unsigned g_null_sweep_tid = 0;
 static int vm_null_store_report(uint32_t a, uint32_t v, int width, void* ra)
 {
@@ -1785,9 +1791,10 @@ static int vm_null_store_report(uint32_t a, uint32_t v, int width, void* ra)
     if (!en) return 0;                                    /* let it land */
     { static int sweep = -1;
       if (sweep < 0) { const char* e = getenv("PS3_NULL_SWEEP"); sweep = e ? 1 : 0; }
-      if (sweep) { g_null_sweep_hi = 1; g_null_sweep_last = a;
+      if (sweep) { g_null_sweep_last = a;
                    g_null_sweep_tid = g_active_ctx
-                                    ? (unsigned)g_active_ctx->thread_id : 0u; } }
+                                    ? (unsigned)g_active_ctx->thread_id : 0u;
+                   NULL_SWEEP_SET(1); } }
     { static long n = 0;
       enum { NW_MAX = 8 };
       long i = n++;
@@ -1846,7 +1853,7 @@ static int vm_null_sweep(uint32_t a)
         if (a > g_null_sweep_last) g_null_sweep_last = a;
         return 1;                       /* still the same sweep: drop */
     }
-    g_null_sweep_hi = 0;                /* pattern broken: it is over */
+    NULL_SWEEP_SET(0);                  /* pattern broken: it is over */
     { static int said = 0;
       if (!said) { said = 1;
           fprintf(stderr, "[null-write] sweep contained, ended at 0x%08X\n",
@@ -2522,10 +2529,19 @@ struct ppu_active_context_scope {
 #ifdef PS3_NATIVE_STRICT
 extern "C" int ps3_native_guest_range_backed(uint32_t, uint32_t);
 static PPU_THREAD_LOCAL ppu_aot_frame* s_aot_frame;
-static ppu_aot_frame* s_aot_frames[64];
+/* These names are read inline by the lifted code on Android (android_aot_fast.h). */
+extern "C" { ppu_aot_frame* ppu_aot_frames[64]; std::atomic<int> ppu_aot_trace_state{-1}; }
+static auto& s_aot_frames = ppu_aot_frames;
+static auto& g_aot_trace_on = ppu_aot_trace_state;
 static inline ppu_aot_frame*& aot_frame_slot(uint64_t tid) {
     if (__builtin_expect(tid >= 1 && tid < 64, 1)) return s_aot_frames[tid];
     return s_aot_frame;
+}
+extern "C" ppu_aot_frame** ppu_aot_frame_slot(uint64_t tid) { return &aot_frame_slot(tid); }
+extern "C" void ppu_aot_frame_lifetime_error(void)
+{
+    fprintf(stderr, "[native-blocked] AOT frame lifetime is inconsistent\n");
+    fflush(stderr); ps3_native_stop();
 }
 
 ppu_aot_frame::ppu_aot_frame(ppu_context* ctx, const uint32_t* points, uint64_t* saved, unsigned n)
@@ -2537,10 +2553,7 @@ ppu_aot_frame::ppu_aot_frame(ppu_context* ctx, const uint32_t* points, uint64_t*
 ppu_aot_frame::~ppu_aot_frame()
 {
     auto& slot = aot_frame_slot(thread);
-    if (slot != this) {
-        fprintf(stderr, "[native-blocked] AOT frame lifetime is inconsistent\n");
-        fflush(stderr); ps3_native_stop();
-    }
+    if (slot != this) ppu_aot_frame_lifetime_error();
     slot = previous;
     guest_process_execution_leave();
 }
@@ -2556,7 +2569,6 @@ struct ppu_aot_trace_filter {
 };
 static ppu_aot_trace_filter g_aot_trace;
 static std::once_flag g_aot_trace_once;
-static std::atomic<int> g_aot_trace_on{-1};
 
 static void ppu_aot_trace_init()
 {
@@ -2603,9 +2615,10 @@ static int ppu_aot_trace_take(uint32_t pc)
     return 0;
 }
 
+static unsigned ppu_aot_frame_points(const ppu_aot_frame* frame);
 static void ppu_aot_trace_site(ppu_aot_frame* frame, unsigned slot, int leaving)
 {
-    if (slot >= frame->count) return;
+    if (slot >= ppu_aot_frame_points(frame)) return;
     const uint32_t pc = frame->pcs[slot];
     if (!ppu_aot_trace_take(pc)) return;
     ppu_context* ctx = frame->context;
@@ -2633,12 +2646,28 @@ void ppu_aot_frame::note(unsigned slot)
     if (__builtin_expect(g_aot_trace_on.load(std::memory_order_relaxed) != 0, 0))
         ppu_aot_trace_site(this, slot, 0);
 }
+/* Number of resume points, with a stack for each: 0 where no call was made yet.
+ * The Android build does not clear that array at every function entry. It sets
+ * the top bit of count and keeps a bit per used slot after the frame; the array
+ * is completed here, before the first time it is searched. */
+static unsigned ppu_aot_frame_points(const ppu_aot_frame* frame)
+{
+    if (frame->count & 0x80000000u) {
+        ppu_aot_frame* f = const_cast<ppu_aot_frame*>(frame);
+        const uint64_t noted = *reinterpret_cast<const uint64_t*>(f + 1);
+        f->count &= 0x7FFFFFFFu;
+        for (unsigned i = 0; i < f->count; ++i)
+            if (!(noted >> i & 1u)) f->stacks[i] = 0;
+    }
+    return frame->count;
+}
 bool ppu_aot_frame::accepts(const ppu_aot_transfer& transfer) const
 {
     if (transfer.destination != this || transfer.context != context ||
         transfer.thread != thread || context->thread_id != thread ||
         context->gpr[1] != transfer.stack || context->lr != transfer.pc) return false;
-    for (unsigned i = 0; i < count; ++i)
+    const unsigned points = ppu_aot_frame_points(this);
+    for (unsigned i = 0; i < points; ++i)
         if (pcs[i] == transfer.pc && stacks[i] == transfer.stack) {
             ppu_scheduler_checkpoint(thread);
             return true;
@@ -2655,7 +2684,8 @@ static void ppu_aot_check_return_slow(ppu_context* context, uint64_t expected_pc
         pc <= UINT32_MAX && !(pc & 3) && ps3_native_guest_range_backed((uint32_t)sp, 8)) {
         for (ppu_aot_frame* target = aot_frame_slot(thread); target; target = target->previous) {
             if (target->context != context || target->thread != thread) continue;
-            for (unsigned i = 0; i < target->count; ++i) {
+            const unsigned points = ppu_aot_frame_points(target);
+            for (unsigned i = 0; i < points; ++i) {
                 if (target->pcs[i] == pc && target->stacks[i] == sp) {
                     g_trampoline_fn = nullptr;
                     throw ppu_aot_transfer{target, context, thread, sp, (uint32_t)pc};

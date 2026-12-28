@@ -8,6 +8,10 @@
 #include <thread>
 extern "C" [[noreturn]] void ps3_native_stop(void);
 extern "C" uint64_t guest_process_current(void);
+struct alignas(64) PaddedAtomicBool { std::atomic<bool> v{false}; };
+/* Read inline by the lifted code on Android (android_aot_fast.h). */
+extern "C" { PaddedAtomicBool ppu_scheduler_preempt[64]; }
+static auto& preempt = ppu_scheduler_preempt;
 namespace {
 enum State { vacant, dormant, ready, running, blocked, exited };
 struct Thread {
@@ -17,9 +21,7 @@ struct Thread {
     uint64_t sequence=0, waits_for=0, wait_key=0;
     std::thread::id owner;
 };
-struct alignas(64) PaddedAtomicBool { std::atomic<bool> v{false}; };
 std::array<Thread,64> threads;
-std::array<PaddedAtomicBool,64> preempt;
 alignas(64) std::atomic<bool> enabled{false};
 std::mutex mutex;
 std::condition_variable changed;
@@ -204,11 +206,25 @@ extern "C" void ppu_scheduler_release(uint64_t key,uint64_t id) {
     for (auto& t:threads) if (t.wait_key==key && t.waits_for==id) { t.waits_for=0; t.wait_key=0; }
     update();
 }
-PpuSchedulerService::PpuSchedulerService(uint64_t id):thread(id),exceptions(std::uncaught_exceptions()) {
+#ifdef __ANDROID__
+/* std::uncaught_exceptions() reaches this thread's counter through several calls and
+ * pthread_getspecific each time, twice per HLE call. The counter's place is fixed by the
+ * Itanium C++ ABI (2.2.2): after the caughtExceptions pointer. */
+struct EhGlobals { void* caught; unsigned uncaught; };
+extern "C" EhGlobals* __cxa_get_globals(void) noexcept;
+static int uncaught_exceptions_fast() {
+    static thread_local const EhGlobals* globals = nullptr;
+    if (!globals) globals = __cxa_get_globals();
+    return (int)globals->uncaught;
+}
+#else
+static int uncaught_exceptions_fast() { return std::uncaught_exceptions(); }
+#endif
+PpuSchedulerService::PpuSchedulerService(uint64_t id):thread(id),exceptions(uncaught_exceptions_fast()) {
     ppu_scheduler_checkpoint(thread);
 }
 PpuSchedulerService::~PpuSchedulerService() {
-    if (std::uncaught_exceptions()==exceptions) ppu_scheduler_checkpoint(thread);
+    if (uncaught_exceptions_fast()==exceptions) ppu_scheduler_checkpoint(thread);
 }
 PpuSchedulerThread::PpuSchedulerThread(uint64_t id):thread(id) { ppu_scheduler_attach(id); ppu_scheduler_checkpoint(id); }
 PpuSchedulerThread::~PpuSchedulerThread() { ppu_scheduler_finish(thread); }
