@@ -126,6 +126,13 @@ const char* rsx_prep_dir(void)
     return s_dir;
 }
 
+static char s_manifest_name[32] = "shaders.bin";
+
+void rsx_prep_set_manifest(const char* name)
+{
+    snprintf(s_manifest_name, sizeof s_manifest_name, "%s", name);
+}
+
 static void prep_path(char* out, size_t n, const char* name)
 {
     snprintf(out, n, "%s/%s", rsx_prep_dir(), name);
@@ -461,15 +468,18 @@ static int prep_header_ok(const PrepFileHeader* h, char* why, size_t why_n)
         snprintf(why, why_n, "layout");
         return 0;
     }
-    if (strcmp(h->platform, prep_platform()) != 0) {
+    /* A list shipped with the game is plain HLSL and state: it belongs to no
+     * device, driver or build of the translator. */
+    const int shipped = strcmp(h->platform, "any") == 0;
+    if (!shipped && strcmp(h->platform, prep_platform()) != 0) {
         snprintf(why, why_n, "platform");
         return 0;
     }
-    if (s_translator[0] && strncmp(h->translator, s_translator, sizeof h->translator) != 0) {
+    if (!shipped && s_translator[0] && strncmp(h->translator, s_translator, sizeof h->translator) != 0) {
         snprintf(why, why_n, "translator");
         return 0;
     }
-    if (s_gpu_set && memcmp(h->uuid, s_uuid, 16) != 0) {
+    if (!shipped && s_gpu_set && memcmp(h->uuid, s_uuid, 16) != 0) {
         snprintf(why, why_n, "gpu");
         return 0;
     }
@@ -529,7 +539,7 @@ static void prep_summary(void)
 static int prep_flush_locked(void)
 {
     if (!rsx_prep_enabled()) return 0;
-    prep_path(s_manifest, sizeof s_manifest, "shaders.bin");
+    prep_path(s_manifest, sizeof s_manifest, s_manifest_name);
     char tmp[640];
     snprintf(tmp, sizeof tmp, "%s.tmp", s_manifest);
     FILE* f = fopen(tmp, "wb");
@@ -598,7 +608,7 @@ void rsx_prep_flush(void)
     prep_summary();
     prep_unlock();
     rsx_prep_event("cache", rc ? "manifest-fail" : "manifest-write", rc == 0,
-                   (unsigned)(rsx_prep_now_us() - t0), "shaders.bin");
+                   (unsigned)(rsx_prep_now_us() - t0), s_manifest_name);
     if (s_trace) fflush(s_trace);
 }
 
@@ -613,13 +623,22 @@ int rsx_prep_load(void)
     }
     s_loaded = 1;
     prep_write_cpu();
-    prep_path(s_manifest, sizeof s_manifest, "shaders.bin");
+    prep_path(s_manifest, sizeof s_manifest, s_manifest_name);
     FILE* f = fopen(s_manifest, "rb");
+    int from_seed = 0, rejected = 0;
+seed:
     if (!f) {
-        snprintf(s_mode_name, sizeof s_mode_name, "first-launch");
+        /* Nothing usable recorded here yet: start from the shipped list. */
+        char seed_path[600];
+        prep_path(seed_path, sizeof seed_path, "seed.bin");
+        f = fopen(seed_path, "rb");
+        from_seed = f != NULL;
+    }
+    if (!f) {
+        if (!rejected) snprintf(s_mode_name, sizeof s_mode_name, "first-launch");
         prep_summary();
         prep_unlock();
-        prep_say("[prep] first launch: no shader manifest yet");
+        prep_say(rejected ? "[prep] starting empty" : "[prep] first launch: no shader manifest yet");
         return 0;
     }
     PrepFileHeader h;
@@ -637,16 +656,20 @@ int rsx_prep_load(void)
     }
     if (bad) {
         fclose(f);
+        if (from_seed) {
+            snprintf(s_mode_name, sizeof s_mode_name, "first-launch");
+            prep_unlock();
+            fprintf(stderr, "[prep] shipped shader list not usable (%s)\n", why);
+            return 0;
+        }
         const int corrupt = strcmp(why, "checksum") == 0 || strcmp(why, "truncated") == 0;
         prep_quarantine(s_manifest, corrupt ? "corrupt" : "rejected");
         snprintf(s_mode_name, sizeof s_mode_name, "%s", corrupt ? "recovered" : "invalidated");
-        prep_summary();
-        prep_unlock();
-        char line[160];
-        snprintf(line, sizeof line, "[prep] manifest %s (%s); starting empty",
-                 corrupt ? "recovered after corruption" : "invalidated", why);
-        prep_say(line);
-        return 0;
+        fprintf(stderr, "[prep] manifest %s (%s)\n",
+                corrupt ? "recovered after corruption" : "invalidated", why);
+        f = NULL;
+        rejected = 1;
+        goto seed;
     }
     s_rs_bytes = h.rs_bytes;
     s_layout_bytes = h.layout_bytes;

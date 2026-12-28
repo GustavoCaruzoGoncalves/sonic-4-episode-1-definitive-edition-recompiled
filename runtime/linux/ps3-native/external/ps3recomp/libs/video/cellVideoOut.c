@@ -10,6 +10,7 @@
 #include "../../runtime/ppu/ppu_memory.h"   /* vm_base (guest mem) */
 #include <stdio.h>
 #include <stdlib.h>
+#include "graphics_settings.h"
 #include <string.h>
 #include <stdint.h>
 
@@ -35,23 +36,11 @@ static void video_out_apply_env(void)
     if (done) return;
     done = 1;
     const char* e = getenv("PS3_VIDEO_RES");
-    int want1080 = 0;
-    if (e && *e && strcmp(e, "720p") != 0 && strcmp(e, "720") != 0 && strcmp(e, "2") != 0) {
-        if (strcmp(e, "1080p") == 0 || strcmp(e, "1080") == 0 || strcmp(e, "1") == 0)
-            want1080 = 1;
-        else if (strcmp(e, "auto") == 0) {
-            const char* h = getenv("PS3RECOMP_VK_HEIGHT");
-            if (!h || !*h) h = getenv("PS3RECOMP_GL_HEIGHT");
-            want1080 = h && atoi(h) >= 1080;
-        }
-    } else if (!e || !*e) {
-        const char* h = getenv("PS3RECOMP_VK_HEIGHT");
-        if (!h || !*h) h = getenv("PS3RECOMP_GL_HEIGHT");
-        want1080 = h && atoi(h) >= 1080;
-    }
+    const int want1080 = gfx_video_1080();
     if (want1080) cellVideoOut_set_resolution(CELL_VIDEO_OUT_RESOLUTION_1080);
     fprintf(stderr, "[cellVideoOut] host output %s (PS3_VIDEO_RES=%s)\n",
             want1080 ? "1920x1080" : "1280x720", e && *e ? e : "auto");
+    gfx_report("video_out", want1080 ? 1080 : 720, want1080 ? 1080 : 720, "");
 }
 
 static void get_resolution_wh(u32 resId, u16* w, u16* h);

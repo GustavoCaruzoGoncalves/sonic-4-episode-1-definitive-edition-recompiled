@@ -24,6 +24,7 @@
 #include "rsx_opengl_pfn.h"
 
 #include "rsx_opengl_backend.h"
+#include "ultrawide.h"
 #include "rsx_draw_engine.h"
 #include "rsx_shader_glsl.h"
 #include "rsx_fp_decompiler.h"
@@ -31,7 +32,9 @@
 #include "cellGcmSys.h"
 #include "rsx_prep.h"
 #include "metal_frame_rate.h"
-#include "perf_overlay.h"
+#include "perf_overlay_host.h"
+#include "settings_menu_host.h"
+#include "../network/trophy_overlay.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -586,8 +589,12 @@ static LRESULT CALLBACK gl_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         s_gl.window_closed = 1;
         return 0;
     case WM_KEYDOWN:
+        if (settings_menu_win32_key(wp, lp, 1)) return 0;
         if (wp == VK_ESCAPE) { s_gl.window_closed = 1; return 0; }
-        if (wp == VK_F10 && !(lp & (1 << 30))) { perf_overlay_toggle(); return 0; }
+        if (perf_overlay_win32_key(wp, lp)) return 0;
+        break;
+    case WM_SYSKEYDOWN:   /* a shortcut with Alt, or F10 */
+        if (perf_overlay_win32_key(wp, lp)) return 0;
         break;
     }
     return DefWindowProcA(hwnd, msg, wp, lp);
@@ -2869,18 +2876,11 @@ static gl_rect gl_window_fit(void)
     }
 #endif
     gl_rect fit = { 0, 0, dw, dh };
-    u32 aw = s_gl.width, ah = s_gl.height;
-    if (!aw || !ah || !dw || !dh) return fit;
-    if (s_gl.aspect_mode == 3) return fit;
-    if (s_gl.aspect_mode == 1) { aw = 4; ah = 3; }
-    else if (s_gl.aspect_mode == 2) { aw = 16; ah = 9; }
-    if ((u64)dw * ah > (u64)dh * aw) {
-        fit.w = (u32)(((u64)dh * aw + ah / 2) / ah);
-        fit.x = (dw - fit.w) / 2;
-    } else {
-        fit.h = (u32)(((u64)dw * ah + aw / 2) / aw);
-        fit.y = (dh - fit.h) / 2;
-    }
+    if (!dw || !dh) return fit;
+    /* Called once per present, so a resized window is noticed here. */
+    ultrawide_set_output((int)dw, (int)dh);
+    const dl_rect f = ultrawide_present_rect((int)dw, (int)dh);
+    fit.x = (u32)f.x; fit.y = (u32)f.y; fit.w = (u32)f.w; fit.h = (u32)f.h;
     return fit;
 }
 
@@ -2916,6 +2916,97 @@ static void gl_blit_to_display(GLuint src_tex, u32 sw, u32 sh)
     glDeleteFramebuffers(1, &wf);
 }
 
+#include "perf_overlay_gl.h"
+
+static GLuint s_trophy_prog, s_trophy_tex, s_trophy_vao, s_trophy_vbo;
+static int s_trophy_gl_ready;
+
+static GLuint gl_trophy_compile(GLenum type, const char* src)
+{
+    GLuint sh = glCreateShader(type);
+    GLint ok = 0;
+    glShaderSource(sh, 1, &src, NULL);
+    glCompileShader(sh);
+    glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    if (!ok) { glDeleteShader(sh); return 0; }
+    return sh;
+}
+
+static void gl_trophy_overlay_draw(int cw, int ch, int fx, int fy, int fw, int fh)
+{
+    static unsigned char pixels[TROPHY_OVERLAY_W * TROPHY_OVERLAY_H * 4];
+    int slide = 0;
+    float alpha = 1.f;
+    float x0, y0, x1, y1;
+    float verts[16];
+    int dw = TROPHY_OVERLAY_W, dh = TROPHY_OVERLAY_H;
+    if (cw <= 0 || ch <= 0) return;
+    if (!trophy_overlay_raster(pixels, TROPHY_OVERLAY_W, TROPHY_OVERLAY_H, &slide, &alpha))
+        return;
+    if (!s_trophy_gl_ready) {
+        static const char* vs =
+            "#version 330 core\n"
+            "layout(location=0) in vec2 p; layout(location=1) in vec2 uv;\n"
+            "out vec2 vuv; void main(){ vuv=uv; gl_Position=vec4(p,0,1); }\n";
+        static const char* fs =
+            "#version 330 core\n"
+            "in vec2 vuv; uniform sampler2D tex; uniform float alpha;\n"
+            "out vec4 c; void main(){ vec4 t=texture(tex,vuv); c=vec4(t.rgb, t.a*alpha); }\n";
+        GLuint v = gl_trophy_compile(GL_VERTEX_SHADER, vs);
+        GLuint f = gl_trophy_compile(GL_FRAGMENT_SHADER, fs);
+        if (!v || !f) return;
+        s_trophy_prog = glCreateProgram();
+        glAttachShader(s_trophy_prog, v);
+        glAttachShader(s_trophy_prog, f);
+        glLinkProgram(s_trophy_prog);
+        glDeleteShader(v); glDeleteShader(f);
+        glGenTextures(1, &s_trophy_tex);
+        glGenVertexArrays(1, &s_trophy_vao);
+        glGenBuffers(1, &s_trophy_vbo);
+        s_trophy_gl_ready = 1;
+    }
+    dw = (int)((float)fw * 0.38f);
+    if (dw < 360) dw = 360;
+    if (dw > 680) dw = 680;
+    if (dw > fw - 24) dw = fw - 24;
+    dh = (int)((float)dw * (float)TROPHY_OVERLAY_H / (float)TROPHY_OVERLAY_W);
+    if (dh > fh - 24) {
+        dh = fh - 24;
+        dw = (int)((float)dh * (float)TROPHY_OVERLAY_W / (float)TROPHY_OVERLAY_H);
+    }
+    x0 = (float)(fx + fw - dw - 20 + slide);
+    y0 = (float)(fy + 20);
+    x1 = x0 + (float)dw;
+    y1 = y0 + (float)dh;
+    /* Window pixels to clip space; GL origin is bottom-left. */
+    verts[0] = (x0 / cw) * 2.f - 1.f; verts[1] = 1.f - (y1 / ch) * 2.f; verts[2] = 0.f; verts[3] = 1.f;
+    verts[4] = (x1 / cw) * 2.f - 1.f; verts[5] = 1.f - (y1 / ch) * 2.f; verts[6] = 1.f; verts[7] = 1.f;
+    verts[8] = (x0 / cw) * 2.f - 1.f; verts[9] = 1.f - (y0 / ch) * 2.f; verts[10] = 0.f; verts[11] = 0.f;
+    verts[12] = (x1 / cw) * 2.f - 1.f; verts[13] = 1.f - (y0 / ch) * 2.f; verts[14] = 1.f; verts[15] = 0.f;
+
+    glBindTexture(GL_TEXTURE_2D, s_trophy_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, TROPHY_OVERLAY_W, TROPHY_OVERLAY_H, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    glBindVertexArray(s_trophy_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, s_trophy_vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof verts, verts, GL_STREAM_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(s_trophy_prog);
+    glUniform1i(glGetUniformLocation(s_trophy_prog, "tex"), 0);
+    glUniform1f(glGetUniformLocation(s_trophy_prog, "alpha"), alpha);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glUseProgram(0);
+    glBindVertexArray(0);
+    glDisable(GL_BLEND);
+}
+
 static void gl_present_window(void)
 {
     if (!s_gl.windowed || !s_gl.ctx) return;
@@ -2949,11 +3040,19 @@ static void gl_present_window(void)
     glBlitFramebuffer(0, 0, (GLint)s_gl.width, (GLint)s_gl.height,
                       (GLint)fit.x, (GLint)(fit.y + fit.h), (GLint)(fit.x + fit.w), (GLint)fit.y,
                       GL_COLOR_BUFFER_BIT, gl_output_filter());
+    {
+        static int hz_w, hz_h;
+        static float hz;
+        if (cw != hz_w || ch != hz_h) { hz_w = cw; hz_h = ch; hz = perf_overlay_window_hz(s_gl.window); }
+        perf_overlay_gl_draw(cw, ch, (int)s_gl.width, (int)s_gl.height, hz);
+    }
+    gl_trophy_overlay_draw(cw, ch, fit.x, fit.y, fit.w, fit.h);
 #ifdef _WIN32
     SwapBuffers(s_gl.hdc);
 #else
     SDL_GL_SwapWindow(s_gl.window);
 #endif
+    perf_overlay_presented();
     gl_invalidate_draw_cache();
 }
 
@@ -3141,6 +3240,55 @@ static int gl_init_display_target(void)
     return 0;
 }
 
+/* The programs in the list are built before the guest starts, instead of in the
+ * frame that first draws with them. */
+static void gl_prep_run(void)
+{
+    if (!rsx_prep_enabled()) return;
+    /* OpenGL has no device UUID: vendor, renderer and version name the driver. */
+    uint64_t id[2] = { 1469598103934665603ull, 1099511628211ull };
+    const GLenum names[3] = { GL_VENDOR, GL_RENDERER, GL_VERSION };
+    for (int n = 0; n < 3; n++)
+        for (const char* p = (const char*)glGetString(names[n]); p && *p; p++) {
+            id[0] = (id[0] ^ (uint8_t)*p) * 1099511628211ull;
+            id[1] = (id[1] + (uint8_t)*p) * 6364136223846793005ull;
+        }
+    rsx_prep_set_manifest("shaders-gl.bin");
+    rsx_prep_set_gpu((const uint8_t*)id, 0, 0, 0, 0, (const char*)glGetString(GL_RENDERER));
+    rsx_prep_expect_state((unsigned)sizeof(rsx_be_render_state),
+                          (unsigned)sizeof(rsx_vertex_layout_plan));
+    const uint64_t t0 = rsx_prep_now_us();
+    const int n = rsx_prep_load();
+    if (!rsx_prep_replay_enabled() || n <= 0) return;
+    int built = 0;
+    u32* handles = (u32*)calloc((size_t)n, sizeof *handles);
+    if (!handles) return;
+    for (int i = 0; i < n; i++) {
+        RsxPrepReplay rec;
+        if (!rsx_prep_replay_at((unsigned)i, &rec)) continue;
+        if (rec.render_state_bytes != sizeof(rsx_be_render_state) ||
+            rec.layout_bytes != sizeof(rsx_vertex_layout_plan)) continue;
+        handles[i] = rsx_draw_engine_install_prepared(
+            rec.key, rec.fp_hash, rec.fixed ? 1 : 0, (u16)rec.tex_used, rec.vs, rec.ps,
+            (const rsx_vertex_layout_plan*)rec.layout, (const rsx_be_render_state*)rec.render_state,
+            (rsx_be_format)rec.rt_fmt, rec.rt_count);
+    }
+    for (int i = 0; i < n; i++) {
+        int ok = handles[i] != 0;
+        if (ok) {   /* compiled on the worker threads */
+            gl_eng_pipe* P = &s_epipe[handles[i] - 1u];
+            gl_async_shader_wait_pipe(P);
+            ok = __atomic_load_n(&P->async_state, __ATOMIC_ACQUIRE) == 0;
+        }
+        if (ok) { rsx_prep_bind_handle((unsigned)i, handles[i]); built++; }
+        else rsx_prep_count_failure("replay-pipeline");
+    }
+    free(handles);
+    fprintf(stderr, "[prep] done in %.2fs  OpenGL programs %d built, %d failed, %d recorded\n",
+            (double)(rsx_prep_now_us() - t0) / 1e6, built, n - built, n);
+    rsx_prep_flush();
+}
+
 int rsx_opengl_backend_init(u32 width, u32 height, const char* title)
 {
     memset(&s_gl, 0, sizeof s_gl);
@@ -3168,6 +3316,10 @@ int rsx_opengl_backend_init(u32 width, u32 height, const char* title)
     SDL_GL_MakeCurrent(s_gl.window, s_gl.ctx);
 #endif
     gl_log_caps();
+    /* The first call also tells the guest side what the output is; the frame
+     * target then takes that aspect instead of being scaled up from 16:9. */
+    gl_window_fit();
+    s_gl.width = (u32)ultrawide_render_width((int)s_gl.height);
 #ifndef _WIN32
     s_glas.shader_async_on = gl_shader_async_wanted();
     if (s_glas.shader_async_on) gl_async_shader_init();
@@ -3185,6 +3337,7 @@ int rsx_opengl_backend_init(u32 width, u32 height, const char* title)
         return -1;
     }
     GL_LOG("register-file draw engine path, %ux%u\n", s_gl.width, s_gl.height);
+    gl_prep_run();
     return 0;
 }
 
@@ -3203,6 +3356,7 @@ void rsx_opengl_backend_shutdown(void)
     if (s_gl.ctx) { SDL_GL_DeleteContext(s_gl.ctx); s_gl.ctx = NULL; }
     if (s_gl.window) { SDL_DestroyWindow(s_gl.window); s_gl.window = NULL; }
 #endif
+    perf_overlay_gl_reset();
     memset(&s_gl, 0, sizeof s_gl);
     gl_log_errors("shutdown");
 }
@@ -3223,10 +3377,10 @@ int rsx_opengl_backend_pump_messages(void)
         if (ev.type == SDL_QUIT) s_gl.window_closed = 1;
         if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE)
             s_gl.window_closed = 1;
+        if (settings_menu_sdl_event(&ev)) continue;
         if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE)
             s_gl.window_closed = 1;
-        if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_F10)
-            perf_overlay_toggle();
+        if (ev.type == SDL_KEYDOWN) (void)perf_overlay_sdl_event(&ev);
     }
 #endif
     return s_gl.window_closed ? -1 : 0;

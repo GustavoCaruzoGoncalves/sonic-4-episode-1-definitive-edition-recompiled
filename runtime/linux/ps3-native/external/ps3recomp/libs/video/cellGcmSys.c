@@ -2485,6 +2485,22 @@ static int gcm_report_hold(void)
 /* The diagnostic switches below are tested on every drain pass, and GCM_RECDBG
  * on every semaphore method. getenv walks the whole environment and showed in
  * RSX-thread profiles, so each is read once and cached, like the other knobs. */
+/* Whether a word of this subchannel belongs to the 3D object. A subchannel is a slot: method 0 puts an object in it, and
+ * the 2D and memory objects have methods at the same addresses as the 3D one (the inline pixels of NV308A at 0x400 are the
+ * colour mask, blend and alpha test there). Sonic 4 sets every fragment constant with such a transfer, and the alpha test
+ * it had asked for was read as off. libgcm starts with the 3D object in 0 and the 2D ones from 2 on; 1 stays with the 3D
+ * object, as in the rest of the walker. PS3RECOMP_SUBCHANNEL_OBJECTS=0: everything goes to the 3D object, as before. */
+static int gcm_subchannel_is_3d(u32 subch, u32 method, u32 word)
+{
+    static u32 is_3d = 3u;
+    static int off = -1;
+    if (off < 0) { const char* e = getenv("PS3RECOMP_SUBCHANNEL_OBJECTS"); off = e && *e == '0'; }
+    if (method == 0 && subch >= 2 && subch < 8)
+        is_3d = (word == 0x31337000u || (word & 0xFFFFu) == 0x4097u) ? is_3d | (1u << subch) : is_3d & ~(1u << subch);
+    if (off) return 1;
+    return ((subch << 13) | method) >= 0xE000u || (is_3d >> (subch & 7) & 1);
+}
+
 static void gcm_rsx_process_fifo_unlocked(void)
 {
     { static unsigned _n = 0; static unsigned long long _t0 = 0;
@@ -3098,7 +3114,8 @@ static void gcm_rsx_process_fifo_unlocked(void)
                  * same reason the live engine does, and masks them itself. */
                 if (wdiag) { static int eng = -1;
                   if (eng < 0) eng = rsx_draw_engine_enabled();
-                  if (eng) rsx_draw_engine_method((subch << 13) | m, vm_read32(dea)); }
+                  if (eng && gcm_subchannel_is_3d(subch, m, vm_read32(dea)))
+                      rsx_draw_engine_method((subch << 13) | m, vm_read32(dea)); }
 
                 /* RSX_LIVE_FEED_DBG=1: what the FIFO actually carries. Counted
                  * for any run, live engine or not, so the method stream and the
