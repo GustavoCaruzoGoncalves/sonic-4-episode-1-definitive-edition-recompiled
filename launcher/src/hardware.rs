@@ -1,6 +1,10 @@
+#[cfg(not(switch))]
+use ash::vk;
+#[cfg(not(any(target_os = "android", switch)))]
 use libloading::Library;
 use serde::Serialize;
-use std::ffi::{c_char, c_void, CStr};
+#[cfg(not(switch))]
+use std::ffi::CStr;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct VulkanGpuInfo {
@@ -15,6 +19,14 @@ pub struct VulkanGpuInfo {
     pub max_sampler_anisotropy: f32,
     pub msaa_sample_mask: u32,
     pub sample_rate_shading: bool,
+    /// Empty when the driver does not implement VK_KHR_driver_properties.
+    pub driver_name: String,
+    pub driver_info: String,
+    pub device_local_bytes: u64,
+    pub max_image_2d: u32,
+    pub texture_bc: bool,
+    pub texture_astc: bool,
+    pub extensions: Vec<String>,
 }
 
 impl VulkanGpuInfo {
@@ -25,6 +37,21 @@ impl VulkanGpuInfo {
     pub fn supports_aniso(&self, level: u32) -> bool {
         level <= 1
             || (self.sampler_anisotropy && (level as f32) <= self.max_sampler_anisotropy + 0.01)
+    }
+
+    pub fn vendor_name(&self) -> String {
+        let name = match self.vendor_id {
+            0x10DE => "NVIDIA",
+            0x1002 => "AMD",
+            0x8086 => "Intel",
+            0x5143 => "Qualcomm",
+            0x13B5 => "ARM",
+            0x1010 => "Imagination",
+            0x144D => "Samsung",
+            0x10005 => "Mesa",
+            _ => return format!("0x{:04X}", self.vendor_id),
+        };
+        format!("{name} (0x{:04X})", self.vendor_id)
     }
 
     pub fn capabilities_summary(&self) -> String {
@@ -85,7 +112,10 @@ impl HardwareReport {
         let (vulkan_available, vulkan_status, vulkan_gpus) = detect_vulkan_gpus();
         #[cfg(target_os = "windows")]
         let opengl_dll_present = unsafe { Library::new("opengl32.dll").is_ok() };
-        #[cfg(not(target_os = "windows"))]
+        // Vulkan is the only graphics API on Android.
+        #[cfg(any(target_os = "android", switch))]
+        let opengl_dll_present = false;
+        #[cfg(not(any(target_os = "windows", target_os = "android", switch)))]
         let opengl_dll_present = unsafe { Library::new("libGL.so.1").is_ok() };
 
         Self {
@@ -97,7 +127,11 @@ impl HardwareReport {
             vulkan_status,
             vulkan_gpus,
             opengl_dll_present,
-            opengl_backend_status: crate::i18n::t("hardware.gl_ok"),
+            opengl_backend_status: if crate::platform::HANDHELD {
+                String::new()
+            } else {
+                crate::i18n::t("hardware.gl_ok")
+            },
         }
     }
 
@@ -130,19 +164,21 @@ impl HardwareReport {
 fn os_name_core() -> String {
     "Windows".to_string()
 }
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn os_name_core() -> String {
     "Linux".to_string()
 }
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(any(switch, not(any(target_os = "windows", target_os = "linux"))))]
 fn os_name_core() -> String {
-    format!("{}", std::env::consts::OS)
+    crate::platform::host::os_name()
 }
 
 fn detect_display() -> (String, u32, String) {
     #[cfg(target_os = "windows")]
     return detect_windows_display();
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(any(target_os = "android", switch))]
+    return crate::platform::host::display();
+    #[cfg(not(any(target_os = "windows", target_os = "android", switch)))]
     return detect_linux_display();
 }
 
@@ -182,7 +218,7 @@ fn detect_windows_display() -> (String, u32, String) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn detect_linux_display() -> (String, u32, String) {
     // Try xrandr first (X11)
     let resolution = read_xrandr_resolution();
@@ -202,7 +238,7 @@ fn detect_linux_display() -> (String, u32, String) {
     (crate::i18n::t("hardware.unknown"), 60, adapter)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn read_xrandr_resolution() -> String {
     use std::process::Command;
     let output = Command::new("xrandr").args(["--current"]).output();
@@ -236,7 +272,7 @@ fn read_xrandr_resolution() -> String {
     String::new()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn parse_xrandr_mode_token(part: &str) -> Option<String> {
     let core = part.split('+').next().unwrap_or(part);
     let (w, h) = core.split_once('x')?;
@@ -247,7 +283,7 @@ fn parse_xrandr_mode_token(part: &str) -> Option<String> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn parse_sysfs_hex(text: &str) -> Option<u32> {
     let trimmed = text.trim();
     let digits = trimmed
@@ -257,7 +293,7 @@ fn parse_sysfs_hex(text: &str) -> Option<u32> {
     u32::from_str_radix(digits, 16).ok()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn read_xrandr_refresh() -> Option<u32> {
     use std::process::Command;
     let output = Command::new("xrandr").args(["--current"]).output().ok()?;
@@ -304,7 +340,7 @@ fn read_xrandr_refresh() -> Option<u32> {
     fallback
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn read_drm_sysfs_resolution() -> (String, u32, String) {
     use std::fs;
     if let Ok(entries) = fs::read_dir("/sys/class/drm") {
@@ -339,7 +375,7 @@ fn read_drm_sysfs_resolution() -> (String, u32, String) {
     (String::new(), 60, String::new())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn parse_edid_mode(edid: &[u8]) -> Option<(String, u32, String)> {
     // Simplified EDID parsing: look for detailed timing descriptors
     if edid.len() < 128 {
@@ -366,7 +402,7 @@ fn parse_edid_mode(edid: &[u8]) -> Option<(String, u32, String)> {
     None
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn read_linux_gpu_name() -> String {
     use std::fs;
     // Try /sys/class/drm/card0/device/vendor and /sys/class/drm/card0-*/edid
@@ -393,7 +429,7 @@ fn read_linux_gpu_name() -> String {
     "GPU Linux".to_string()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn gpu_name_from_pci_ids(vendor_id: u32, device_id: u32) -> String {
     // Known GPU vendor IDs
     match vendor_id {
@@ -417,178 +453,58 @@ fn gpu_name_from_pci_ids(vendor_id: u32, device_id: u32) -> String {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn detect_linux_vulkan_gpus() -> (bool, String, Vec<VulkanGpuInfo>) {
+/// Why Vulkan cannot be used, when it cannot.
+#[cfg(not(switch))]
+fn vulkan_library_missing() -> String {
+    crate::i18n::t(if cfg!(target_os = "windows") {
+        "hardware.vk_lib_win"
+    } else if cfg!(target_os = "android") {
+        "hardware.vk_lib_android"
+    } else {
+        "hardware.vk_lib_linux"
+    })
+}
+
+/// The launcher draws with OpenGL there and the Vulkan driver is linked into the game.
+#[cfg(switch)]
+pub(crate) fn detect_vulkan_gpus() -> (bool, String, Vec<VulkanGpuInfo>) {
+    (true, crate::i18n::tf("hardware.vk_ok", &[("n", "1")]), vec![crate::platform::switch::gpu()])
+}
+
+#[cfg(not(switch))]
+pub(crate) fn detect_vulkan_gpus() -> (bool, String, Vec<VulkanGpuInfo>) {
+    // SAFETY: the loader is the system Vulkan library and the instance is destroyed before
+    // the entry (and its library handle) is dropped.
     unsafe {
-        let lib = match Library::new("libvulkan.so.1") {
-            Ok(l) => l,
-            Err(_) => {
-                return (
-                false,
-                crate::i18n::t("hardware.vk_lib_linux"),
-                Vec::new(),
-            );
-            }
+        let entry = match ash::Entry::load() {
+            Ok(entry) => entry,
+            Err(_) => return (false, vulkan_library_missing(), Vec::new()),
         };
-
-        type FnCreateInstance = unsafe extern "system" fn(
-            *const VkInstanceCreateInfo,
-            *const c_void,
-            *mut *mut c_void,
-        ) -> i32;
-        type FnDestroyInstance = unsafe extern "system" fn(*mut c_void, *const c_void);
-        type FnEnumPhysDevs =
-            unsafe extern "system" fn(*mut c_void, *mut u32, *mut *mut c_void) -> i32;
-        type FnGetProps =
-            unsafe extern "system" fn(*mut c_void, *mut VkPhysicalDevicePropertiesRaw);
-        type FnGetFeats = unsafe extern "system" fn(*mut c_void, *mut VkPhysicalDeviceFeaturesRaw);
-
-        let create_inst = match lib.get::<FnCreateInstance>(b"vkCreateInstance\0") {
-            Ok(f) => f,
-            Err(_) => {
+        let app_info = vk::ApplicationInfo::default()
+            .application_name(c"Sonic4RecompLauncher")
+            .application_version(1)
+            .api_version(vk::API_VERSION_1_1);
+        let create = vk::InstanceCreateInfo::default().application_info(&app_info);
+        let instance = match entry.create_instance(&create, None) {
+            Ok(instance) => instance,
+            Err(code) => {
                 return (
                     false,
-                    crate::i18n::tf("hardware.vk_symbol", &[("name", "vkCreateInstance")]),
+                    crate::i18n::tf("hardware.vk_init_fail", &[("code", &code.as_raw().to_string())]),
                     Vec::new(),
                 )
             }
         };
-        let destroy_inst = match lib.get::<FnDestroyInstance>(b"vkDestroyInstance\0") {
-            Ok(f) => f,
-            Err(_) => {
-                return (
-                    false,
-                    crate::i18n::tf("hardware.vk_symbol", &[("name", "vkDestroyInstance")]),
-                    Vec::new(),
-                )
-            }
-        };
-        let enum_devs = match lib.get::<FnEnumPhysDevs>(b"vkEnumeratePhysicalDevices\0") {
-            Ok(f) => f,
-            Err(_) => {
-                return (
-                    false,
-                    crate::i18n::tf(
-                        "hardware.vk_symbol",
-                        &[("name", "vkEnumeratePhysicalDevices")],
-                    ),
-                    Vec::new(),
-                )
-            }
-        };
-        let get_props = match lib.get::<FnGetProps>(b"vkGetPhysicalDeviceProperties\0") {
-            Ok(f) => f,
-            Err(_) => {
-                return (
-                    false,
-                    crate::i18n::tf(
-                        "hardware.vk_symbol",
-                        &[("name", "vkGetPhysicalDeviceProperties")],
-                    ),
-                    Vec::new(),
-                )
-            }
-        };
-        let get_feats = lib.get::<FnGetFeats>(b"vkGetPhysicalDeviceFeatures\0").ok();
-
-        let app_name = b"Sonic4RecompLauncher\0";
-        let app_info = VkApplicationInfo {
-            s_type: 0,
-            p_next: std::ptr::null(),
-            p_application_name: app_name.as_ptr() as *const c_char,
-            application_version: 1,
-            p_engine_name: app_name.as_ptr() as *const c_char,
-            engine_version: 1,
-            api_version: (1 << 22) | (1 << 12),
-        };
-
-        let create_info = VkInstanceCreateInfo {
-            s_type: 1,
-            p_next: std::ptr::null(),
-            flags: 0,
-            p_application_info: &app_info,
-            enabled_layer_count: 0,
-            pp_enabled_layer_names: std::ptr::null(),
-            enabled_extension_count: 0,
-            pp_enabled_extension_names: std::ptr::null(),
-        };
-
-        let mut instance: *mut c_void = std::ptr::null_mut();
-        let res = create_inst(&create_info, std::ptr::null(), &mut instance);
-        if res != 0 || instance.is_null() {
-            return (
-                false,
-                crate::i18n::tf("hardware.vk_init_fail", &[("code", &res.to_string())]),
-                Vec::new(),
-            );
-        }
-
-        let mut count: u32 = 0;
-        let mut gpus = Vec::new();
-        if enum_devs(instance, &mut count, std::ptr::null_mut()) == 0 && count > 0 {
-            let mut handles = vec![std::ptr::null_mut(); count as usize];
-            if enum_devs(instance, &mut count, handles.as_mut_ptr()) == 0 {
-                for (idx, dev) in handles.into_iter().enumerate() {
-                    let mut props = VkPhysicalDevicePropertiesRaw { raw: [0u8; 1024] };
-                    get_props(dev, &mut props);
-                    let api_raw = read_u32_le(&props.raw, 0);
-                    let drv_raw = read_u32_le(&props.raw, 4);
-                    let vendor_id = read_u32_le(&props.raw, 8);
-                    let dev_type_raw = read_u32_le(&props.raw, 16);
-                    let name = CStr::from_ptr(props.raw.as_ptr().add(20) as *const c_char)
-                        .to_string_lossy()
-                        .to_string();
-                    let major = (api_raw >> 22) & 0x7F;
-                    let minor = (api_raw >> 12) & 0x3FF;
-                    let patch = api_raw & 0xFFF;
-                    let api_version = format!("{}.{}.{}", major, minor, patch);
-                    let driver_version = format_driver_version(vendor_id, drv_raw);
-                    let device_type = match dev_type_raw {
-                        1 => crate::i18n::t("hardware.gpu_integrated"),
-                        2 => crate::i18n::t("hardware.gpu_discrete"),
-                        3 => crate::i18n::t("hardware.gpu_virtual"),
-                        4 => crate::i18n::t("hardware.gpu_cpu"),
-                        _ => crate::i18n::t("hardware.gpu_other"),
-                    };
-                    let max_aniso = read_f32_le(&props.raw, 568).max(1.0);
-                    let color_samples = read_u32_le(&props.raw, 672);
-                    let depth_samples = read_u32_le(&props.raw, 676);
-                    let msaa_sample_mask = color_samples & depth_samples;
-
-                    let mut sampler_anisotropy = false;
-                    let mut sample_rate_shading = false;
-                    if let Some(ref gf) = get_feats {
-                        let mut feats = VkPhysicalDeviceFeaturesRaw { raw: [0u32; 64] };
-                        gf(dev, &mut feats);
-                        sample_rate_shading = feats.raw[6] != 0;
-                        sampler_anisotropy = feats.raw[19] != 0;
-                    }
-
-                    gpus.push(VulkanGpuInfo {
-                        index: idx,
-                        name,
-                        api_version,
-                        driver_version,
-                        device_type,
-                        device_type_raw: dev_type_raw,
-                        vendor_id,
-                        sampler_anisotropy,
-                        max_sampler_anisotropy: if sampler_anisotropy { max_aniso } else { 1.0 },
-                        msaa_sample_mask,
-                        sample_rate_shading,
-                    });
-                }
-            }
-        }
-
-        destroy_inst(instance, std::ptr::null());
-
+        let gpus: Vec<_> = instance
+            .enumerate_physical_devices()
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+            .map(|(index, device)| describe_gpu(&instance, index, device))
+            .collect();
+        instance.destroy_instance(None);
         if gpus.is_empty() {
-            (
-                false,
-                crate::i18n::t("hardware.vk_no_gpu"),
-                gpus,
-            )
+            (false, crate::i18n::t("hardware.vk_no_gpu"), gpus)
         } else {
             (
                 true,
@@ -599,241 +515,88 @@ fn detect_linux_vulkan_gpus() -> (bool, String, Vec<VulkanGpuInfo>) {
     }
 }
 
-// Minimal Vulkan C ABI definitions to query physical devices safely
-#[repr(C)]
-struct VkApplicationInfo {
-    s_type: u32,
-    p_next: *const c_void,
-    p_application_name: *const c_char,
-    application_version: u32,
-    p_engine_name: *const c_char,
-    engine_version: u32,
-    api_version: u32,
-}
+#[cfg(not(switch))]
+unsafe fn describe_gpu(
+    instance: &ash::Instance,
+    index: usize,
+    device: vk::PhysicalDevice,
+) -> VulkanGpuInfo {
+    let props = instance.get_physical_device_properties(device);
+    let features = instance.get_physical_device_features(device);
+    let memory = instance.get_physical_device_memory_properties(device);
+    let text = |raw: Result<&CStr, _>| {
+        raw.map(|c: &CStr| c.to_string_lossy().trim().to_string())
+            .unwrap_or_default()
+    };
+    let mut extensions: Vec<String> = instance
+        .enumerate_device_extension_properties(device)
+        .unwrap_or_default()
+        .iter()
+        .map(|e| text(e.extension_name_as_c_str()))
+        .filter(|e| !e.is_empty())
+        .collect();
+    extensions.sort();
 
-#[repr(C)]
-struct VkInstanceCreateInfo {
-    s_type: u32,
-    p_next: *const c_void,
-    flags: u32,
-    p_application_info: *const VkApplicationInfo,
-    enabled_layer_count: u32,
-    pp_enabled_layer_names: *const *const c_char,
-    enabled_extension_count: u32,
-    pp_enabled_extension_names: *const *const c_char,
-}
+    // The driver's own name is optional: leave it empty when the device cannot report it.
+    let (mut driver_name, mut driver_info) = (String::new(), String::new());
+    if props.api_version >= vk::API_VERSION_1_1
+        && (props.api_version >= vk::API_VERSION_1_2
+            || extensions.iter().any(|e| e == "VK_KHR_driver_properties"))
+    {
+        let mut driver = vk::PhysicalDeviceDriverProperties::default();
+        let mut query = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
+        instance.get_physical_device_properties2(device, &mut query);
+        driver_name = text(driver.driver_name_as_c_str());
+        driver_info = text(driver.driver_info_as_c_str());
+    }
 
-#[repr(C)]
-struct VkPhysicalDevicePropertiesRaw {
-    raw: [u8; 1024], // sizeof(VkPhysicalDeviceProperties) == 824 on Windows x86_64
-}
-
-#[repr(C)]
-struct VkPhysicalDeviceFeaturesRaw {
-    raw: [u32; 64], // sizeof(VkPhysicalDeviceFeatures) == 220 (55 VkBool32)
-}
-
-fn read_u32_le(buf: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
-}
-
-fn read_f32_le(buf: &[u8], off: usize) -> f32 {
-    f32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
-}
-
-fn detect_vulkan_gpus() -> (bool, String, Vec<VulkanGpuInfo>) {
-    #[cfg(target_os = "windows")]
-    return detect_windows_vulkan_gpus();
-    #[cfg(not(target_os = "windows"))]
-    return detect_linux_vulkan_gpus();
-}
-
-#[cfg(target_os = "windows")]
-fn detect_windows_vulkan_gpus() -> (bool, String, Vec<VulkanGpuInfo>) {
-    unsafe {
-        let lib = match Library::new("vulkan-1.dll") {
-            Ok(l) => l,
-            Err(_) => {
-                return (
-                    false,
-                    crate::i18n::t("hardware.vk_lib_win"),
-                    Vec::new(),
-                );
-            }
-        };
-
-        type FnCreateInstance = unsafe extern "system" fn(
-            *const VkInstanceCreateInfo,
-            *const c_void,
-            *mut *mut c_void,
-        ) -> i32;
-        type FnDestroyInstance = unsafe extern "system" fn(*mut c_void, *const c_void);
-        type FnEnumPhysDevs =
-            unsafe extern "system" fn(*mut c_void, *mut u32, *mut *mut c_void) -> i32;
-        type FnGetProps =
-            unsafe extern "system" fn(*mut c_void, *mut VkPhysicalDevicePropertiesRaw);
-        type FnGetFeats = unsafe extern "system" fn(*mut c_void, *mut VkPhysicalDeviceFeaturesRaw);
-
-        let create_inst = match lib.get::<FnCreateInstance>(b"vkCreateInstance\0") {
-            Ok(f) => f,
-            Err(_) => {
-                return (
-                    false,
-                    crate::i18n::tf("hardware.vk_symbol", &[("name", "vkCreateInstance")]),
-                    Vec::new(),
-                )
-            }
-        };
-        let destroy_inst = match lib.get::<FnDestroyInstance>(b"vkDestroyInstance\0") {
-            Ok(f) => f,
-            Err(_) => {
-                return (
-                    false,
-                    crate::i18n::tf("hardware.vk_symbol", &[("name", "vkDestroyInstance")]),
-                    Vec::new(),
-                )
-            }
-        };
-        let enum_devs = match lib.get::<FnEnumPhysDevs>(b"vkEnumeratePhysicalDevices\0") {
-            Ok(f) => f,
-            Err(_) => {
-                return (
-                    false,
-                    crate::i18n::tf(
-                        "hardware.vk_symbol",
-                        &[("name", "vkEnumeratePhysicalDevices")],
-                    ),
-                    Vec::new(),
-                )
-            }
-        };
-        let get_props = match lib.get::<FnGetProps>(b"vkGetPhysicalDeviceProperties\0") {
-            Ok(f) => f,
-            Err(_) => {
-                return (
-                    false,
-                    crate::i18n::tf(
-                        "hardware.vk_symbol",
-                        &[("name", "vkGetPhysicalDeviceProperties")],
-                    ),
-                    Vec::new(),
-                )
-            }
-        };
-        let get_feats = lib.get::<FnGetFeats>(b"vkGetPhysicalDeviceFeatures\0").ok();
-
-        let app_name = b"Sonic4RecompLauncher\0";
-        let app_info = VkApplicationInfo {
-            s_type: 0, // VK_STRUCTURE_TYPE_APPLICATION_INFO
-            p_next: std::ptr::null(),
-            p_application_name: app_name.as_ptr() as *const c_char,
-            application_version: 1,
-            p_engine_name: app_name.as_ptr() as *const c_char,
-            engine_version: 1,
-            api_version: (1 << 22) | (1 << 12), // Vulkan 1.1
-        };
-
-        let create_info = VkInstanceCreateInfo {
-            s_type: 1, // VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
-            p_next: std::ptr::null(),
-            flags: 0,
-            p_application_info: &app_info,
-            enabled_layer_count: 0,
-            pp_enabled_layer_names: std::ptr::null(),
-            enabled_extension_count: 0,
-            pp_enabled_extension_names: std::ptr::null(),
-        };
-
-        let mut instance: *mut c_void = std::ptr::null_mut();
-        let res = create_inst(&create_info, std::ptr::null(), &mut instance);
-        if res != 0 || instance.is_null() {
-            return (
-                false,
-                crate::i18n::tf("hardware.vk_init_fail", &[("code", &res.to_string())]),
-                Vec::new(),
-            );
-        }
-
-        let mut count: u32 = 0;
-        let mut gpus = Vec::new();
-        if enum_devs(instance, &mut count, std::ptr::null_mut()) == 0 && count > 0 {
-            let mut handles = vec![std::ptr::null_mut(); count as usize];
-            if enum_devs(instance, &mut count, handles.as_mut_ptr()) == 0 {
-                for (idx, dev) in handles.into_iter().enumerate() {
-                    let mut props = VkPhysicalDevicePropertiesRaw { raw: [0u8; 1024] };
-                    get_props(dev, &mut props);
-                    let api_raw = read_u32_le(&props.raw, 0);
-                    let drv_raw = read_u32_le(&props.raw, 4);
-                    let vendor_id = read_u32_le(&props.raw, 8);
-                    let dev_type_raw = read_u32_le(&props.raw, 16);
-                    let name = CStr::from_ptr(props.raw.as_ptr().add(20) as *const c_char)
-                        .to_string_lossy()
-                        .to_string();
-                    let major = (api_raw >> 22) & 0x7F;
-                    let minor = (api_raw >> 12) & 0x3FF;
-                    let patch = api_raw & 0xFFF;
-                    let api_version = format!("{}.{}.{}", major, minor, patch);
-                    let driver_version = format_driver_version(vendor_id, drv_raw);
-                    let device_type = match dev_type_raw {
-                        1 => crate::i18n::t("hardware.gpu_integrated"),
-                        2 => crate::i18n::t("hardware.gpu_discrete"),
-                        3 => crate::i18n::t("hardware.gpu_virtual"),
-                        4 => crate::i18n::t("hardware.gpu_cpu"),
-                        _ => crate::i18n::t("hardware.gpu_other"),
-                    };
-                    // Verified Vulkan 1.0 x86_64 offsets:
-                    // limits.maxSamplerAnisotropy = 568, framebufferColorSampleCounts = 672,
-                    // framebufferDepthSampleCounts = 676
-                    let max_aniso = read_f32_le(&props.raw, 568).max(1.0);
-                    let color_samples = read_u32_le(&props.raw, 672);
-                    let depth_samples = read_u32_le(&props.raw, 676);
-                    let msaa_sample_mask = color_samples & depth_samples;
-
-                    let mut sampler_anisotropy = false;
-                    let mut sample_rate_shading = false;
-                    if let Some(ref gf) = get_feats {
-                        let mut feats = VkPhysicalDeviceFeaturesRaw { raw: [0u32; 64] };
-                        gf(dev, &mut feats);
-                        // sampleRateShading = byte offset 24 (index 6), samplerAnisotropy = byte offset 76 (index 19)
-                        sample_rate_shading = feats.raw[6] != 0;
-                        sampler_anisotropy = feats.raw[19] != 0;
-                    }
-
-                    gpus.push(VulkanGpuInfo {
-                        index: idx,
-                        name,
-                        api_version,
-                        driver_version,
-                        device_type,
-                        device_type_raw: dev_type_raw,
-                        vendor_id,
-                        sampler_anisotropy,
-                        max_sampler_anisotropy: if sampler_anisotropy { max_aniso } else { 1.0 },
-                        msaa_sample_mask,
-                        sample_rate_shading,
-                    });
-                }
-            }
-        }
-
-        destroy_inst(instance, std::ptr::null());
-
-        if gpus.is_empty() {
-            (
-                false,
-                crate::i18n::t("hardware.vk_no_gpu"),
-                gpus,
-            )
+    let limits = &props.limits;
+    let sampler_anisotropy = features.sampler_anisotropy == vk::TRUE;
+    let version = props.api_version;
+    VulkanGpuInfo {
+        index,
+        name: text(props.device_name_as_c_str()),
+        api_version: format!(
+            "{}.{}.{}",
+            vk::api_version_major(version),
+            vk::api_version_minor(version),
+            vk::api_version_patch(version)
+        ),
+        driver_version: format_driver_version(props.vendor_id, props.driver_version),
+        driver_name,
+        driver_info,
+        device_type: crate::i18n::t(match props.device_type {
+            vk::PhysicalDeviceType::INTEGRATED_GPU => "hardware.gpu_integrated",
+            vk::PhysicalDeviceType::DISCRETE_GPU => "hardware.gpu_discrete",
+            vk::PhysicalDeviceType::VIRTUAL_GPU => "hardware.gpu_virtual",
+            vk::PhysicalDeviceType::CPU => "hardware.gpu_cpu",
+            _ => "hardware.gpu_other",
+        }),
+        device_type_raw: props.device_type.as_raw() as u32,
+        vendor_id: props.vendor_id,
+        sampler_anisotropy,
+        max_sampler_anisotropy: if sampler_anisotropy {
+            limits.max_sampler_anisotropy.max(1.0)
         } else {
-            (
-                true,
-                crate::i18n::tf("hardware.vk_ok", &[("n", &gpus.len().to_string())]),
-                gpus,
-            )
-        }
+            1.0
+        },
+        msaa_sample_mask: (limits.framebuffer_color_sample_counts
+            & limits.framebuffer_depth_sample_counts)
+            .as_raw(),
+        sample_rate_shading: features.sample_rate_shading == vk::TRUE,
+        device_local_bytes: memory.memory_heaps[..memory.memory_heap_count as usize]
+            .iter()
+            .filter(|h| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
+            .map(|h| h.size)
+            .sum(),
+        max_image_2d: limits.max_image_dimension2_d,
+        texture_bc: features.texture_compression_bc == vk::TRUE,
+        texture_astc: features.texture_compression_astc_ldr == vk::TRUE,
+        extensions,
     }
 }
 
+#[cfg(not(switch))]
 fn format_driver_version(vendor_id: u32, raw: u32) -> String {
     if vendor_id == 0x10DE {
         // NVIDIA encoding
