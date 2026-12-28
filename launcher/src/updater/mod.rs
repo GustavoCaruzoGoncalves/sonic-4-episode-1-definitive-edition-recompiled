@@ -4,6 +4,7 @@
 //! reuse a short-lived cache so opening the launcher repeatedly does not hammer
 //! the unauthenticated GitHub API (60 requests/hour).
 
+#[cfg_attr(any(target_os = "android", switch), allow(dead_code))] // Android installs one APK
 mod archive;
 mod checksum;
 mod github;
@@ -14,6 +15,7 @@ mod version;
 
 use crate::config::UpdateSettings;
 use crate::logging::{AppLogger, LogCategory};
+#[cfg(not(any(target_os = "android", switch)))]
 use crate::updater::archive::PackageFile;
 use crate::updater::checksum::{
     expected_sha256, integrity_of, lookup_sums, parse_sha256sums, sha256_file, Integrity,
@@ -22,7 +24,9 @@ use crate::updater::github::{
     evaluate_releases, format_published, DecisionKind, ReleaseOffer, UpdateDecision,
 };
 use crate::updater::http::{download_file, https_get, HttpResponse, NetError, USER_AGENT};
-use crate::updater::install::{spawn_helper, ApplyResult};
+use crate::updater::install::ApplyResult;
+#[cfg(not(any(target_os = "android", switch)))]
+use crate::updater::install::spawn_helper;
 use crate::updater::version::SemVer;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -218,7 +222,7 @@ impl UpdateController {
     }
 
     pub fn tick(&mut self, settings: &UpdateSettings, logger: &AppLogger) {
-        if crate::recomp_cli::hosted_by_recomplauncher() {
+        if crate::platform::hosted_by_recomplauncher() {
             return;
         }
         self.recompute_if_channel_changed(settings);
@@ -248,7 +252,7 @@ impl UpdateController {
     }
 
     pub fn check_now(&mut self, settings: &UpdateSettings, logger: &AppLogger) {
-        if crate::recomp_cli::hosted_by_recomplauncher() {
+        if crate::platform::hosted_by_recomplauncher() {
             return;
         }
         self.start_check(settings, logger, true);
@@ -259,7 +263,7 @@ impl UpdateController {
     }
 
     pub fn notification_visible(&self, settings: &UpdateSettings) -> bool {
-        if crate::recomp_cli::hosted_by_recomplauncher() {
+        if crate::platform::hosted_by_recomplauncher() {
             return false;
         }
         let snap = self.snapshot();
@@ -288,7 +292,7 @@ impl UpdateController {
         logger: &AppLogger,
         game_running: bool,
     ) -> Result<(), String> {
-        if crate::recomp_cli::hosted_by_recomplauncher() {
+        if crate::platform::hosted_by_recomplauncher() {
             return Err(crate::i18n::t("updates.hosted"));
         }
         if game_running {
@@ -348,8 +352,16 @@ impl UpdateController {
                     Ok(()) => {
                         guard.snapshot.status = UpdateStatus::Installing;
                         guard.snapshot.status_line = crate::i18n::t("updates.st_installing");
-                        guard.snapshot.detail = crate::i18n::t("updates.install_close");
-                        guard.exit_requested = true;
+                        if crate::platform::IS_ANDROID {
+                            // The user may still decline in the system dialog, so offer it again.
+                            guard.snapshot.status = UpdateStatus::UpdateAvailable;
+                            guard.snapshot.status_line = crate::i18n::t("updates.available_line");
+                            guard.snapshot.detail = crate::i18n::t("updates.install_android");
+                            guard.snapshot.progress = None;
+                        } else {
+                            guard.snapshot.detail = crate::i18n::t("updates.install_close");
+                            guard.exit_requested = true;
+                        }
                     }
                     Err(message) => {
                         let cancelled = message == crate::i18n::t("updates.dl_cancelled")
@@ -724,6 +736,30 @@ fn download_and_stage(
         }
     }
 
+    // Android replaces the app itself: the system installer asks the user and restarts it.
+    #[cfg(target_os = "android")]
+    {
+        let _ = install;
+        return crate::platform::android::install_apk(&final_zip);
+    }
+    // No package for the console is published; its page only tells about new versions.
+    #[cfg(switch)]
+    {
+        let _ = install;
+        return Err(crate::i18n::t("updates.switch"));
+    }
+    #[cfg(not(any(target_os = "android", switch)))]
+    stage_desktop(offer, updates, install, &final_zip, logger)
+}
+
+#[cfg(not(any(target_os = "android", switch)))]
+fn stage_desktop(
+    offer: &ReleaseOffer,
+    updates: &Path,
+    install: &Path,
+    final_zip: &Path,
+    logger: &AppLogger,
+) -> Result<(), String> {
     let kind = crate::updater::platform::detect();
     let staging = updates.join("staging");
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
@@ -740,21 +776,21 @@ fn download_and_stage(
     match kind {
         crate::updater::platform::InstallKind::LinuxDeb
         | crate::updater::platform::InstallKind::LinuxRpm => {
-            apply_package_manager_update(kind, &final_zip)?;
+            apply_package_manager_update(kind, final_zip)?;
         }
         crate::updater::platform::InstallKind::LinuxAppImage => {
             let target = crate::updater::platform::appimage_path()
                 .ok_or_else(|| "AppImage path is unavailable".to_string())?;
-            install::replace_file_after_exit(&current, &helper, &final_zip, &target, &backup, &result)
+            install::replace_file_after_exit(&current, &helper, final_zip, &target, &backup, &result)
                 .map_err(|e| crate::i18n::tf("updates.helper_fail", &[("err", &e.to_string())]))?;
         }
         crate::updater::platform::InstallKind::WindowsInstalled => {
-            install::launch_windows_setup_after_exit(&current, &helper, &final_zip, &result)
+            install::launch_windows_setup_after_exit(&current, &helper, final_zip, &result)
                 .map_err(|e| crate::i18n::tf("updates.helper_fail", &[("err", &e.to_string())]))?;
         }
         crate::updater::platform::InstallKind::LinuxPortable => {
             let files: Vec<PackageFile> = archive::inspect_and_extract_tar_gz(
-                &final_zip,
+                final_zip,
                 &staging,
                 &offer.version.display(),
             )
@@ -768,9 +804,12 @@ fn download_and_stage(
             )
             .map_err(|e| crate::i18n::tf("updates.helper_fail", &[("err", &e.to_string())]))?;
         }
+        crate::updater::platform::InstallKind::AndroidApk => {
+            return Err(crate::i18n::t("updates.zip_missing"));
+        }
         crate::updater::platform::InstallKind::WindowsPortable => {
             let files: Vec<PackageFile> =
-                archive::inspect_and_extract(&final_zip, &staging, &offer.version.display()).map_err(
+                archive::inspect_and_extract(final_zip, &staging, &offer.version.display()).map_err(
                     |e| {
                         let _ = fs::remove_dir_all(&staging);
                         e.0
@@ -790,6 +829,7 @@ fn download_and_stage(
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", switch)))]
 fn apply_package_manager_update(
     kind: crate::updater::platform::InstallKind,
     package: &Path,
@@ -850,6 +890,7 @@ fn apply_package_manager_update(
     }
 }
 
+#[cfg(not(any(target_os = "android", switch)))]
 fn command_exists(name: &str) -> bool {
     std::process::Command::new("sh")
         .args(["-c", &format!("command -v {name} >/dev/null 2>&1")])
@@ -1014,22 +1055,7 @@ pub fn open_release(url: &str) -> bool {
     if !github::is_trusted_release_page(url) {
         return false;
     }
-    open_url_in_browser(url)
-}
-
-#[cfg(target_os = "windows")]
-fn open_url_in_browser(url: &str) -> bool {
-    std::process::Command::new("cmd.exe")
-        .args(["/C", "start", "", url])
-        .spawn()
-        .is_ok()
-}
-
-#[cfg(not(target_os = "windows"))]
-fn open_url_in_browser(url: &str) -> bool {
-    // Try xdg-open (Linux), then open (macOS)
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
-    true
+    crate::platform::open_url(url)
 }
 
 #[cfg(test)]

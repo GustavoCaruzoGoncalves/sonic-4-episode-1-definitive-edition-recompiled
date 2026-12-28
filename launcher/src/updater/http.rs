@@ -544,6 +544,17 @@ fn ureq_exchange(
         return Err(NetError::UnsafeUrl);
     }
 
+    // "Not modified" has no body, but GitHub still labels it as gzip, and unpacking
+    // nothing is an error.
+    if status == 304 {
+        return Ok(HttpResponse {
+            status,
+            headers: resp_headers,
+            body: Vec::new(),
+            final_url,
+        });
+    }
+
     let mut body = Vec::new();
     let mut received: u64 = 0;
     let cancel_ref = download.as_ref().map(|d| d.cancel);

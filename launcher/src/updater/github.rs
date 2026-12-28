@@ -2,7 +2,7 @@
 //!
 //! Owner and name come from the git remote
 //! `https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled`.
-//! Asset names follow the Beta packages published in the unified GitHub release.
+//! Asset names follow the packages published in the unified GitHub release.
 
 use crate::updater::platform::InstallKind;
 use crate::updater::version::SemVer;
@@ -36,6 +36,7 @@ pub fn platform_asset_name(version: &str, kind: InstallKind) -> String {
         }
         InstallKind::LinuxDeb => format!("Sonic4-Recompiled-Linux-x86_64-v{version}.deb"),
         InstallKind::LinuxRpm => format!("Sonic4-Recompiled-Linux-x86_64-v{version}.rpm"),
+        InstallKind::AndroidApk => format!("Sonic4-Recompiled-Android-ARM64-v{version}.apk"),
     }
 }
 
@@ -55,7 +56,7 @@ pub fn tag_matches_kind(tag: &str, kind: InstallKind) -> bool {
             _ => false,
         };
     }
-    // Unified Beta releases publish every platform artifact under one tag.
+    // Unified releases publish every platform artifact under one tag.
     true
 }
 
@@ -295,16 +296,19 @@ fn up_to_date(
 fn offer_from(rel: &GhRelease, version: SemVer, kind: InstallKind) -> ReleaseOffer {
     let version_text = version.display();
     let expected = platform_asset_name(&version_text, kind);
-    let legacy = legacy_windows_asset_name(&version_text);
+    let legacy = match kind {
+        InstallKind::WindowsPortable | InstallKind::WindowsInstalled => {
+            Some(legacy_windows_asset_name(&version_text))
+        }
+        InstallKind::AndroidApk => Some(format!("Sonic4Recomp_Android_ARM64_v{version_text}.apk")),
+        _ => None,
+    };
     let asset = rel
         .assets
         .iter()
         .find(|a| {
             a.name.eq_ignore_ascii_case(&expected)
-                || (matches!(
-                    kind,
-                    InstallKind::WindowsPortable | InstallKind::WindowsInstalled
-                ) && a.name.eq_ignore_ascii_case(&legacy))
+                || legacy.as_deref().is_some_and(|l| a.name.eq_ignore_ascii_case(l))
         })
         .and_then(|a| {
             if !is_trusted_download_url(&a.browser_download_url) {
@@ -320,7 +324,11 @@ fn offer_from(rel: &GhRelease, version: SemVer, kind: InstallKind) -> ReleaseOff
     let sums = rel
         .assets
         .iter()
-        .find(|a| a.name.eq_ignore_ascii_case(CHECKSUM_ASSET_NAME))
+        .find(|a| {
+            kind == InstallKind::AndroidApk
+                && a.name.eq_ignore_ascii_case("SHA256SUMS-android.txt")
+        })
+        .or_else(|| rel.assets.iter().find(|a| a.name.eq_ignore_ascii_case(CHECKSUM_ASSET_NAME)))
         .and_then(|a| {
             if !is_trusted_download_url(&a.browser_download_url) {
                 return None;
@@ -475,6 +483,8 @@ mod tests {
 
     #[test]
     fn prerelease_hidden_unless_enabled() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::set_language("pt-BR");
         let installed = SemVer::parse("0.1.0").unwrap();
         let json = format!("[{}]", release_json("v0.2.0-alpha.1", true, false, true));
         let hidden = evaluate_releases_for_kind(&json, &installed, false, InstallKind::WindowsPortable).unwrap();
@@ -487,6 +497,7 @@ mod tests {
         let rel = shown.release.unwrap();
         assert!(rel.experimental);
         assert!(rel.replaces_stable);
+        crate::i18n::set_language("en");
     }
 
     #[test]

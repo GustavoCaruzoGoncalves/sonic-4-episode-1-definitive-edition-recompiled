@@ -11,6 +11,7 @@ pub enum InstallKind {
     LinuxAppImage,
     LinuxDeb,
     LinuxRpm,
+    AndroidApk,
 }
 
 impl InstallKind {
@@ -23,6 +24,7 @@ impl InstallKind {
             Self::LinuxAppImage => "linux-appimage",
             Self::LinuxDeb => "linux-deb",
             Self::LinuxRpm => "linux-rpm",
+            Self::AndroidApk => "android-apk",
         }
     }
 
@@ -30,6 +32,7 @@ impl InstallKind {
         match self {
             Self::WindowsPortable | Self::WindowsInstalled => "windows",
             Self::LinuxPortable | Self::LinuxAppImage | Self::LinuxDeb | Self::LinuxRpm => "linux",
+            Self::AndroidApk => "android",
         }
     }
 
@@ -40,6 +43,9 @@ impl InstallKind {
 }
 
 pub fn detect() -> InstallKind {
+    if crate::platform::IS_ANDROID {
+        return InstallKind::AndroidApk;
+    }
     detect_from(
         std::env::var_os("SONIC4_INSTALL_KIND").as_deref().and_then(|v| v.to_str()),
         std::env::var_os("APPIMAGE").is_some() || std::env::var_os("SONIC4_APPIMAGE").is_some(),
