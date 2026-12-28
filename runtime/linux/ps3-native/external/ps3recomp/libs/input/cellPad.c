@@ -20,6 +20,12 @@
 #include "../../runtime/platform/win32_compat.h"   /* GetTickCount64 on POSIX */
 #include "../../runtime/ppu/ppu_memory.h"   /* GUEST_PTR, vm_write*: guest EA -> host */
 #include "ps3emu/log_first.h"
+#ifdef PS3RECOMP_AUTO_GRAPHICS
+#include "auto_bench.h"
+#endif
+#ifdef SONIC4_SETTINGS_MENU
+#include "settings_menu.h"
+#endif
 
 /* PAD_CLOCK=flips: PAD_SCRIPT and PAD_STICK times count guest flips instead of
  * wall-clock seconds. A loaded machine runs a title at a third of its usual
@@ -97,6 +103,14 @@ static int           s_pad_initialized = 0;
 static u32           s_max_connect = 0;
 static u32           s_port_setting[CELL_PAD_MAX_PORT_NUM];
 static PadHostState  s_host_state[PAD_MAX_HOST_PORTS];
+/* The host controller behind port 0, the only port this game plays from: the one in use
+ * (glyph_pads.h chooses it). The two controllers trade ports, the others keep theirs. */
+static int s_play_host;
+static u32 pad_host(u32 port)
+{
+    const u32 play = (u32)__atomic_load_n(&s_play_host, __ATOMIC_ACQUIRE);
+    return port == 0 ? play : port == play ? 0 : port;
+}
 /* Per-port "a report has arrived since your last read" flag; see cellPadGetData. */
 static int s_data_fresh[PAD_MAX_HOST_PORTS];
 volatile unsigned ps3_rsx_last_frame_draws;
@@ -152,7 +166,7 @@ static int s_port_changed[PAD_MAX_HOST_PORTS];
 static void pad_track_assign(void)
 {
     for (int i = 0; i < PAD_MAX_HOST_PORTS; i++) {
-        const int on = s_host_state[i].connected || i == 0;   /* port 0: the virtual pad */
+        const int on = s_host_state[pad_host((u32)i)].connected || i == 0;   /* port 0: the virtual pad */
         if (on != s_port_reported[i]) { s_port_reported[i] = on; s_port_changed[i] = 1; }
     }
 }
@@ -307,9 +321,7 @@ static int pad_key_down(int key)
 
 static void pad_poll_keyboard(void)
 {
-    static int off = -1;
-    if (off < 0) off = getenv("PAD_NO_KEYBOARD") ? 1 : 0;
-    if (off) return;
+    if (getenv("PAD_NO_KEYBOARD")) return;
 
     PadHostState* hs = &s_host_state[0];
     if (!pad_host_window_focused()) {
@@ -893,6 +905,10 @@ static unsigned long long pad_now_ms(void)
 #endif
 }
 
+#ifndef __SWITCH__     /* nx_input.cpp does this there */
+#include "glyph_pads.h"    /* runtime/common/glyphs */
+#endif
+
 static void pad_poll_backend(void)
 {
     static unsigned long long s_last_ms = 0;
@@ -910,7 +926,15 @@ static void pad_poll_backend(void)
 #elif PAD_BACKEND_SDL2
     pad_poll_sdl2();
 #endif
-    if (!s_host_state[0].connected) pad_poll_keyboard();
+#ifndef __SWITCH__
+    glyph_pads_look(now);
+#endif
+    if (!s_host_state[pad_host(0)].connected) {
+        pad_poll_keyboard();
+#ifndef __SWITCH__
+        glyph_input(GSRC_KEYBOARD, s_host_state[0].buttons, 0, now);
+#endif
+    }
     pad_track_assign();
     pad_unlock();
 }
@@ -948,7 +972,7 @@ s32 cellPadInit(u32 max_connect)
     /* What is there at start is the baseline; only later changes are
      * flagged CELL_PAD_STATUS_ASSIGN_CHANGES. */
     for (int i = 0; i < PAD_MAX_HOST_PORTS; i++) {
-        s_port_reported[i] = s_host_state[i].connected || i == 0;
+        s_port_reported[i] = s_host_state[pad_host(i)].connected || i == 0;
         s_port_changed[i] = 0;
     }
 
@@ -1007,6 +1031,20 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
 
     /* Poll fresh state */
     pad_poll_backend();
+#ifdef PS3RECOMP_AUTO_GRAPHICS
+    if (port_no == 0) {                     /* the benchmark plays instead of the host pad */
+        u16 b; u8 st[4];
+        if (auto_bench_pad(cellGcm_flip_request_count(), &b, st)) {
+            pad_lock();
+            PadHostState* hs = &s_host_state[pad_host(0)];
+            hs->connected = 1;
+            hs->buttons = b;
+            hs->analog_lx = st[0]; hs->analog_ly = st[1]; hs->analog_rx = st[2]; hs->analog_ry = st[3];
+            s_data_fresh[0] = 1;
+            pad_unlock();
+        }
+    }
+#endif
 
     /* YDKJ_INJECT_PAD: the game's wait loop polls the pad (cellPadSetActDirect /
      * GetData) -- if it's parked on a "press button" prompt after loading, no
@@ -1045,21 +1083,21 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
         /* Delay past init, then a single clean pulse every ~180 calls (press 15, release 165). */
         if (_pc > delay) {
             long ph = (_pc - delay) % 180;
-            if (ph < 15) s_host_state[port_no].buttons |= btn;
-            else         s_host_state[port_no].buttons &= ~btn;
-            s_host_state[port_no].connected = 1;
+            if (ph < 15) s_host_state[pad_host(port_no)].buttons |= btn;
+            else         s_host_state[pad_host(port_no)].buttons &= ~btn;
+            s_host_state[pad_host(port_no)].connected = 1;
         }
     }
 skip_inject: ;
 
-    if (port_no >= PAD_MAX_HOST_PORTS || (!s_host_state[port_no].connected && port_no != 0)) {
+    if (port_no >= PAD_MAX_HOST_PORTS || (!s_host_state[pad_host(port_no)].connected && port_no != 0)) {
         goto emit;   /* data stays zeroed -> len=0 */
     }
     /* port 0 is always a valid (virtual) pad; s_host_state[0] is neutral if no
      * physical device, which yields no-buttons-pressed data below. */
 
     {
-    PadHostState* hs = &s_host_state[port_no];
+    PadHostState* hs = &s_host_state[pad_host(port_no)];
     u32 setting = s_port_setting[port_no];
 
     /* Determine data length based on port settings */
@@ -1289,6 +1327,32 @@ skip_inject: ;
                 data->button[pm[k].off] = 255;
     }
 
+#ifdef SONIC4_ABILITIES_LAB
+    if (port_no == 0) {
+        extern void sonic4_lab_pad(u16*);
+        u16 b = 0;
+        sonic4_lab_pad(&b);
+        data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] = b & 0xFF;
+        data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] = b >> 8;
+    }
+#endif
+#ifdef SONIC4_SETTINGS_MENU
+    if (port_no == 0) {
+        const u16 mask = (u16)((data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] << 8) |
+                               data->button[CELL_PAD_BTN_OFFSET_DIGITAL1]);
+        settings_menu_pad(mask, (u8)data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_X],
+                          (u8)data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_Y]);
+        if (settings_menu_eat_pad()) {
+            data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] = 0;
+            data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] = 0;
+            data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_X] = 128;
+            data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_Y] = 128;
+            data->button[CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_X] = 128;
+            data->button[CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_Y] = 128;
+        }
+    }
+#endif
+
     /* Sensor data (only meaningful if SENSOR_ON) */
     if (setting & CELL_PAD_SETTING_SENSOR_ON) {
         /* Default sensor values: accelerometer at rest (512 = 1g center) */
@@ -1363,7 +1427,7 @@ s32 cellPadGetInfo(CellPadInfo2* info)
      * and have to answer the same way. */
     u32 connected = 0;
     for (u32 i = 0; i < s_max_connect && i < PAD_MAX_HOST_PORTS; i++)
-        if (s_host_state[i].connected || i == 0) connected++;
+        if (s_host_state[pad_host(i)].connected || i == 0) connected++;
 
     vm_write32(gaddr + 0x00, s_max_connect);
     vm_write32(gaddr + 0x04, connected);
@@ -1374,7 +1438,7 @@ s32 cellPadGetInfo(CellPadInfo2* info)
      * info+0x208+port -- saw port 0 disconnected and never polled the pad. */
     for (u32 i = 0; i < CELL_PAD_MAX_PORT_NUM; i++) {
         int on = (i < s_max_connect && i < PAD_MAX_HOST_PORTS &&
-                  (s_host_state[i].connected || i == 0));
+                  (s_host_state[pad_host(i)].connected || i == 0));
         vm_write16(gaddr + 0x00C + i * 2, on ? 0x054C : 0);   /* vendor: Sony  */
         vm_write16(gaddr + 0x10A + i * 2, on ? 0x0268 : 0);   /* product: DS3  */
         vm_write8(gaddr + 0x208 + i, (u8)((on ? CELL_PAD_STATUS_CONNECTED : 0) | pad_status_take(i)));
@@ -1403,7 +1467,7 @@ s32 cellPadGetInfo2(CellPadInfo2* info_guest)
         /* Always present a virtual pad on port 0 (standard emulator behavior) so
          * boot flows that block until a controller is connected can proceed even
          * with no physical device attached. */
-        if (s_host_state[i].connected || i == 0) {
+        if (s_host_state[pad_host(i)].connected || i == 0) {
             info->port_status[i]       = CELL_PAD_STATUS_CONNECTED | pad_status_take(i);
             info->port_setting[i]      = s_port_setting[i];
             info->device_capability[i] = CELL_PAD_CAPABILITY_PS3_CONFORMITY
@@ -1458,7 +1522,7 @@ s32 cellPadPeriphGetInfo(CellPadPeriphInfo* info_guest)
     for (u32 i = 0; i < s_max_connect && i < CELL_PAD_MAX_PORT_NUM; i++) {
         /* Same virtual-pad-on-port-0 rule as cellPadGetInfo2, so both views of
          * the ports agree (a game that cross-checks them must see one truth). */
-        if ((i < PAD_MAX_HOST_PORTS && s_host_state[i].connected) || i == 0) {
+        if ((i < PAD_MAX_HOST_PORTS && s_host_state[pad_host(i)].connected) || i == 0) {
             info->port_status[i]       = CELL_PAD_STATUS_CONNECTED | pad_status_take(i);
             info->port_setting[i]      = s_port_setting[i];
             info->device_capability[i] = CELL_PAD_CAPABILITY_PS3_CONFORMITY
@@ -1606,22 +1670,22 @@ s32 cellPadSetActDirect(u32 port_no, CellPadActParam* param)
     u16 lo, hi;
     pad_rumble_levels(param->motor[CELL_PAD_ACTUATOR_PARAM_SMALL],
                       param->motor[CELL_PAD_ACTUATOR_PARAM_LARGE], &lo, &hi);
-    s_rumble[port_no].lo = lo;
-    s_rumble[port_no].hi = hi;
+    s_rumble[pad_host(port_no)].lo = lo;
+    s_rumble[pad_host(port_no)].hi = hi;
 
 #if PAD_BACKEND_XINPUT
     /* XInput keeps the motors at what they were last set to: no renewal. */
-    if (s_host_state[port_no].connected) {
+    if (s_host_state[pad_host(port_no)].connected) {
         XINPUT_VIBRATION vib;
         vib.wLeftMotorSpeed  = (WORD)lo;
         vib.wRightMotorSpeed = (WORD)hi;
-        if (p_xi_set_state) p_xi_set_state((DWORD)port_no, &vib);
+        if (p_xi_set_state) p_xi_set_state((DWORD)pad_host(port_no), &vib);
     }
 #endif
 
 #if PAD_BACKEND_SDL2
     pad_lock();
-    pad_sdl_rumble_send((int)port_no);
+    pad_sdl_rumble_send((int)pad_host(port_no));
     pad_unlock();
 #endif
 

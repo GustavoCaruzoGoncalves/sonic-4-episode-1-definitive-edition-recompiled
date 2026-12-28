@@ -212,8 +212,7 @@ static void audio_backend_shutdown(void)
 static void audio_backend_submit(const float* stereo_samples, u32 num_samples)
 {
     if (!s_sdl_audio_dev) return;
-    static int mute = -1;
-    if (mute < 0) mute = getenv("PS3_MUTE") ? 1 : 0;
+    const int mute = getenv("PS3_MUTE") ? 1 : 0;
     if (mute) {
         static float silence[CELL_AUDIO_BLOCK_SAMPLES * 2];
         SDL_QueueAudio(s_sdl_audio_dev, silence, num_samples * 2 * sizeof(float));
