@@ -1,0 +1,18 @@
+{
+  "source_lang": "en",
+  "target_lang": "pl",
+  "trophies": [
+    { "id": 0, "name": "Początek historii", "detail": "Ukończ Akt 1 strefy SPLASH HILL." },
+    { "id": 1, "name": "Pokonaj Dr. Eggmana", "detail": "Po raz pierwszy pokonaj bossa." },
+    { "id": 2, "name": "Pierwszy Szmaragd Chaosu", "detail": "Zdobądź Szmaragd Chaosu." },
+    { "id": 3, "name": "Łowca wrogów", "detail": "Pokonaj 1 000 wrogów." },
+    { "id": 4, "name": "Złoty błysk", "detail": "Ukończ wszystkie akty jako Super Sonic." },
+    { "id": 5, "name": "Wszystkie etapy ukończone!", "detail": "Pokonaj ostatniego bossa i obejrzyj zakończenie." },
+    { "id": 6, "name": "Rywal", "detail": "Prześlij zapisane wyniki i czasy ukończenia wszystkich etapów." },
+    { "id": 7, "name": "Kolekcjoner pierścieni", "detail": "Zbierz wszystkie pierścienie w Etapie Specjalnym 1 i ukończ go." },
+    { "id": 8, "name": "Nieśmiertelny", "detail": "Zbierz 99 lub więcej dodatkowych żyć." },
+    { "id": 9, "name": "Narodziny Super Sonica", "detail": "Zdobądź wszystkie siedem Szmaragdów Chaosu." },
+    { "id": 10, "name": "Szybkość to moja specjalność", "detail": "Ukończ Akt 1 strefy SPLASH HILL w czasie do jednej minuty." },
+    { "id": 11, "name": "Nietykalny", "detail": "Ukończ strefę E.G.G. STATION, nie odnosząc żadnych obrażeń." }
+  ]
+}

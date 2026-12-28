@@ -1,0 +1,18 @@
+{
+  "source_lang": "en",
+  "target_lang": "nl",
+  "trophies": [
+    { "id": 0, "name": "Het begin van het verhaal", "detail": "Voltooi Act 1 van SPLASH HILL ZONE." },
+    { "id": 1, "name": "Versla Dr. Eggman", "detail": "Versla voor het eerst een baas." },
+    { "id": 2, "name": "De eerste Chaos Emerald", "detail": "Verkrijg een Chaos Emerald." },
+    { "id": 3, "name": "Vijandenjager", "detail": "Versla 1.000 vijanden." },
+    { "id": 4, "name": "Gouden flits", "detail": "Voltooi alle acts als Super Sonic." },
+    { "id": 5, "name": "Alle levels voltooid!", "detail": "Versla de eindbaas en bekijk het einde." },
+    { "id": 6, "name": "Uitdager", "detail": "Upload de vastgelegde scores en voltooiingstijden voor alle levels." },
+    { "id": 7, "name": "Ringverzamelaar", "detail": "Verzamel alle ringen in speciaal level 1 en voltooi het." },
+    { "id": 8, "name": "Onsterfelijk", "detail": "Verzamel 99 of meer extra levens." },
+    { "id": 9, "name": "Geboorte van Super Sonic", "detail": "Verkrijg alle zeven Chaos Emeralds." },
+    { "id": 10, "name": "Snelheid is mijn ding", "detail": "Voltooi Act 1 van SPLASH HILL ZONE binnen één minuut." },
+    { "id": 11, "name": "Onaantastbaar", "detail": "Voltooi E.G.G. STATION ZONE zonder schade op te lopen." }
+  ]
+}

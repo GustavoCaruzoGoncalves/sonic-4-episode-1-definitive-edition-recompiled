@@ -1,0 +1,18 @@
+{
+  "source_lang": "en",
+  "target_lang": "tr",
+  "trophies": [
+    { "id": 0, "name": "Hikâyenin Başlangıcı", "detail": "SPLASH HILL ZONE, Act 1'i tamamla." },
+    { "id": 1, "name": "Dr. Eggman'ı Yen", "detail": "İlk kez bir boss yen." },
+    { "id": 2, "name": "İlk Kaos Zümrüdü", "detail": "Bir Kaos Zümrüdü elde et." },
+    { "id": 3, "name": "Düşman Avcısı", "detail": "1.000 düşman yok et." },
+    { "id": 4, "name": "Altın Parıltı", "detail": "Süper Sonic olarak tüm Act'leri tamamla." },
+    { "id": 5, "name": "Tüm Bölümler Tamamlandı!", "detail": "Son boss'u yen ve oyunun sonunu izle." },
+    { "id": 6, "name": "Rakip", "detail": "Tüm bölümlerin kayıtlı puanlarını ve tamamlama sürelerini yükle." },
+    { "id": 7, "name": "Halka Koleksiyoncusu", "detail": "Özel Bölüm 1'deki tüm halkaları topla ve bölümü tamamla." },
+    { "id": 8, "name": "Ölümsüz", "detail": "99 veya daha fazla ekstra can biriktir." },
+    { "id": 9, "name": "Süper Sonic'in Doğuşu", "detail": "Yedi Kaos Zümrüdü'nün hepsini elde et." },
+    { "id": 10, "name": "Hız Benim İşim", "detail": "SPLASH HILL ZONE, Act 1'i en fazla bir dakikada tamamla." },
+    { "id": 11, "name": "Dokunulmaz", "detail": "E.G.G. STATION ZONE'u hiç hasar almadan tamamla." }
+  ]
+}

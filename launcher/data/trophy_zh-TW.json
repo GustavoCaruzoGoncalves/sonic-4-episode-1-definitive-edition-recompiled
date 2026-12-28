@@ -1,0 +1,18 @@
+{
+  "source_lang": "en",
+  "target_lang": "zh-TW",
+  "trophies": [
+    { "id": 0, "name": "故事揭幕", "detail": "完成SPLASH HILL ZONE ACT 1。" },
+    { "id": 1, "name": "擊敗蛋頭博士", "detail": "首次擊敗頭目。" },
+    { "id": 2, "name": "第一顆混沌翡翠", "detail": "取得一顆混沌翡翠。" },
+    { "id": 3, "name": "敵人獵手", "detail": "擊敗1,000個敵人。" },
+    { "id": 4, "name": "金色閃光", "detail": "以超級索尼克的形態完成所有ACT。" },
+    { "id": 5, "name": "所有關卡通關！", "detail": "擊敗最終頭目並觀看結局。" },
+    { "id": 6, "name": "競爭者", "detail": "上傳所有關卡已記錄的分數與通關時間。" },
+    { "id": 7, "name": "金環收集者", "detail": "收集特殊關卡1中的所有金環並完成該關卡。" },
+    { "id": 8, "name": "不死之身", "detail": "累積99條或更多額外生命。" },
+    { "id": 9, "name": "超級索尼克誕生", "detail": "取得全部七顆混沌翡翠。" },
+    { "id": 10, "name": "速度是我的強項", "detail": "在一分鐘內完成SPLASH HILL ZONE ACT 1。" },
+    { "id": 11, "name": "毫髮無傷", "detail": "在不受任何傷害的情況下完成E.G.G. STATION ZONE。" }
+  ]
+}

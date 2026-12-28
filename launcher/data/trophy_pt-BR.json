@@ -1,0 +1,20 @@
+{
+  "_comment": "Supplementary Brazilian Portuguese translations for Sonic 4 Episode I trophies.",
+  "format_version": 1,
+  "source_lang": "en",
+  "language": "pt-BR",
+  "trophies": [
+    { "id": 0, "name": "A História Começa", "detail": "Conclua o ATO 1 da SPLASH HILL ZONE." },
+    { "id": 1, "name": "Derrote o Dr. Eggman", "detail": "Derrote um chefe pela primeira vez." },
+    { "id": 2, "name": "A Primeira Esmeralda do Caos", "detail": "Obtenha uma Esmeralda do Caos." },
+    { "id": 3, "name": "Caçador de Inimigos", "detail": "Derrote 1.000 inimigos." },
+    { "id": 4, "name": "Clarão Dourado", "detail": "Conclua todos os atos como Super Sonic." },
+    { "id": 5, "name": "Todas as Fases Concluídas!", "detail": "Derrote o chefe final e assista ao encerramento." },
+    { "id": 6, "name": "Competidor", "detail": "Envie as pontuações e os tempos registrados de todas as fases." },
+    { "id": 7, "name": "Colecionador de Anéis", "detail": "Colete todos os Anéis da Fase Especial 1 e conclua a fase." },
+    { "id": 8, "name": "Imortal", "detail": "Acumule 99 ou mais vidas extras." },
+    { "id": 9, "name": "Gênese do Super Sonic", "detail": "Obtenha todas as sete Esmeraldas do Caos." },
+    { "id": 10, "name": "Velocidade É Comigo Mesmo", "detail": "Conclua o ATO 1 da SPLASH HILL ZONE em até um minuto." },
+    { "id": 11, "name": "Intocável", "detail": "Conclua a E.G.G. STATION ZONE sem sofrer nenhum dano." }
+  ]
+}
