@@ -18,7 +18,7 @@ check() {
     missing=1
 }
 
-echo "Sonic 4 Recompiled Beta — Linux dependency check"
+echo "Sonic 4 Recompiled — Linux dependency check"
 check "libSDL2-2.0.so.0" "SDL2"
 check "libvulkan.so.1" "Vulkan loader"
 check "libOpenGL.so.0" "OpenGL"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Write one SHA256SUMS.txt covering every Beta artifact in a unified release.
+# Write one SHA256SUMS.txt covering every artifact in a unified release.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,6 +16,7 @@ files=(
     "Sonic4-Recompiled-Windows-x64-Portable-v${VERSION}.zip"
     "Sonic4-Recompiled-Windows-x64-Setup-v${VERSION}.exe"
     "Sonic4-Recompiled-Android-ARM64-v${VERSION}.apk"
+    "Sonic4-Recompiled-Nintendo-Switch-v${VERSION}.zip"
 )
 for file in "${files[@]}"; do
     [[ -f "$file" ]] || { echo "ERROR: missing release asset: $file" >&2; exit 1; }

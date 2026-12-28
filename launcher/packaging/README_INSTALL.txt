@@ -1,7 +1,6 @@
-SONIC 4 RECOMPILED — BETA 0.9.0-beta.2 — WINDOWS x86-64
+SONIC 4 RECOMPILED 1.0.0 — WINDOWS x86-64
 =====================================================
 
-THIS IS A BETA BUILD and is still in development. Expect bugs.
 Fan project, not affiliated with SEGA, Sony or Sonic Team.
 
 REQUIREMENTS

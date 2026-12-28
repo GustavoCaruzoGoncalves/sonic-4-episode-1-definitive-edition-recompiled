@@ -1,4 +1,4 @@
-; Per-user NSIS installer for Sonic 4 Recompiled Beta.
+; Per-user NSIS installer for Sonic 4 Recompiled.
 ; User data in %LOCALAPPDATA%\Sonic4Recomp is never installed or removed.
 
 Unicode true
@@ -6,7 +6,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
 !ifndef VERSION
-  !define VERSION "0.9.0-beta.2"
+  !define VERSION "1.0.0"
 !endif
 !ifndef STAGE
   !define STAGE "..\..\build\windows-pack\portable"
@@ -19,7 +19,7 @@ Name "Sonic 4 Recompiled"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\Sonic4Recomp"
 InstallDirRegKey HKCU "Software\Sonic4Recomp" "InstallDir"
-BrandingText "Sonic 4 Recompiled Beta ${VERSION}"
+BrandingText "Sonic 4 Recompiled ${VERSION}"
 
 !include "MUI2.nsh"
 !define MUI_ABORTWARNING
@@ -46,7 +46,7 @@ Section "Install"
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\Sonic4Recomp" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonic4Recomp" "DisplayName" "Sonic 4 Recompiled Beta"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonic4Recomp" "DisplayName" "Sonic 4 Recompiled"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonic4Recomp" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonic4Recomp" "Publisher" "Sonic 4 Recomp contributors"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonic4Recomp" "UninstallString" "$INSTDIR\Uninstall.exe"

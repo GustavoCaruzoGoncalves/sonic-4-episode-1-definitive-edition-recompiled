@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Linux Beta packages: portable tar.gz, AppImage, .deb and .rpm.
+# Build the Linux packages: portable tar.gz, AppImage, .deb and .rpm.
 # User data is never packaged. Game files, RAP licences and keys are rejected.
 set -euo pipefail
 
@@ -12,13 +12,26 @@ RUNTIME_EXE="${RUNTIME_EXE:-$REPO_DIR/build/linux-runtime-aot/ps3-native}"
 VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$LAUNCHER_DIR/Cargo.toml" | head -1)"
 DEB_VERSION="${VERSION/-/\~}"
 RPM_VERSION="${VERSION%%-*}"
-RPM_RELEASE="0.${VERSION#*-}"
+RPM_RELEASE=1
+[[ "$VERSION" == *-* ]] && RPM_RELEASE="0.${VERSION#*-}"
 
 if [[ ! -x "$RUNTIME_EXE" ]]; then
     echo "ERROR: Linux runtime not found: $RUNTIME_EXE" >&2
     echo "Build it with ./scripts/build-linux.sh --with-launcher" >&2
     exit 1
 fi
+# A runtime built before the fixed simulation clock would run the game too fast.
+if ! grep -aq "PS3RECOMP_FPS_LIMIT" "$RUNTIME_EXE"; then
+    echo "ERROR: $RUNTIME_EXE predates runtime/common/frame_timing. Rebuild it with ./scripts/build-linux.sh --with-launcher" >&2
+    exit 1
+fi
+
+# The online code must be in the runtime too: an older build would ship without rankings.
+if ! grep -aq "SONIC4_ONLINE_LIB" "$RUNTIME_EXE"; then
+    echo "ERROR: $RUNTIME_EXE predates runtime/common/online. Rebuild it first" >&2
+    exit 1
+fi
+[[ -n "${SONIC4_ONLINE_API:-}" ]] || echo "WARNING: SONIC4_ONLINE_API is not set; this launcher will have no online server" >&2
 
 need() {
     command -v "$1" >/dev/null 2>&1 || { echo "ERROR: required tool not found: $1" >&2; exit 1; }
@@ -36,6 +49,10 @@ echo "=== Building launcher $VERSION ==="
 )
 LAUNCHER_BIN="$LAUNCHER_DIR/target/release/Sonic4RecompLauncher"
 [[ -x "$LAUNCHER_BIN" ]] || { echo "ERROR: launcher binary missing" >&2; exit 1; }
+# The online client the game loads: results and rankings. Without it the game plays offline.
+cargo build --release --locked --manifest-path "$REPO_DIR/online-client/game-bridge/Cargo.toml" --target-dir "$REPO_DIR/build/online-bridge"
+ONLINE_LIB="$REPO_DIR/build/online-bridge/release/libsonic4_online.so"
+[[ -f "$ONLINE_LIB" ]] || { echo "ERROR: libsonic4_online.so missing" >&2; exit 1; }
 
 stage_common() {
     local dest="$1"
@@ -44,6 +61,7 @@ stage_common() {
     mkdir -p "$dest/Runtime" "$dest/LICENSES"
     install -m 0755 "$LAUNCHER_BIN" "$dest/Sonic4RecompLauncher"
     install -m 0755 "$RUNTIME_EXE" "$dest/Runtime/ps3-native"
+    install -m 0755 "$ONLINE_LIB" "$dest/Runtime/libsonic4_online.so"
     install -m 0644 "$REPO_DIR/recomplauncher.json" "$dest/recomplauncher.json"
     install -m 0755 "$PACK_DIR/check-deps.sh" "$dest/check-deps.sh"
     cat > "$dest/version.json" <<EOF
@@ -52,7 +70,7 @@ stage_common() {
   "name": "Sonic4RecompLauncher",
   "version": "$VERSION",
   "platform": "linux-x86_64",
-  "channel": "beta"
+  "channel": "$([[ "$VERSION" == *-* ]] && echo prerelease || echo stable)"
 }
 EOF
     cat > "$dest/install-kind.json" <<EOF
@@ -62,10 +80,8 @@ EOF
 }
 EOF
     cat > "$dest/README.txt" <<EOF
-SONIC 4 RECOMPILED — BETA $VERSION — LINUX x86-64
+SONIC 4 RECOMPILED $VERSION — LINUX x86-64
 ================================================
-This is a Beta build. Expect bugs.
-
 Import only your own PKG + RAP (ZIP or two files). No .keys file is requested.
 User data lives in \$XDG_DATA_HOME/Sonic4Recomp or ~/.local/share/Sonic4Recomp.
 Updating or uninstalling the launcher does not delete saves, settings or the game library.
@@ -75,6 +91,7 @@ Run ./check-deps.sh if the game does not start.
 EOF
     cp "$REPO_DIR/LICENSE" "$dest/LICENSES/LICENSE.txt"
     cp "$REPO_DIR/THIRD_PARTY_NOTICES.md" "$dest/LICENSES/THIRD_PARTY_NOTICES.md"
+    cp "$REPO_DIR"/licenses/*.txt "$dest/LICENSES/"
     if [[ -f "$REPO_DIR/runtime/linux/ps3-native/LICENSE" ]]; then
         cp "$REPO_DIR/runtime/linux/ps3-native/LICENSE" "$dest/LICENSES/ps3-native.LICENSE.txt"
     fi
@@ -154,9 +171,9 @@ Priority: optional
 Architecture: amd64
 Maintainer: Sonic 4 Recomp contributors
 Depends: libsdl2-2.0-0, libvulkan1, libgl1, libopengl0, libspirv-cross-c-shared0, libstdc++6, libc6
-Description: Sonic the Hedgehog 4 Episode I recompilation (Beta)
+Description: Sonic the Hedgehog 4 Episode I recompilation
  Unofficial fan-made native recompilation launcher and runtime.
- This Beta package does not include game files, RAP licences or PS3 keys.
+ This package does not include game files, RAP licences or PS3 keys.
  User data is stored in the home directory and is preserved on upgrade/removal.
 EOF
 install -m 0755 "$PACK_DIR/deb-postinst" "$DEB_ROOT/DEBIAN/postinst"
@@ -174,7 +191,7 @@ cat > "$RPM_TOP/SPECS/sonic4-recompiled.spec" <<EOF
 Name: sonic4-recompiled
 Version: $RPM_VERSION
 Release: $RPM_RELEASE
-Summary: Sonic the Hedgehog 4 Episode I recompilation (Beta)
+Summary: Sonic the Hedgehog 4 Episode I recompilation
 License: MIT
 BuildArch: x86_64
 Requires: SDL2, vulkan-loader, mesa-libGL, spirv-cross
@@ -182,7 +199,7 @@ AutoReqProv: no
 
 %description
 Unofficial fan-made native recompilation launcher and runtime.
-This Beta package does not include game files, RAP licences or PS3 keys.
+This package does not include game files, RAP licences or PS3 keys.
 User data is stored in the home directory and is preserved on upgrade/removal.
 
 %install
@@ -210,7 +227,8 @@ if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database -q /usr/share/applications || true
 fi
 EOF
-rpmbuild --define "_topdir $RPM_TOP" --define "_build_id_links none" -bb "$RPM_TOP/SPECS/sonic4-recompiled.spec"
+# Without the post-install step, which strips the runtime: the launcher knows it by its hash.
+rpmbuild --define "_topdir $RPM_TOP" --define "_build_id_links none" --define "__os_install_post %{nil}" -bb "$RPM_TOP/SPECS/sonic4-recompiled.spec"
 RPM_BUILT="$(find "$RPM_TOP/RPMS" -name '*.rpm' | head -1)"
 RPM_OUT="$OUT_DIR/Sonic4-Recompiled-Linux-x86_64-v${VERSION}.rpm"
 cp -f "$RPM_BUILT" "$RPM_OUT"

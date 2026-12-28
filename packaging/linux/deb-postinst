@@ -9,5 +9,5 @@ fi
 if [ -x /opt/sonic4-recompiled/check-deps.sh ]; then
     /opt/sonic4-recompiled/check-deps.sh || true
 fi
-echo "Sonic 4 Recompiled Beta installed. User data stays in \$XDG_DATA_HOME/Sonic4Recomp or ~/.local/share/Sonic4Recomp."
+echo "Sonic 4 Recompiled installed. User data stays in \$XDG_DATA_HOME/Sonic4Recomp or ~/.local/share/Sonic4Recomp."
 exit 0

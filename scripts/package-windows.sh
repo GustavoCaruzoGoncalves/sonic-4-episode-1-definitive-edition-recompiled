@@ -13,8 +13,7 @@ STAGE="$REPO_DIR/build/windows-pack/portable"
 
 if [[ -z "$RUNTIME_EXE" ]]; then
     for candidate in \
-        "$REPO_DIR/build/win-runtime/out/ps3-native-module.exe" \
-        "/home/gustavo/Games/Recomp Library/sonic-4-episode-1-definitive-edition-recompiled/Runtime/ps3-native-module.exe"
+        "$REPO_DIR/build/win-runtime/out/ps3-native-module.exe"
     do
         if [[ -f "$candidate" ]]; then
             RUNTIME_EXE="$candidate"
@@ -26,10 +25,20 @@ if [[ -z "$RUNTIME_EXE" || ! -f "$RUNTIME_EXE" ]]; then
     echo "ERROR: Windows runtime ps3-native-module.exe not found." >&2
     exit 1
 fi
+# A runtime built before the fixed simulation clock would run the game too fast.
+if ! grep -aq "PS3RECOMP_FPS_LIMIT" "$RUNTIME_EXE"; then
+    echo "ERROR: $RUNTIME_EXE predates runtime/common/frame_timing. Rebuild it with runtime/windows/build_runtime.ps1" >&2
+    exit 1
+fi
+# The online code must be in the runtime too: an older build would ship without rankings.
+if ! grep -aq "SONIC4_ONLINE_LIB" "$RUNTIME_EXE"; then
+    echo "ERROR: $RUNTIME_EXE predates runtime/common/online. Rebuild it first" >&2
+    exit 1
+fi
+[[ -n "${SONIC4_ONLINE_API:-}" ]] || echo "WARNING: SONIC4_ONLINE_API is not set; this launcher will have no online server" >&2
 if [[ -z "$SPIRV_DLL" ]]; then
     for candidate in \
-        "$(dirname "$RUNTIME_EXE")/spirv-cross-c-shared.dll" \
-        "/home/gustavo/Games/Recomp Library/sonic-4-episode-1-definitive-edition-recompiled/Runtime/spirv-cross-c-shared.dll"
+        "$(dirname "$RUNTIME_EXE")/spirv-cross-c-shared.dll"
     do
         if [[ -f "$candidate" ]]; then
             SPIRV_DLL="$candidate"
@@ -45,25 +54,30 @@ echo "=== Cross-compiling Windows launcher $VERSION ==="
 )
 LAUNCHER_EXE="$REPO_DIR/launcher/target/x86_64-pc-windows-gnu/release/Sonic4RecompLauncher.exe"
 [[ -f "$LAUNCHER_EXE" ]] || { echo "ERROR: Windows launcher was not produced" >&2; exit 1; }
+# The online client the game loads: results and rankings. Without it the game plays offline.
+cargo build --release --locked --target x86_64-pc-windows-gnu --manifest-path "$REPO_DIR/online-client/game-bridge/Cargo.toml" --target-dir "$REPO_DIR/build/online-bridge"
+ONLINE_LIB="$REPO_DIR/build/online-bridge/x86_64-pc-windows-gnu/release/sonic4_online.dll"
+[[ -f "$ONLINE_LIB" ]] || { echo "ERROR: sonic4_online.dll missing" >&2; exit 1; }
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE/Runtime" "$STAGE/LICENSES"
 cp "$LAUNCHER_EXE" "$STAGE/Sonic4RecompLauncher.exe"
 cp "$REPO_DIR/recomplauncher.json" "$STAGE/recomplauncher.json"
 cp "$RUNTIME_EXE" "$STAGE/Runtime/ps3-native-module.exe"
-if [[ -n "$SPIRV_DLL" ]]; then
-    cp "$SPIRV_DLL" "$STAGE/Runtime/spirv-cross-c-shared.dll"
-fi
+cp "$ONLINE_LIB" "$STAGE/Runtime/sonic4_online.dll"
+[[ -f "$SPIRV_DLL" ]] || { echo "ERROR: spirv-cross-c-shared.dll not found (set SPIRV_DLL)" >&2; exit 1; }
+cp "$SPIRV_DLL" "$STAGE/Runtime/spirv-cross-c-shared.dll"
 cp "$REPO_DIR/launcher/packaging/README_INSTALL.txt" "$STAGE/README.txt"
 cp "$REPO_DIR/LICENSE" "$STAGE/LICENSES/LICENSE.txt"
 cp "$REPO_DIR/THIRD_PARTY_NOTICES.md" "$STAGE/LICENSES/THIRD_PARTY_NOTICES.md"
+cp "$REPO_DIR"/licenses/*.txt "$STAGE/LICENSES/"
 cat > "$STAGE/version.json" <<EOF
 {
   "schema": 1,
   "name": "Sonic4RecompLauncher",
   "version": "$VERSION",
   "platform": "windows-x64",
-  "channel": "beta"
+  "channel": "$([[ "$VERSION" == *-* ]] && echo prerelease || echo stable)"
 }
 EOF
 cat > "$STAGE/install-kind.json" <<EOF

@@ -234,6 +234,8 @@ if [[ "$WITH_LAUNCHER" == true ]]; then
     mkdir -p "$REPO_DIR/launcher/target/release/Runtime"
     cp -f "$BUILD_DIR/ps3-native" "$REPO_DIR/launcher/target/release/Runtime/ps3-native"
     chmod +x "$REPO_DIR/launcher/target/release/Runtime/ps3-native"
+    cargo build --release --offline --manifest-path "$REPO_DIR/online-client/game-bridge/Cargo.toml" --target-dir "$REPO_DIR/build/online-bridge"
+    cp -f "$REPO_DIR/build/online-bridge/release/libsonic4_online.so" "$REPO_DIR/launcher/target/release/Runtime/"
     echo "   Launcher: $REPO_DIR/launcher/target/release/Sonic4RecompLauncher"
     echo "   Bundled:  $REPO_DIR/launcher/target/release/Runtime/ps3-native"
 fi
