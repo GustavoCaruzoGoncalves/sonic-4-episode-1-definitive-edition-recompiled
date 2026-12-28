@@ -1,0 +1,37 @@
+[switch-pads] ready; other styles: 0, hold: 0
+[switch-pads] settings: controls.conf
+[switch-pads] player 9: handheld (style 2, device c, via 2, attributes 3)
+[switch-pads] playing: handheld, player 9
+[switch-input] update: 39.6 us on average, 10478.2 at most
+[switch-input] update: 31.9 us on average, 6231.3 at most
+[switch-pads] player 1: pro (style 1, device 1, via 1, attributes 1)
+[switch-pads] playing: pro, player 1
+[switch-input] buttons=0009 stick=128,128
+[switch-pads] options opened
+[switch-input] buttons=0000 stick=128,128
+[switch-input] update: 85.3 us on average, 6428.8 at most
+[switch-pads] options closed
+[switch-pads] player 1 gone: pro
+[switch-pads] playing: handheld, player 9
+[switch-input] update: 111.0 us on average, 7280.2 at most
+[switch-input] update: 31.1 us on average, 6587.4 at most
+[switch-input] update: 32.7 us on average, 6003.8 at most
+[switch-input] update: 32.1 us on average, 6824.9 at most
+[switch-pads] player 1: left (style 4, device 10, via 1, attributes 5)
+[switch-pads] playing: left, player 1
+[switch-input] buttons=0c00 stick=128,128
+[switch-pads] options opened
+[switch-input] buttons=0000 stick=128,128
+[switch-pads] options closed
+[switch-pads] player 1: pair (style 4, device 30, via 1, attributes 15)
+[switch-pads] playing: pair, player 1
+[switch-input] buttons=0001 stick=128,128
+[switch-input] buttons=0009 stick=128,128
+[switch-pads] options opened
+[switch-input] buttons=0000 stick=128,128
+[switch-input] update: 62.5 us on average, 6598.2 at most
+[switch-pads] options closed
+[switch-pads] player 1: right (style 4, device 20, via 1, attributes 11)
+[switch-pads] playing: right, player 1
+[switch-pads] player 1 gone: right
+[switch-pads] playing: handheld, player 9
