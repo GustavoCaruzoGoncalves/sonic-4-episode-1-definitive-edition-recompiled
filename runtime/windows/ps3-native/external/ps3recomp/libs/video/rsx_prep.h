@@ -65,6 +65,9 @@ void rsx_prep_count_hit(void);
 typedef void (*rsx_prep_status_fn)(const char* line);
 void rsx_prep_set_status(rsx_prep_status_fn fn);
 
+/* A backend whose list must not replace the default one, "shaders.bin". Call
+ * before load. The shipped "seed.bin" is common to all. */
+void rsx_prep_set_manifest(const char* name);
 /* Load a compatible manifest. Returns the number of recorded pipelines.
  * A corrupt or incompatible file is renamed aside and treated as empty. */
 int rsx_prep_load(void);

@@ -170,6 +170,7 @@ typedef struct {
     u32 depth;                  /* slices of a 3D texture, else 1 */
     u32 levels;                 /* SET_TEXTURE_FORMAT mipmap count it was built with */
     int rewritten;              /* guest bytes rewritten by the engine itself */
+    u32 glyph;                  /* glyph_epoch() it shows, 0: not a button picture */
 
 } eng_texture;
 
@@ -1550,6 +1551,8 @@ static int eng_staging_reserve(u32 bytes)
     return 1;
 }
 
+#include "glyph_rsx.h"     /* runtime/common/glyphs */
+
 /* Decode a guest texture out of guest memory and hand every face and level to
  * the backend. Returns the backend handle, or 0. `into`, when nonzero, is an
  * existing 2D texture of exactly this key to rewrite instead of creating one
@@ -1560,6 +1563,7 @@ static u32 eng_texture_upload(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
 {
     rsx_tex_level lv[RSX_MAX_TEXTURE_LEVELS];
     const u32 nlv = rsx_texture_mip_chain(fmt, w, h, levels, pitch, lv);
+    s_glyph_upload = 0;
     if (!nlv || !lv[0].tl.face_bytes) return 0;
     /* A volume: every slice of every level decoded and uploaded on its own.
      * inFAMOUS 2's occlusion volumes read an 8x8x8 cone LUT; uploaded as its
@@ -1617,6 +1621,10 @@ static u32 eng_texture_upload(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
     const u8* src = eng_guest_linear(location, offset, span);
     if (!src) return 0;
 
+    if (!cube && depth <= 1) {
+        const u32 glyph = eng_glyph_upload(&lv[0], src, fmt, remap);
+        if (glyph) return glyph;
+    }
     const u32 handle = into ? into
         : g.be->texture_create(g.be->user, eng_texfmt(lv[0].tl.fmt), w, h, nlv, faces, remap, fmt);
     if (!handle) return 0;
@@ -1681,6 +1689,15 @@ static u32 eng_texture_slot(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
 #undef ENG_TEXTURE_KEY_MATCHES
     if (hit) {
         eng_texture* e = hit;
+        if (e->glyph && e->glyph != glyph_epoch()) {
+            /* Another controller: the same bytes, another picture. */
+            const u32 fresh = eng_texture_upload(location, offset, fmt, w, h, e->levels, pitch, cube, remap, depth, 0u);
+            if (fresh) {
+                g.be->texture_release(g.be->user, e->handle);
+                e->handle = fresh;
+                e->glyph = s_glyph_upload;
+            }
+        }
         if (e->handle && e->last_hash_frame != g.frames) {
             /* Every cached texture used to be hashed in full every frame;
              * in a big scene that is hundreds of MB a second for the few
@@ -1710,14 +1727,15 @@ static u32 eng_texture_slot(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
                  * that sampled the old bytes; a volume keeps create-and-swap,
                  * and so does a different mip count (the key does not hold it,
                  * and the levels to upload would not all exist). */
-                const u32 into = (g.be->texture_upload_ordered && depth <= 1 &&
+                const u32 into = (g.be->texture_upload_ordered && depth <= 1 && !e->glyph &&
                                   e->levels == levels) ? e->handle : 0u;
                 const u32 fresh = eng_texture_upload(location, offset, fmt, w, h,
                                                      levels, pitch, cube, remap, depth, into);
-                if (fresh && !into) {
+                if (fresh && fresh != into) {
                     g.be->texture_release(g.be->user, e->handle);
                     e->handle = fresh;
                     e->levels = levels;
+                    e->glyph = s_glyph_upload;
                 }
                 if (fresh) e->content_hash = hash;
             }
@@ -1751,6 +1769,7 @@ static u32 eng_texture_slot(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
       e.sparse_hash = eng_texture_sparse_hash(location, offset, span, &readable); }
     e.handle = eng_texture_upload(location, offset, fmt, w, h, levels, pitch,
                                   cube, remap, depth, 0u);
+    e.glyph = s_glyph_upload;
     if (e.handle && evicted) g.be->texture_release(g.be->user, evicted);
     if (e.handle || !evicted) g.textures[index] = e;
     return e.handle;

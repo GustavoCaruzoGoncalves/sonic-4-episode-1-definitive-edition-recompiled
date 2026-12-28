@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include "graphics_settings.h"
 
 /* The generic HLE adapter passes GUEST addresses for pointer args; translate to
  * a host pointer. (Values written through it stay big-endian via ps3_bswap*.) */
@@ -25,10 +26,21 @@ static u8  s_color_format   = CELL_VIDEO_OUT_BUFFER_COLOR_FORMAT_X8R8G8B8;
 static u8  s_aspect         = CELL_VIDEO_OUT_ASPECT_16_9;
 static u32 s_pitch          = 1280 * 4;
 
-/* The native output advertises only progressive 720p at 60000/1001 Hz. */
+/* The native output advertises one progressive mode, 720p or 1080p, at 60000/1001 Hz. */
 u16 cellVideoOut_get_refresh_rate(void) { return 1; }
 
 static void get_resolution_wh(u32 resId, u16* w, u16* h);
+
+/* The title reads this from GetState before it builds its display buffers. */
+static void video_out_apply_env(void)
+{
+    static int done = 0;
+    if (done) return;
+    done = 1;
+    const int full = gfx_video_1080();
+    if (full) cellVideoOut_set_resolution(CELL_VIDEO_OUT_RESOLUTION_1080);
+    gfx_report("video_out", full ? 1080 : 720, full ? 1080 : 720, "");
+}
 
 /* ---------------------------------------------------------------------------
  * Configuration
@@ -90,6 +102,7 @@ s32 cellVideoOutGetState(u32 videoOut, u32 deviceIndex, CellVideoOutState* state
     if (deviceIndex || videoOut == CELL_VIDEO_OUT_SECONDARY)
         return CELL_VIDEO_OUT_ERROR_DEVICE_NOT_FOUND;
 
+    video_out_apply_env();
     state = GUEST_PTR(state, CellVideoOutState*);
     memset(state, 0, sizeof(CellVideoOutState));
 
@@ -197,6 +210,7 @@ s32 cellVideoOutGetDeviceInfo(u32 videoOut, u32 deviceIndex,
         return CELL_VIDEO_OUT_ERROR_UNSUPPORTED_VIDEO_OUT;
     if (deviceIndex) return CELL_VIDEO_OUT_ERROR_DEVICE_NOT_FOUND;
 
+    video_out_apply_env();
     info = GUEST_PTR(info, CellVideoOutDeviceInfo*);
     memset(info, 0, sizeof(CellVideoOutDeviceInfo));
 
@@ -262,6 +276,7 @@ s32 cellVideoOutGetNumberOfDevice(u32 videoOut)
 s32 cellVideoOutGetResolutionAvailability(u32 videoOut, u32 resolutionId,
                                           u32 aspect, u32 option)
 {
+    video_out_apply_env();
 #ifdef PS3_NATIVE_STRICT
     if (videoOut > CELL_VIDEO_OUT_SECONDARY) return CELL_VIDEO_OUT_ERROR_UNSUPPORTED_VIDEO_OUT;
     if (option) return CELL_VIDEO_OUT_ERROR_ILLEGAL_PARAMETER;
