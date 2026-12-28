@@ -1,0 +1,606 @@
+# Where every text goes. One entry per texture of the game that shows words.
+#
+# A <archive>            '@' is replaced by the slot (SP, GE, JP); archives without
+#                        it hold all languages and are searched for "_<slot>".
+# T <texture> [over]     'over' paints on top of the original instead of a blank image.
+# keep x y w h           copies original art
+# hfill x y w h sx       repeats column sx (removes text from horizontal gradients)
+# vfill x y w h          blends the rows above and below (removes text)
+# clear x y w h          makes the area transparent
+# icon NAME SLOT x y w h ...   button or logo cut out of the original texture
+# region ACTION c|r|full ID    widens the sprite in the AMA to the new text
+# region ACTION o ID [rows]    moves the sprite so that the text is centred where the
+#                              official one was (measured in the top rows)
+# + ID STYLE x,y,w,h ALIGN [b=baseline] [p=pitch] [n=lines] [mid]
+#                        w or h <= 0 count from the texture's right/bottom edge.
+# A line may start with [SP] or [SP,JP] to apply to those slots only.
+
+A DEMO/TITLE/D_TITLE_@.AMB
+T D_TITLE_TEX_TUZUKI
++ title.continue menu_off 4,0,504,32 c b=25
++ title.continue menu_on 4,32,504,32 c b=57
+T D_TITLE_TEX_OPTION
++ common.help_options menu_off 4,0,504,32 c b=25
++ common.help_options menu_on 4,32,504,32 c b=57
+T D_TITLE_TEX_HAZIME
++ title.new_game menu_off 4,0,504,32 c b=25
++ title.new_game menu_on 4,32,504,32 c b=57
+T D_TITLE_TEX_RANK
++ common.leaderboards menu_off 4,0,504,32 c b=25
++ common.leaderboards menu_on 4,32,504,32 c b=57
+T D_TITLE_TEX_SEHIN
++ title.purchase menu_off 4,0,504,32 c b=25
++ title.purchase menu_on 4,32,504,32 c b=57
+T D_TITLE_TEX_WIN01
++ title.delete_save body 56,0,400,96 bl b=17 p=35 n=3
+T D_TITLE_TEX_WIN02
++ title.are_you_sure body 40,0,432,64 c b=39
+T D_TITLE_OP_START
++ title.press_start press 6,0,500,32 c b=25
+T D_TITLE_TEX_WIN03
++ title.progress_lost body 56,0,400,64 bl b=17 p=35 n=2
+
+A DEMO/CMN/D_CMN_MSG_@.AMB
+T D_CMN_TEX_HAI
++ common.yes yes_on 5,0,118,32 l b=25
++ common.yes yes_off 5,32,118,32 l b=57
+region tex_yes c common.yes
+T D_CMN_TEX_IIE
++ common.no yes_on 5,0,118,32 l b=25
++ common.no yes_off 5,32,118,32 l b=57
+region tex_no c common.no
+T D_CMN_TEX_BACK
++ common.back back 5,0,76,32 l b=22
+region tex_back r common.back
+T D_CMN_TEX_MSG01
++ msg.loading_save body 20,0,472,32 c b=17
+T D_CMN_TEX_MSG02
+[SP] + msg.autosave body 50,0,412,160 bl b=17 p=35 n=5
+[GE] + msg.autosave body 50,0,412,196 bl b=17 p=35 n=6
+T D_CMN_TEX_MSG03
++ msg.saving body 20,0,472,32 c b=17
+T D_CMN_TEX_MSG04
+[SP] + msg.trophy_install body 50,0,412,64 bl b=17 p=35 n=2
+[GE] + msg.trophy_install body 50,0,412,96 bl b=17 p=35 n=3
+T D_CMN_TEX_MSG05
++ msg.reconnect body 50,0,412,64 bl b=17 p=35 n=2
+
+A DEMO/LOADING/D_LOADING.AMB
+T D_LOAD_TEXT_LOAD
++ msg.loading loading 6,0,244,32 r b=24
+
+A DEMO/STFRL/D_STFRL_END_@.AMB
+T D_STFRL_TEX_TRY
++ ending.try_again ending 6,0,-6,52 l b=31
+region tex_tryagain c ending.try_again
+T D_STFRL_TEX_WIN
++ ending.collect_all body 6,0,500,31 c b=17
+region tex_win_msg full ending.collect_all
+T D_STFRL_TEX_CONTI
++ ending.continued ending 6,0,500,56 c b=32
+
+A G_COM/MENU/G_PAUSE_DC_MSG_@.AMB
+T G_PAUSE_DC_MSG
++ msg.reconnect body 50,24,412,80 bl p=35 n=2 mid
+
+A DEMO/OPTION/D_OPTION_@.AMB
+T D_OPT_TEX_BGM
++ option.music label 1,0,126,26 l b=17
+T D_OPT_TEX_SE
++ option.sfx label 1,0,250,26 l b=17
+T D_OPT_TEX_TIT_SETTEI
++ option.settings title_dark 1,0,252,30 l b=20
+T D_OPT_TEX_TIT_ASOBI
++ common.help_options title_dark 1,0,252,30 l b=20
+T D_OPT_TEX_SETTEI01
++ option.settings option_on 8,0,242,48 l b=29
++ option.settings option_off 8,64,242,48 l b=94
+region tex_top_setting o option.settings 48
+T D_OPT_TEX_CREDIT01
++ option.credits option_on 8,0,242,48 l b=29
++ option.credits option_off 8,64,242,48 l b=94
+region tex_top_credit o option.credits 48
+T D_OPT_TEX_MES01
++ option.hint.volume obi 3,0,1016,32 l b=19
+T D_OPT_TEX_SOUSA01
++ option.controls option_on 8,0,242,48 l b=29
++ option.controls option_off 8,64,242,48 l b=94
+region tex_top_control o option.controls 48
+T D_OPT_S_TEX_JUMP
++ control.spin_jump_short black 1,0,125,30 l b=18
+T D_OPT_TEX_TIT_SOUSA
++ option.controls title_dark 1,0,252,30 l b=20
+T D_OPT_TEX_USER01
++ option.username option_on 8,0,242,48 l b=29
++ option.username option_off 8,64,242,48 l b=94
+T D_OPT_S_TEX_EX
+icon X SP 102 79 28 28 GE 79 44 28 28
+icon O SP 142 79 28 28 GE 120 44 28 28
+icon DDOWN SP 0 182 30 33 GE 142 150 30 33
+icon LDOWN SP 41 182 36 34 GE 185 151 37 33
+[SP] + control.homing_how body 2,2,268,146 l b=31 p=35 n=4
+[SP] + control.spin_how body 2,152,250,104 l b=170 p=34 n=3
+[GE] + control.homing_how body 2,2,252,144 l b=29 p=35 n=4
+[GE] + control.spin_how body 2,150,252,106 l b=168 p=35 n=3
+T D_OPT_S_TEX_HOM01
++ control.homing_attack navy_yellow 4,0,246,30 l b=19
+T D_OPT_S_TEX_MOVE
++ control.move black 1,0,125,30 l b=17
+T D_OPT_S_TEX_SPIN01
++ control.spin_dash navy_yellow 4,0,246,30 l b=19
+T D_OPT_S_TEX_SUPER
++ control.super_sonic black 4,0,504,30 c b=18
+T D_OPT_TEX_ASOBI01
++ common.how_to_play option_on 8,0,242,48 l b=29
++ common.how_to_play option_off 8,64,242,48 l b=94
+region tex_top_play o common.how_to_play 48
+T D_OPT_M_TEX_MES01
++ option.hint.how_to_play obi 3,0,1016,32 l b=19
+T D_OPT_M_TEX_MES02
++ option.hint.controls obi 3,0,506,32 l b=19
+T D_OPT_M_TEX_MES03
++ option.hint.settings obi 3,0,1016,32 l b=19
+T D_OPT_M_TEX_MES04
++ option.hint.username obi 3,0,506,32 l b=19
+T D_OPT_M_TEX_MES05
++ option.hint.credits obi 3,0,506,32 l b=19
+T D_OPT_M_TEX_MES06
++ option.hint.help obi 3,0,1016,32 l b=19
+T D_OPT_M_TEX_MES07
++ option.hint.music obi 3,0,1016,32 l b=19
+T D_OPT_M_TEX_MES08
++ option.hint.sfx obi 3,0,1016,32 l b=19
+T D_OPT_M_TEX_MES09
++ option.hint.special obi 3,0,1016,32 l b=19
+T D_OPT_TEX_CNTRL
++ option.special_controls label 1,0,252,64 l p=28 n=2 mid
+T D_OPT_TEX_SE_CNT01
++ option.dpad label_small 64,0,190,64 l p=20 n=2 mid
+region tex_se_cntrl_key o option.dpad
+T D_OPT_TEX_SE_CNT02
++ option.motion label_small 58,0,196,64 l p=20 n=2 mid
+region tex_se_cntrl_tilt o option.motion
+
+A DEMO/STGSLCT/D_STGSLCT_@.AMB
+T D_STGSLCT_TEX_ACT over
+clear 0 0 64 18
+[SP,GE] hfill 22 36 72 24 112
+[JP] hfill 10 36 90 24 112
+vfill 163 21 57 15
++ common.act act_word 2,0,45,18 l b=10
++ common.stage stage_word 22,36,68,22 c b=52
++ common.boss act_word 173,22,38,20 c b=37
+T D_STGSLCT_TEX_ACTNAME01
+keep 0 99 512 29
++ act.1.1 act_name 2,0,506,24 l b=17
++ act.1.2 act_name 2,25,506,24 l b=42
++ act.1.3 act_name 2,50,506,24 l b=67
++ act.1.boss act_name 2,75,506,24 l b=92
+T D_STGSLCT_TEX_ACTNAME02
++ act.2.1 act_name 2,0,506,24 l b=17
++ act.2.2 act_name 2,25,506,24 l b=42
++ act.2.3 act_name 2,50,506,24 l b=67
++ act.2.boss act_name 2,75,506,24 l b=92
+T D_STGSLCT_TEX_ACTNAME03
++ act.3.1 act_name 2,0,506,24 l b=17
++ act.3.2 act_name 2,25,506,24 l b=42
++ act.3.3 act_name 2,50,506,24 l b=67
++ act.3.boss act_name 2,75,506,24 l b=92
+T D_STGSLCT_TEX_ACTNAME04
++ act.4.1 act_name 2,0,506,24 l b=17
++ act.4.2 act_name 2,25,506,24 l b=42
++ act.4.3 act_name 2,50,506,24 l b=67
++ act.4.boss act_name 2,75,506,24 l b=92
++ act.final act_name 2,100,506,24 l b=117
+T D_STGSLCT_TEX_MENU
++ common.leaderboards mode_small 1,0,126,18 l b=12
+T D_STGSLCT_TEX_MESS01
++ select.zone obi 3,0,506,32 l b=19
+T D_STGSLCT_TEX_MODE
++ mode.score mode_small 1,0,126,32 l p=16 n=2 mid
++ mode.time mode_small 1,32,126,32 l p=16 n=2 mid
+T D_STGSLCT_TEX_SCORE
++ select.score chart 4,0,252,30 r b=22
+T D_STGSLCT_TEX_SPST
++ common.special_stage stage_blue 8,0,1008,64 c b=46
+T D_STGSLCT_TEX_TIME
+icon CLOCK SP 150 8 18 19 GE 178 8 18 19 JP 176 8 18 19
++ select.time chart 4,0,252,30 r b=22
+T D_STGSLCT_TEX_MESS02
++ select.act obi 3,0,506,32 l b=19
+T D_STGSLCT_TEX_MES01
++ select.play_act body 20,0,472,32 c b=18
+T D_STGSLCT_TEX_MES02
++ select.acts_open body 40,0,432,64 c b=17 p=35 n=2
+T D_STGSLCT_TEX_MES04
++ select.final_open body 40,0,432,64 c b=17 p=35 n=2
+T D_STGSLCT_TEX_MES05
+icon SQ SP 304 89 28 28 GE 281 88 28 28
+icon TRI SP 353 89 28 28 GE 330 88 28 28
++ select.super_open body 40,0,432,60 c b=17 p=35 n=2
++ select.super_how magenta 40,60,432,64 c b=81 p=29 n=2
+T D_STGSLCT_TEX_MESS03
++ select.stage obi 3,0,506,32 l b=19
+T D_STGSLCT_TEX_SCTM
++ mode.score mode_big 4,0,248,32 c b=20
++ mode.time mode_big 4,32,248,32 c b=53
+T D_STGSLCT_TEX_MES06
++ select.special_open body 40,0,432,64 c b=17 p=35 n=2
+T D_STGSLCT_TEX_MES07
++ select.play_stage body 20,0,472,32 c b=18
+T D_STGSLCT_TEX_MES08
++ select.boss_open.1 body 40,0,432,64 c b=17 p=35 n=2
+T D_STGSLCT_TEX_MES09
++ select.boss_open.2 body 40,0,432,64 c b=17 p=35 n=2
+T D_STGSLCT_TEX_MES10
++ select.boss_open.3 body 40,0,432,64 c b=17 p=35 n=2
+T D_STGSLCT_TEX_MES11
++ select.boss_open.4 body 40,0,432,64 c b=17 p=35 n=2
+
+A DEMO/STGSLCT/D_STGSLCT.AMB
+T D_STGSLCT_TAB02 over
+hfill 168 2 178 16 162
++ common.chaos_emeralds tab_caps 166,0,182,16 c b=13
+
+A DEMO/RANKING/D_RANK_@.AMB
+T D_RANK_M_TEX_ACT
+[SP] + common.act rank_caps 2,0,96,16 r b=13
+[GE] + common.act rank_caps 2,0,87,16 r b=13
+[JP] + common.act rank_caps 2,0,91,16 r b=13
+T D_RANK_M_TEX_BOSS_OFF
++ common.boss boss_off 3,0,122,32 c b=22
+T D_RANK_M_TEX_BOSS_ON
++ common.boss boss_on 5,0,118,64 c b=41
+T D_RANK_M_TEX_MES
++ rank.select obi 3,0,506,32 l b=18
+T D_RANK_M_TEX_SPST
++ common.special_stage rank_stage 2,0,506,22 l b=18
+T D_RANK_M_TEX_STAGE
+[SP] + common.stage rank_caps 2,0,94,16 r b=13
+[GE] + common.stage rank_caps 2,0,100,16 r b=13
+[JP] + common.stage rank_caps 2,0,105,16 r b=13
+T D_RANK_M_TEX_TITLE
++ common.leaderboards title_dark 1,0,252,30 l b=18
+T D_RANK_TEX_ACT01
++ common.act gold_list 5,0,120,32 l b=23
++ common.stage gold_list 5,32,120,32 l b=55
++ common.boss gold_list 5,64,120,32 l b=88
+[SP] region tex_list_boss c common.boss
+T D_RANK_TEX_AREA
++ region.jp region 2,0,124,16 c b=14
++ region.us region 2,16,124,16 c b=30
++ region.eu region 2,32,124,16 c b=46
++ region.other region 2,48,124,16 c b=62
+T D_RANK_TEX_INDEX01
++ rank.position index 1,0,124,24 l b=16
++ rank.name index 1,25,124,25 l b=41
++ rank.time index 1,50,124,25 l b=66
++ rank.score index 1,75,124,25 l b=91
++ rank.region index 1,100,124,25 l b=116
+T D_RANK_TEX_INDEX02
++ rank.overall tab_dark 1,0,125,16 l b=13
++ rank.mine tab_blue 1,16,125,16 l b=29
++ rank.friends tab_white 1,32,125,16 l b=45
+T D_RANK_TEX_SCORERANK
++ mode.score rank_player 2,0,250,28 l b=17
+T D_RANK_TEX_SCTM
++ mode.score mode_big 4,0,248,32 c b=20
++ mode.time mode_big 4,32,248,32 c b=53
+T D_RANK_TEX_SONIC
++ rank.sonic_and rank_player 2,0,250,24 l b=17
++ rank.super_sonic rank_player 26,24,226,32 l b=42
++ rank.sonic rank_player 2,63,250,30 l b=81
++ rank.super_sonic rank_player 2,95,250,31 l b=113
+T D_RANK_TEX_SPST01
++ common.special_stage silver_list 8,0,496,48 c b=36
+T D_RANK_TEX_TIMERANK
++ mode.time rank_player 2,0,250,28 l b=17
+T D_RANK_TEX_WIN01
++ rank.upload body 40,0,432,64 c b=17 p=35 n=2
+T D_RANK_TEX_WIN02
++ rank.registering body 20,0,472,32 c b=17
+T D_RANK_TEX_WIN03
++ rank.updating body 20,0,472,32 c b=17
+
+A G_COM/MENU/G_PAUSE_@.AMB
+T G_PAUSE_TEX_MODORU
++ common.back back 5,0,120,32 l b=22
+T G_PAUSE_TEX_PAUSE
++ pause.title pause_title 2,0,124,20 c b=14
+T G_PAUSE_TEX_HAI
++ common.yes yes_on 4,0,119,32 r b=25
++ common.yes yes_off 4,32,119,32 r b=57
+T G_PAUSE_TEX_IIE
++ common.no yes_on 6,0,118,32 l b=25
++ common.no yes_off 6,32,118,32 l b=57
+T G_PAUSE_TEX_KONOSTA
++ pause.retry_stage body 40,16,432,100 c p=35 n=2 mid
+T G_PAUSE_TEX_WORLDMAP
++ pause.progress_lost body 40,10,432,112 c p=35 n=3 mid
+T G_PAUSE_TEX_KONOACT
++ pause.retry_act body 40,16,432,100 c p=35 n=2 mid
+T G_PAUSE_TEX_MSG01
++ pause.progress_lost body 40,10,432,112 c p=35 n=3 mid
+
+A G_COM/MENU/G_PAUSE_P_@.AMB
+T G_PAUSE_TEX_RETRY
++ common.retry pause_off 4,0,248,32 c b=21
++ common.retry pause_on 4,32,248,32 c b=53
+T G_PAUSE_TEX_ASOBI
++ common.help_options pause_off 4,0,248,32 c b=21
++ common.help_options pause_on 4,32,248,32 c b=53
+T G_PAUSE_TEX_WORLD
++ common.stage_select pause_off 4,0,248,32 c b=21
++ common.stage_select pause_on 4,32,248,32 c b=53
+T G_PAUSE_TEX_MAIN
++ pause.main_menu pause_off 4,0,248,32 c b=21
++ pause.main_menu pause_on 4,32,248,32 c b=53
+
+A G_COM/CPIT/CPIT_MAIN.AMB
+T G_FIX_SP_TEX_TIME
++ common.time hud_time 4,0,120,32 c b=23
+T G_OVER_TEX_ALL
+[SP] + over.time.1 over_gold 5,8,498,88 r b=91
+[SP] + over.game.1 over_purple 5,98,498,88 r b=157
+[SP] + over.time.2 over_gold 12,190,494,87 l b=271
+[SP] + over.game.2 over_purple 12,278,494,88 l b=337
+[GE,JP] + over.time.1 over_gold 5,0,498,90 r b=67
+[GE,JP] + over.game.1 over_purple 5,90,498,90 r b=157
+[GE,JP] + over.time.2 over_gold 12,180,494,90 l b=247
+[GE,JP] + over.game.2 over_purple 12,270,494,90 l b=337
+T G_RSLT_RE_TEX_ACT
++ common.stage_select choice_on 8,0,496,64 c b=45
++ common.stage_select choice_off 8,64,496,64 c b=108
+T G_RSLT_RE_TEX_RETRY
++ common.retry choice_on 8,0,-8,64 c b=45
++ common.retry choice_off 8,64,-8,64 c b=108
+T G_RSLT_SP_TEX_CLEAR
++ result.stage_clear gold_mid 5,0,502,58 l b=42
+T G_RSLT_SP_TEX_EXTE
++ result.extra_life gold_small 5,0,408,44 l b=28
+T G_RSLT_SP_TEX_SONIC
+icon SONIC SP 0 0 121 36 JP 0 0 121 36
++ result.emerald silver_small 5,0,1010,46 l b=28
+[SP] region tex_sonic2 c result.emerald
+T G_RSLT_SP_TEX_SPST
+# A digit or the rewards follow at fixed places: these widths are the official ones.
+[SP] + common.special_stage silver_mid 5,0,432,58 l b=42
+[GE] + common.special_stage silver_mid 5,0,416,58 l b=42
+[JP] + common.special_stage silver_mid 5,0,444,58 l b=42
+T G_RSLT_TA_TEX_NEW
++ result.record gold_mid 5,0,502,64 l b=43
+T G_RSLT_TA_TEX_TIME
++ common.time gold_big 5,0,502,84 l b=64
+region ta_tex_time full common.time
+T G_RSLT_TEXT_ACT
+[SP,GE] + result.act gold 5,2,248,62 l b=58
+[JP] + result.act gold 5,2,141,62 l b=58
+T G_RSLT_TEXT_BOS
+[SP,JP] + result.boss red 5,2,502,62 l b=58
+[GE] + result.boss red 6,0,500,64 c b=58
+T G_RSLT_TEXT_DEF
+[GE] + result.defeated silver 6,0,500,64 c b=58
+[JP] + result.defeated silver 5,2,502,62 l b=58
+T G_RSLT_TEXT_FINA
++ result.final_stage steel 8,0,1008,64 l b=56
+region tex_fina c result.final_stage
+T G_RSLT_TEXT_MADE
++ result.cleared silver 5,2,502,62 l b=58
+[GE] region tex_clear c result.cleared
+T G_RSLT_TEXT_THRO
+[SP] + result.defeated silver 5,2,502,62 l b=58
+[JP] blank
+T G_RSLT_TEXT_CLEAR
+[JP] + result.cleared silver 5,2,502,62 l b=58
+T G_RSLT_TEXT_RING
+keep 0 0 30 64
+keep 30 0 16 33
++ result.ring_bonus gold_small 33,18,362,46 l b=60
+T G_RSLT_TEXT_TIME
+keep 0 0 30 64
+keep 30 0 16 33
++ result.time_bonus gold_small 33,18,362,46 l b=60
+T G_RSLT_TEXT_TOTAL
++ result.total gold_small 33,18,218,46 l b=59
+T G_RSLT_TEX_NEXT
++ result.next_act next 2,0,506,32 l b=22
+
+A G_COM/CPIT/CPIT_STARTDEMO.AMB
+T G_START_TEX_ACT
++ common.act gold 4,0,246,64 r b=54
+T G_START_TEX_BOSS
++ common.boss red_big 8,0,1008,128 c b=104
+T G_START_TEX_MESS1
++ act.1.1 act_title 8,0,1008,50 c b=37
++ act.1.2 act_title 8,50,1008,50 c b=87
++ act.1.3 act_title 8,100,1008,50 c b=137
++ act.1.boss act_title 8,150,1008,50 c b=187
+T G_START_TEX_MESS2
++ act.2.1 act_title 8,0,1008,50 c b=37
++ act.2.2 act_title 8,50,1008,50 c b=87
++ act.2.3 act_title 8,100,1008,50 c b=137
++ act.2.boss act_title 8,150,1008,50 c b=187
+T G_START_TEX_MESS3
++ act.3.1 act_title 8,0,1008,50 c b=37
++ act.3.2 act_title 8,50,1008,50 c b=87
++ act.3.3 act_title 8,100,1008,50 c b=137
++ act.3.boss act_title 8,150,1008,50 c b=187
+T G_START_TEX_MESS4
++ act.4.1 act_title 8,0,1008,50 c b=37
++ act.4.2 act_title 8,50,1008,50 c b=87
++ act.4.3 act_title 8,100,1008,50 c b=137
++ act.4.boss act_title 8,150,1008,50 c b=187
++ act.final act_title 8,200,1008,50 c b=237
+
+A G_SS/EFF/EFF_ZONESS.AMB
+T TIME over
+[SP] clear 0 206 512 104
+[GE] clear 0 308 512 104
+[SP] + effect.time_plus time_plus 20,206,472,102 c b=279
+[GE] + effect.time_plus time_plus 20,308,472,104 c b=382
+
+A G_ZONE2/MSG/G_MSG_Z2.AMB
+T G_MSG_TEX_Z2_1
++ tutorial.slots body 60,0,392,128 bl b=17 p=30 n=4
+
+A G_ZONE3/MSG/G_MSG_Z3.AMB
+T G_MSG_TEX_Z3_1
++ tutorial.cart body 90,0,332,250 bl b=17 p=30 n=8
+
+A G_SS/MSG/G_MSG_SS.AMB
+T G_MSG_TEX_SS_1
++ tutorial.special_tilt body 90,0,332,250 bl b=17 p=30 n=8
+T G_MSG_TEX_SS_2
+icon L SP 109 24 36 29 GE 349 23 37 29
+icon DPAD SP 176 24 34 28 GE 153 54 34 28
+icon O SP 176 86 28 28 GE 240 87 28 28
+icon X SP 229 86 28 28 GE 329 87 28 28
++ tutorial.special_pad body 90,0,332,250 bl b=17 p=31 n=8
+
+A DEMO/MANUAL/D_MANUAL_@.AMB
+T D_MANUAL_TEX_ASOBI
++ common.how_to_play manual_head 5,0,500,64 l b=44
+T D_MANUAL_TEX_EX01
++ manual.story body_shadow 2,0,300,300 l b=17 p=35 n=8
+T D_MANUAL_TEX_EX02A
++ manual.sonic body_shadow 2,0,345,128 l b=17 p=35 n=4
+T D_MANUAL_TEX_EX02B
++ manual.eggman body_shadow 2,0,345,128 l b=17 p=35 n=4
+T D_MANUAL_TEX_EX03
+icon DLR SP 148 3 34 28 GE 111 5 34 28
+icon L SP 203 2 37 28 GE 205 4 37 28
+icon X SP 48 96 28 28 GE 166 65 28 28
+icon O SP 102 96 28 28 GE 256 65 28 28
++ manual.move body_shadow 2,0,298,64 l b=23 p=30 n=2
++ manual.jump body_shadow 2,64,298,64 l b=85 p=30 n=2
+T D_MANUAL_TEX_EX04
+[SP] + manual.defeat body_shadow 2,0,250,96 l b=17 p=35 n=3
+[GE] + manual.defeat body_shadow 2,0,296,64 l b=17 p=35 n=2
+T D_MANUAL_TEX_EX05
+icon X SP 103 32 28 28 GE 83 32 28 28
+icon O SP 152 32 28 28 GE 132 32 28 28
+icon DDOWN SP 4 158 30 33 GE 136 130 30 33
+icon LDOWN SP 48 158 37 33 GE 180 130 37 33
++ control.homing_how body_shadow 2,0,344,126 l b=17 p=35 n=3
++ control.spin_how body_shadow 2,128,344,126 l b=147 p=35 n=3
+T D_MANUAL_TEX_EX06
++ manual.hud_score small_shadow 5,0,480,31 l b=20
++ manual.hud_rings small_shadow 5,32,480,31 l b=53
++ manual.hud_time small_shadow 5,64,480,31 l b=85
++ manual.hud_lives small_shadow 5,96,480,31 l b=117
+T D_MANUAL_TEX_EX07
++ manual.goal body_shadow 2,0,300,112 l b=17 p=35 n=3
++ manual.game_over body_shadow 2,180,330,74 l b=199 p=35 n=2
+T D_MANUAL_TEX_EX08
++ manual.rings body_shadow 2,0,342,112 l b=17 p=35 n=3
++ manual.star_post body_shadow 2,128,345,112 l b=147 p=35 n=3
+T D_MANUAL_TEX_EX09
+[SP] + manual.item_box body_shadow 2,0,500,32 l b=18
+[SP] + item.super_ring body_shadow 3,32,340,31 l b=51
+[SP] + item.super_ring_how body_shadow 3,64,340,32 l b=86
+[SP] + item.speed body_shadow 3,96,340,34 l b=118
+[SP] + item.speed_how body_shadow 3,131,340,36 l b=153
+[GE] + manual.item_box body_shadow 2,0,316,64 l b=17 p=35 n=2
+[GE] + item.super_ring body_shadow 3,64,340,31 l b=84
+[GE] + item.super_ring_how body_shadow 3,96,340,31 l b=118
+[GE] + item.speed body_shadow 3,128,340,31 l b=147
+[GE] + item.speed_how body_shadow 3,160,340,31 l b=181
+T D_MANUAL_TEX_EX10
++ item.shield body_shadow 3,0,345,31 l b=17
++ item.shield_how body_shadow 3,32,345,31 l b=52
++ item.invincible body_shadow 3,64,345,31 l b=85
++ item.invincible_how body_shadow 3,96,345,31 l b=119
++ item.one_up body_shadow 3,128,345,31 l b=147
++ item.one_up_how body_shadow 3,160,345,31 l b=182
++ item.hundred_rings body_shadow 3,192,345,31 l b=213
+T D_MANUAL_TEX_EX11
++ manual.time_attack body_shadow 2,0,288,220 l b=17 p=35 n=6
+T D_MANUAL_TEX_EX12
++ manual.leaderboards body_shadow 2,0,288,220 l b=17 p=35 n=6
+T D_MANUAL_TEX_EX13
++ manual.special_stage body_shadow 2,0,310,240 l b=17 p=35 n=6
+T D_MANUAL_TEX_MODORU
++ common.back back 5,0,120,32 l b=22
+T D_MANUAL_TEX_PAGE
++ manual.turn_page back 6,0,246,32 l b=22
+T D_MANUAL_TEX_TIT01
+keep 0 0 25 32
++ manual.title.story manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT02
+keep 0 0 25 32
++ manual.title.characters manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT03A
+keep 0 0 25 32
++ manual.title.moving manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT03B
+keep 0 0 25 32
++ control.spin_jump manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT04
+keep 0 0 25 32
++ manual.title.enemies manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT05A
+keep 0 0 25 32
++ control.homing_attack manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT05B
+keep 0 0 25 32
++ control.spin_dash manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT06
+keep 0 0 25 32
++ manual.title.screens manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT07
+keep 0 0 25 32
++ manual.title.clearing manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT08A
+keep 0 0 25 32
++ manual.title.rings manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT08B
+keep 0 0 25 32
++ manual.title.star_posts manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT09
+keep 0 0 25 32
++ manual.title.item_boxes manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT10
+keep 0 0 25 32
++ manual.title.items manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT11
+keep 0 0 25 32
++ mode.time manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT12
+keep 0 0 25 32
++ common.leaderboards manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_TIT13
+keep 0 0 25 32
++ manual.title.special_stages manual_title 26,0,480,32 l b=22
+T D_MANUAL_TEX_EX14A
++ manual.motion body_shadow 2,0,560,142 l b=17 p=35 n=4
+T D_MANUAL_TEX_EX14B
++ manual.tilt_left body_shadow 2,0,284,92 l b=17 p=28 n=3
+T D_MANUAL_TEX_EX14C
++ manual.tilt_right body_shadow 2,0,284,92 l b=17 p=28 n=3
+T D_MANUAL_SCR06 over
+hfill 44 33 70 13 118
+hfill 262 34 58 12 260
+hfill 199 65 32 12 194
+hfill 110 85 52 9 109
+hfill 168 86 46 7 167
+hfill 226 87 40 6 225
+hfill 114 95 38 8 112
+hfill 162 95 80 8 160
+hfill 250 95 44 8 248
+hfill 299 95 25 8 298
+hfill 298 148 26 10 297
+hfill 188 217 80 11 184
+hfill 364 219 34 12 362
++ common.leaderboards tiny_dark 46,31,90,16 l b=43
++ mode.score tiny_head 262,33,58,13 l b=43
++ common.act tiny_act 194,64,37,13 r b=75
++ rank.overall tiny_dark 110,83,52,12 c b=91
++ rank.mine tiny_blue 167,84,48,12 c b=93
++ rank.friends tiny_white 219,84,48,12 c b=93
++ rank.position tiny_dark 110,93,43,12 c b=102
++ rank.name tiny_dark 157,93,86,12 c b=102
++ rank.time tiny_dark 247,93,48,12 c b=102
++ rank.region tiny_dark 298,93,26,12 c b=102
++ region.us tiny_white 298,147,26,12 c b=156
++ mode.time tiny_white 164,215,130,14 c b=226
++ common.back tiny_head 364,218,34,13 l b=229

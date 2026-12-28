@@ -1,0 +1,29 @@
+[package]
+name = "sonic4-l10n"
+version = "0.1.0"
+edition = "2021"
+description = "Global localisation layer: catalogues, fonts and the per-language overlay for data.cpk"
+license = "MIT"
+publish = false
+
+[dependencies]
+ab_glyph_rasterizer = "0.1.10"
+serde_json = "1.0"
+ttf-parser = "0.25.1"
+
+# The preview/export tool needs PNG output; the library itself does not.
+[features]
+tool = ["dep:png"]
+
+[dependencies.png]
+version = "0.18"
+optional = true
+
+[[bin]]
+name = "sonic4-l10n"
+path = "src/bin/sonic4-l10n.rs"
+required-features = ["tool"]
+
+# Rasterising a few hundred textures in an unoptimised build takes minutes.
+[profile.dev]
+opt-level = 2

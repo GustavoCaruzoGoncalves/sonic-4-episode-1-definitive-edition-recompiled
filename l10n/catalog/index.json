@@ -1,0 +1,750 @@
+{
+ "common.yes": {
+  "text": "YES",
+  "context": "Confirmation button, menus and pause"
+ },
+ "common.no": {
+  "text": "NO",
+  "context": "Confirmation button, menus and pause"
+ },
+ "common.back": {
+  "text": "Back",
+  "context": "Button hint at the bottom of the screen"
+ },
+ "common.retry": {
+  "text": "Retry",
+  "context": "Pause menu and results menu entry"
+ },
+ "common.stage_select": {
+  "text": "Return to Stage Select",
+  "context": "Pause menu and results menu entry"
+ },
+ "common.help_options": {
+  "text": "Help & Options",
+  "context": "Main menu and pause menu entry, screen title"
+ },
+ "common.how_to_play": {
+  "text": "How to Play",
+  "context": "Options entry and title of the manual"
+ },
+ "common.leaderboards": {
+  "text": "Leaderboards",
+  "context": "Main menu entry, screen title, manual heading"
+ },
+ "common.act": {
+  "text": "ACT",
+  "context": "Followed by the act number, drawn separately"
+ },
+ "common.stage": {
+  "text": "STAGE",
+  "context": "Special Stage tile, followed by its number"
+ },
+ "common.boss": {
+  "text": "BOSS",
+  "context": "Boss act tile, tab and opening title"
+ },
+ "common.special_stage": {
+  "text": "SPECIAL STAGE",
+  "context": "Name of the bonus stages, used as a title"
+ },
+ "common.time": {
+  "text": "TIME",
+  "context": "Heading over a clock value (special stages, time attack result)"
+ },
+ "common.chaos_emeralds": {
+  "text": "CHAOS EMERALD",
+  "context": "Tab above the seven emerald slots in stage select"
+ },
+ "title.continue": {
+  "text": "Continue",
+  "context": "Main menu entry: resume the saved game"
+ },
+ "title.new_game": {
+  "text": "New Game",
+  "context": "Main menu entry"
+ },
+ "title.purchase": {
+  "text": "Purchase Full Version",
+  "context": "Main menu entry, trial version only"
+ },
+ "title.delete_save": {
+  "text": "Delete all of your Save Data saved so far?",
+  "context": "Dialogue before starting a new game"
+ },
+ "title.are_you_sure": {
+  "text": "Are you sure?",
+  "context": "Second confirmation of the same dialogue"
+ },
+ "title.press_start": {
+  "text": "Press the START button",
+  "context": "Title screen"
+ },
+ "title.progress_lost": {
+  "text": "Any previously saved progress will be lost.",
+  "context": "Warning before starting a new game"
+ },
+ "msg.loading_save": {
+  "text": "Loading Save Data...",
+  "context": "Status dialogue"
+ },
+ "msg.autosave": {
+  "text": "This game supports autosave. Do not switch off power while the HDD access indicator is flashing.",
+  "context": "Notice shown at boot"
+ },
+ "msg.saving": {
+  "text": "Saving...",
+  "context": "Status dialogue"
+ },
+ "msg.trophy_install": {
+  "text": "Installing trophy data... Please wait a moment.",
+  "context": "Status dialogue on first boot"
+ },
+ "msg.reconnect": {
+  "text": "Please reconnect your wireless controller.",
+  "context": "Shown when the controller disconnects"
+ },
+ "msg.loading": {
+  "text": "LOADING",
+  "context": "Loading screen"
+ },
+ "ending.try_again": {
+  "text": "TRY AGAIN",
+  "context": "After the credits without all emeralds"
+ },
+ "ending.collect_all": {
+  "text": "Collect all Chaos Emeralds!",
+  "context": "Below TRY AGAIN"
+ },
+ "ending.continued": {
+  "text": "TO BE CONTINUED...",
+  "context": "After the credits with all emeralds"
+ },
+ "option.music": {
+  "text": "Music",
+  "context": "Volume slider label"
+ },
+ "option.sfx": {
+  "text": "Sound Effects",
+  "context": "Volume slider label"
+ },
+ "option.settings": {
+  "text": "Settings",
+  "context": "Options entry and screen title"
+ },
+ "option.credits": {
+  "text": "Credits",
+  "context": "Options entry"
+ },
+ "option.controls": {
+  "text": "Controls",
+  "context": "Options entry and screen title"
+ },
+ "option.username": {
+  "text": "Username",
+  "context": "Options entry (unused by the retail menu)"
+ },
+ "option.hint.volume": {
+  "text": "Set music/sound effects volume.",
+  "context": "Help line under the menu"
+ },
+ "option.hint.how_to_play": {
+  "text": "View basic game rules and hints for having more fun.",
+  "context": "Help line"
+ },
+ "option.hint.controls": {
+  "text": "View game controls.",
+  "context": "Help line"
+ },
+ "option.hint.settings": {
+  "text": "Set music/sound effects volume and Special Stage controls.",
+  "context": "Help line"
+ },
+ "option.hint.username": {
+  "text": "Set your username.",
+  "context": "Help line (unused by the retail menu)"
+ },
+ "option.hint.credits": {
+  "text": "View the game credits.",
+  "context": "Help line"
+ },
+ "option.hint.help": {
+  "text": "For information on how to play please view the Help & Options menu.",
+  "context": "Help line"
+ },
+ "option.hint.music": {
+  "text": "Adjust music volume with the left and right buttons.",
+  "context": "Help line"
+ },
+ "option.hint.sfx": {
+  "text": "Adjust sound effect volume with the left and right buttons.",
+  "context": "Help line"
+ },
+ "option.hint.special": {
+  "text": "Adjust Special Stage controls.",
+  "context": "Help line"
+ },
+ "option.special_controls": {
+  "text": "Special Stage controls",
+  "context": "Setting label, two lines"
+ },
+ "option.dpad": {
+  "text": "Directional buttons",
+  "context": "Value of the setting above"
+ },
+ "option.motion": {
+  "text": "Motion sensor",
+  "context": "Value of the setting above"
+ },
+ "control.move": {
+  "text": "Move",
+  "context": "Controls screen label"
+ },
+ "control.spin_jump": {
+  "text": "Spin Jump",
+  "context": "Controls label and manual heading"
+ },
+ "control.spin_jump_short": {
+  "text": "Spin Jump",
+  "context": "Controls screen, label for a very narrow slot (128 px)"
+ },
+ "control.homing_attack": {
+  "text": "Homing Attack",
+  "context": "Move name"
+ },
+ "control.spin_dash": {
+  "text": "Spin Dash",
+  "context": "Move name"
+ },
+ "control.super_sonic": {
+  "text": "Transform into Super Sonic",
+  "context": "Controls screen label"
+ },
+ "control.homing_how": {
+  "text": "Perform a Homing Attack by pressing {X}({O}) again during a Spin Jump.",
+  "context": "Icons are the PS3 buttons"
+ },
+ "control.spin_how": {
+  "text": "Perform a Spin Dash using {DDOWN}({LDOWN}) + {X}({O}) and then releasing {DDOWN}({LDOWN}).",
+  "context": "Icons: down on the D-pad or left stick"
+ },
+ "act.1.1": {
+  "text": "The Adventure Begins",
+  "context": "Splash Hill Act 1 subtitle"
+ },
+ "act.1.2": {
+  "text": "High-Speed Athletics",
+  "context": "Splash Hill Act 2 subtitle"
+ },
+ "act.1.3": {
+  "text": "Sunset Dash",
+  "context": "Splash Hill Act 3 subtitle"
+ },
+ "act.1.boss": {
+  "text": "Showdown with Dr. Eggman",
+  "context": "Splash Hill boss subtitle"
+ },
+ "act.2.1": {
+  "text": "Neon City Adrift in the Night",
+  "context": "Casino Street Act 1 subtitle"
+ },
+ "act.2.2": {
+  "text": "Road of Cards",
+  "context": "Casino Street Act 2 subtitle"
+ },
+ "act.2.3": {
+  "text": "Casino Climax",
+  "context": "Casino Street Act 3 subtitle"
+ },
+ "act.2.boss": {
+  "text": "Dr. Eggman's Party",
+  "context": "Casino Street boss subtitle"
+ },
+ "act.3.1": {
+  "text": "Ancient Maze of Mystery",
+  "context": "Lost Labyrinth Act 1 subtitle"
+ },
+ "act.3.2": {
+  "text": "World of Darkness",
+  "context": "Lost Labyrinth Act 2 subtitle"
+ },
+ "act.3.3": {
+  "text": "Underwater Maze Escape",
+  "context": "Lost Labyrinth Act 3 subtitle"
+ },
+ "act.3.boss": {
+  "text": "Trap-Filled Ruins",
+  "context": "Lost Labyrinth boss subtitle"
+ },
+ "act.4.1": {
+  "text": "Dr. Eggman's Secret Base",
+  "context": "Mad Gear Act 1 subtitle"
+ },
+ "act.4.2": {
+  "text": "Escape the Cog Trap",
+  "context": "Mad Gear Act 2 subtitle"
+ },
+ "act.4.3": {
+  "text": "Impending Doom",
+  "context": "Mad Gear Act 3 subtitle"
+ },
+ "act.4.boss": {
+  "text": "Defeat the Real Dr. Eggman",
+  "context": "Mad Gear boss subtitle"
+ },
+ "act.final": {
+  "text": "Final Showdown in Space",
+  "context": "E.G.G. Station subtitle"
+ },
+ "mode.score": {
+  "text": "Score Attack Mode",
+  "context": "Mode name"
+ },
+ "mode.time": {
+  "text": "Time Attack Mode",
+  "context": "Mode name and manual heading"
+ },
+ "select.zone": {
+  "text": "Select a Zone to play.",
+  "context": "Help line in stage select"
+ },
+ "select.act": {
+  "text": "Select an Act to play.",
+  "context": "Help line in stage select"
+ },
+ "select.stage": {
+  "text": "Select a stage to play.",
+  "context": "Help line for special stages"
+ },
+ "select.score": {
+  "text": "SCORE :",
+  "context": "Label before the best score"
+ },
+ "select.time": {
+  "text": "{CLOCK}TIME :",
+  "context": "Label before the best time"
+ },
+ "select.play_act": {
+  "text": "Play this Act?",
+  "context": "Dialogue"
+ },
+ "select.play_stage": {
+  "text": "Play this stage?",
+  "context": "Dialogue, special stages"
+ },
+ "select.acts_open": {
+  "text": "You can now play Acts 1 to 3 in each Zone.",
+  "context": "Unlock notice"
+ },
+ "select.final_open": {
+  "text": "You can now select the E.G.G. Station Zone!",
+  "context": "Unlock notice"
+ },
+ "select.super_open": {
+  "text": "You can now transform into Super Sonic!",
+  "context": "Unlock notice"
+ },
+ "select.super_how": {
+  "text": "Transform by collecting 50 Rings and pressing {SQ}({TRI}).",
+  "context": "Second paragraph of the notice above"
+ },
+ "select.special_open": {
+  "text": "Special Stages can now be freely selected!",
+  "context": "Unlock notice"
+ },
+ "select.boss_open.1": {
+  "text": "You can now select the Splash Hill Zone Boss Act.",
+  "context": "Unlock notice"
+ },
+ "select.boss_open.2": {
+  "text": "You can now select the Casino Street Zone Boss Act.",
+  "context": "Unlock notice"
+ },
+ "select.boss_open.3": {
+  "text": "You can now select the Lost Labyrinth Zone Boss Act.",
+  "context": "Unlock notice"
+ },
+ "select.boss_open.4": {
+  "text": "You can now select the Mad Gear Zone Boss Act.",
+  "context": "Unlock notice"
+ },
+ "rank.select": {
+  "text": "Select an Act to view its leaderboard.",
+  "context": "Help line"
+ },
+ "rank.position": {
+  "text": "Rank",
+  "context": "Column heading"
+ },
+ "rank.name": {
+  "text": "Name",
+  "context": "Column heading"
+ },
+ "rank.time": {
+  "text": "Time",
+  "context": "Column heading"
+ },
+ "rank.score": {
+  "text": "Score",
+  "context": "Column heading"
+ },
+ "rank.region": {
+  "text": "Region",
+  "context": "Column heading"
+ },
+ "rank.overall": {
+  "text": "Overall Ranking",
+  "context": "Tab"
+ },
+ "rank.mine": {
+  "text": "My Score",
+  "context": "Tab"
+ },
+ "rank.friends": {
+  "text": "Friends",
+  "context": "Tab"
+ },
+ "rank.sonic_and": {
+  "text": "Sonic &",
+  "context": "First line of the character filter; continues with Super Sonic"
+ },
+ "rank.sonic": {
+  "text": "Sonic",
+  "context": "Character filter"
+ },
+ "rank.super_sonic": {
+  "text": "Super Sonic",
+  "context": "Character filter"
+ },
+ "rank.upload": {
+  "text": "A new record has been set. Upload it?",
+  "context": "Dialogue"
+ },
+ "rank.registering": {
+  "text": "Registering to Leaderboards...",
+  "context": "Status dialogue"
+ },
+ "rank.updating": {
+  "text": "Updating Leaderboards...",
+  "context": "Status dialogue"
+ },
+ "region.jp": {
+  "text": "JP",
+  "context": "Player region"
+ },
+ "region.us": {
+  "text": "US",
+  "context": "Player region"
+ },
+ "region.eu": {
+  "text": "EU",
+  "context": "Player region"
+ },
+ "region.other": {
+  "text": "OTHER",
+  "context": "Player region"
+ },
+ "pause.title": {
+  "text": "Pause",
+  "context": "Title of the pause menu"
+ },
+ "pause.main_menu": {
+  "text": "Return to Main Menu",
+  "context": "Pause menu entry"
+ },
+ "pause.retry_act": {
+  "text": "Retry this Act from the start?",
+  "context": "Dialogue"
+ },
+ "pause.retry_stage": {
+  "text": "Retry this stage from the start?",
+  "context": "Dialogue, special stages"
+ },
+ "pause.progress_lost": {
+  "text": "Any unsaved progress will be lost. Continue?",
+  "context": "Dialogue when leaving a stage"
+ },
+ "over.time.1": {
+  "text": "TIME",
+  "context": "Time Up, first line"
+ },
+ "over.time.2": {
+  "text": "UP",
+  "context": "Time Up, second line"
+ },
+ "over.game.1": {
+  "text": "GAME",
+  "context": "Game Over, first line"
+ },
+ "over.game.2": {
+  "text": "OVER",
+  "context": "Game Over, second line"
+ },
+ "result.act": {
+  "text": "ACT",
+  "context": "Results title, followed by the act number"
+ },
+ "result.cleared": {
+  "text": "CLEARED",
+  "context": "Results title: the act or final stage was completed"
+ },
+ "result.boss": {
+  "text": "THE BOSS",
+  "context": "Results title: object or subject of \"defeated\""
+ },
+ "result.defeated": {
+  "text": "DEFEATED",
+  "context": "Results title: the boss was beaten"
+ },
+ "result.final_stage": {
+  "text": "THE FINAL STAGE",
+  "context": "Results title: E.G.G. Station"
+ },
+ "result.stage_clear": {
+  "text": "CLEARED",
+  "context": "Below SPECIAL STAGE"
+ },
+ "result.extra_life": {
+  "text": "EXTRA LIFE",
+  "context": "Bonus row"
+ },
+ "result.emerald": {
+  "text": "{SONIC} ACQUIRED A CHAOS EMERALD",
+  "context": "Special stage results"
+ },
+ "result.record": {
+  "text": "A NEW RECORD!",
+  "context": "Time attack results"
+ },
+ "result.ring_bonus": {
+  "text": "RING BONUS",
+  "context": "Score row, next to a ring"
+ },
+ "result.time_bonus": {
+  "text": "TIME BONUS",
+  "context": "Score row, next to a stopwatch"
+ },
+ "result.total": {
+  "text": "TOTAL",
+  "context": "Score row"
+ },
+ "result.next_act": {
+  "text": "Play the next Act",
+  "context": "Button hint"
+ },
+ "effect.time_plus": {
+  "text": "TIME+",
+  "context": "Floating text when time is added in a special stage"
+ },
+ "tutorial.slots": {
+  "text": "You must accumulate 100,000 points to clear this Act. Try your best at the slots!",
+  "context": "Casino Street Act 2"
+ },
+ "tutorial.cart": {
+  "text": "This Act is played by tilting the controller left and right. Tilting the controller will tilt the screen left and right, moving Sonic along in the mine cart. Tilt your way through to the goal.",
+  "context": "Lost Labyrinth Act 2"
+ },
+ "tutorial.special_tilt": {
+  "text": "In this stage tilt the controller left and right to play. Tilting the controller will rotate the screen. Flicking the controller will cause Sonic to jump. Use this to search for the Chaos Emeralds.",
+  "context": "Special stage with the motion sensor"
+ },
+ "tutorial.special_pad": {
+  "text": "This stage is played by using {L} or {DPAD} to rotate the screen. Pressing {O} or {X} will cause Sonic to jump. Spin Sonic through the map to get to the Chaos Emerald.",
+  "context": "Special stage with buttons"
+ },
+ "manual.turn_page": {
+  "text": "Turn Page",
+  "context": "Button hint"
+ },
+ "manual.title.story": {
+  "text": "Story",
+  "context": "Manual heading"
+ },
+ "manual.title.characters": {
+  "text": "Characters",
+  "context": "Manual heading"
+ },
+ "manual.title.moving": {
+  "text": "Moving",
+  "context": "Manual heading"
+ },
+ "manual.title.enemies": {
+  "text": "Defeating Enemies",
+  "context": "Manual heading"
+ },
+ "manual.title.screens": {
+  "text": "Game Screens",
+  "context": "Manual heading"
+ },
+ "manual.title.clearing": {
+  "text": "Completing Acts/Game Over",
+  "context": "Manual heading"
+ },
+ "manual.title.rings": {
+  "text": "Rings",
+  "context": "Manual heading"
+ },
+ "manual.title.star_posts": {
+  "text": "Star Posts",
+  "context": "Manual heading"
+ },
+ "manual.title.item_boxes": {
+  "text": "Item Boxes",
+  "context": "Manual heading"
+ },
+ "manual.title.items": {
+  "text": "Items",
+  "context": "Manual heading"
+ },
+ "manual.title.special_stages": {
+  "text": "Special Stages",
+  "context": "Manual heading"
+ },
+ "manual.story": {
+  "text": "Evil genius Dr. Eggman will stop at nothing to create Eggmanland. He's changing animals into robots as he searches for the legendary Chaos Emeralds. Only Sonic the Hedgehog can stop him!",
+  "context": "Manual page"
+ },
+ "manual.sonic": {
+  "text": "World's fastest hedgehog and champion of justice. He can be impatient but is always there to help those in need.",
+  "context": "Manual page"
+ },
+ "manual.eggman": {
+  "text": "A self-proclaimed evil genius with an IQ of 300. He will stop at nothing to turn the entire world into Eggmanland.",
+  "context": "Manual page"
+ },
+ "manual.move": {
+  "text": "Move with {DLR} or {L}.",
+  "context": "Manual page"
+ },
+ "manual.jump": {
+  "text": "Spin Jump with {X} or {O}.",
+  "context": "Manual page"
+ },
+ "manual.defeat": {
+  "text": "Defeat enemies by bumping into them while spinning.",
+  "context": "Manual page"
+ },
+ "manual.hud_score": {
+  "text": "Your score",
+  "context": "Label pointing at the HUD"
+ },
+ "manual.hud_rings": {
+  "text": "Your Rings",
+  "context": "Label pointing at the HUD"
+ },
+ "manual.hud_time": {
+  "text": "Time elapsed",
+  "context": "Label pointing at the HUD"
+ },
+ "manual.hud_lives": {
+  "text": "Lives (decreases with damage)",
+  "context": "Label pointing at the HUD"
+ },
+ "manual.goal": {
+  "text": "Reach the goal within 10 minutes or you lose a life.",
+  "context": "Manual page"
+ },
+ "manual.game_over": {
+  "text": "The Game Over screen appears if you run out of lives.",
+  "context": "Manual page"
+ },
+ "manual.rings": {
+  "text": "You won't lose a life if you take damage while you have Rings. You simply lose Rings.",
+  "context": "Manual page"
+ },
+ "manual.star_post": {
+  "text": "Once you pass a Star Post, you can restart from there if you lose a life.",
+  "context": "Manual page"
+ },
+ "manual.item_box": {
+  "text": "Smash item boxes to get items.",
+  "context": "Manual page"
+ },
+ "item.super_ring": {
+  "text": "Super Ring",
+  "context": "Item name"
+ },
+ "item.super_ring_how": {
+  "text": "Gives 10 Rings.",
+  "context": "Item description"
+ },
+ "item.speed": {
+  "text": "Power Sneakers",
+  "context": "Item name"
+ },
+ "item.speed_how": {
+  "text": "Temporarily increases speed.",
+  "context": "Item description"
+ },
+ "item.shield": {
+  "text": "Shield",
+  "context": "Item name"
+ },
+ "item.shield_how": {
+  "text": "Protects once from enemy/trap.",
+  "context": "Item description"
+ },
+ "item.invincible": {
+  "text": "Invincible",
+  "context": "Item name"
+ },
+ "item.invincible_how": {
+  "text": "Gives temporary invincibility.",
+  "context": "Item description"
+ },
+ "item.one_up": {
+  "text": "One-Up",
+  "context": "Item name"
+ },
+ "item.one_up_how": {
+  "text": "Increases lives by 1.",
+  "context": "Item description"
+ },
+ "item.hundred_rings": {
+  "text": "*100 Rings = Extra life",
+  "context": "Footnote"
+ },
+ "manual.time_attack": {
+  "text": "You can try a Time Attack after completing an Act or a Boss Battle. Try to find the shortest route and finish in the least time possible.",
+  "context": "Manual page"
+ },
+ "manual.leaderboards": {
+  "text": "Your best records in Time Attack and Score Attack will be ranked against the records of other players worldwide via PlayStation®Network.",
+  "context": "Manual page"
+ },
+ "manual.special_stage": {
+  "text": "Get to the goal with at least 50 Rings and touch the large Ring to start a special stage. Avoid \"!\" (exit) blocks and go for Chaos Emeralds!",
+  "context": "Manual page"
+ },
+ "manual.motion": {
+  "text": "On Special Stages, you can change the controls to use the wireless controller's motion sensor function. (From the Help & Options screen, select Settings.) Give it a try for a different feel!",
+  "context": "Manual page"
+ },
+ "manual.tilt_left": {
+  "text": "Tilting the controller to the left rotates the screen to the left.",
+  "context": "Caption"
+ },
+ "manual.tilt_right": {
+  "text": "Tilting the controller to the right rotates the screen to the right.",
+  "context": "Caption"
+ },
+ "trophy.unlocked": {
+  "text": "TROPHY UNLOCKED",
+  "context": "Heading of the in-game trophy notification"
+ },
+ "trophy.bronze": {
+  "text": "BRONZE",
+  "context": "Trophy grade"
+ },
+ "trophy.silver": {
+  "text": "SILVER",
+  "context": "Trophy grade"
+ },
+ "trophy.gold": {
+  "text": "GOLD",
+  "context": "Trophy grade"
+ },
+ "trophy.platinum": {
+  "text": "PLATINUM",
+  "context": "Trophy grade"
+ }
+}
