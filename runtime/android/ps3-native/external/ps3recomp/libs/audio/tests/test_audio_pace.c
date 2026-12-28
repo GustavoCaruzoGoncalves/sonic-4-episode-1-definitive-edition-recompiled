@@ -13,6 +13,7 @@
  *              never finds the queue short, and catch-ups make up the deficit.
  *  stall       50 ms host stall: one restart, no burst.
  *  nodevice    pure cadence.
+ *  bursts      four blocks per pull with the trough control: never dry, bounded, no paired events.
  *
  * `test_audio_pace smoke` (not in ctest) runs the real sleep path for 2000
  * periods on this host and prints the wake-late percentiles and the rate.
@@ -273,6 +274,39 @@ static int smoke(void)
     return 0;
 }
 
+/* Pulls of four blocks (the Android mixer), device clock off by `num`/1000: once
+ * the first dry pull has been answered with a cushion the queue never runs dry
+ * again, stays bounded, and no two guest events come closer than 7/8 period. */
+static bool burst_case(uint64_t num)
+{
+    const uint64_t period = AUDIO_PACE_PERIOD_NUM_NS / AUDIO_PACE_PERIOD_DENOM;
+    audio_pace_state st; audio_pace_trough tr;
+    audio_pace_init(&st, 1000000000ull); audio_pace_trough_init(&tr);
+    uint64_t now = 1000000000ull, last = 0, dry = 0, refills = 0, pulls = 1;
+    const uint64_t pull = period * 4u * num / 1000u, t0 = now;
+    uint32_t queue = 0, high = 0;
+    for (uint32_t n = 0; n < 200000u;) {
+        const audio_pace_decision d = audio_pace_decide(&st, now, queue, false);
+        if (d.action == AUDIO_PACE_ACTION_SLEEP) now = d.deadline_ns;
+        while (t0 + pulls * pull <= now) {
+            if (queue < 4u) { if (n > 16u) dry++; queue = 0; } else queue -= 4u;
+            pulls++;
+        }
+        if (d.action == AUDIO_PACE_ACTION_SLEEP) continue;
+        audio_pace_trough_note(&tr, &st, queue);
+        if (!queue) { queue += AUDIO_PACE_REFILL_BLOCKS; refills++; }
+        queue++; n++;
+        if (queue > high) high = queue;
+        if (last) CHECK(now - last >= period * 7u / 8u, "block %u after %" PRIu64 " ns", n, now - last);
+        last = now;
+    }
+    CHECK(dry == 0, "%" PRIu64 " dry pulls (clock %" PRIu64 ")", dry, num);
+    CHECK(refills <= 2, "%" PRIu64 " refills", refills);
+    CHECK(high <= 11, "queue reached %u", high);
+    return true;
+}
+static bool test_bursts(void) { return burst_case(1000) && burst_case(999) && burst_case(1001); }
+
 int main(int argc, char** argv)
 {
     if (argc > 1 && strcmp(argv[1], "smoke") == 0) return smoke();
@@ -280,6 +314,7 @@ int main(int argc, char** argv)
         { "steady", test_steady }, { "cold", test_cold }, { "slower", test_slower },
         { "faster", test_faster }, { "faster_pairs", test_faster_pairs }, { "stall", test_stall },
         { "nodevice", test_nodevice }, { "bounds", test_bounds },
+        { "bursts", test_bursts },
     };
     int failed = 0;
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

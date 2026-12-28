@@ -20,6 +20,12 @@
 #include "../../runtime/platform/win32_compat.h"   /* GetTickCount64 on POSIX */
 #include "../../runtime/ppu/ppu_memory.h"   /* GUEST_PTR, vm_write*: guest EA -> host */
 #include "ps3emu/log_first.h"
+#ifdef PS3RECOMP_AUTO_GRAPHICS
+#include "auto_bench.h"
+#endif
+#ifdef SONIC4_SETTINGS_MENU
+#include "settings_menu.h"
+#endif
 #ifdef PS3_NATIVE_STRICT
 _Noreturn void ps3_native_stop(void);
 #endif
@@ -101,6 +107,14 @@ static int           s_pad_initialized = 0;
 static u32           s_max_connect = 0;
 static u32           s_port_setting[CELL_PAD_MAX_PORT_NUM];
 static PadHostState  s_host_state[PAD_MAX_HOST_PORTS];
+/* The host controller behind port 0, the only port this game plays from: the one in use
+ * (glyph_pads.h chooses it). The two controllers trade ports, the others keep theirs. */
+static int s_play_host;
+static u32 pad_host(u32 port)
+{
+    const u32 play = (u32)__atomic_load_n(&s_play_host, __ATOMIC_ACQUIRE);
+    return port == 0 ? play : port == play ? 0 : port;
+}
 /* Per-port "a report has arrived since your last read" flag; see cellPadGetData. */
 static int s_data_fresh[PAD_MAX_HOST_PORTS];
 /* Guest draws in the last presented frame, published by the RSX backend;
@@ -155,7 +169,7 @@ static int s_port_changed[PAD_MAX_HOST_PORTS];
 static void pad_track_assign(void)
 {
     for (int i = 0; i < PAD_MAX_HOST_PORTS; i++) {
-        const int on = s_host_state[i].connected
+        const int on = s_host_state[pad_host((u32)i)].connected
 #ifndef PS3_NATIVE_STRICT
             || i == 0
 #endif
@@ -314,9 +328,7 @@ static int pad_key_down(int key)
 
 static void pad_poll_keyboard(void)
 {
-    static int off = -1;
-    if (off < 0) off = getenv("PAD_NO_KEYBOARD") ? 1 : 0;
-    if (off) return;
+    if (getenv("PAD_NO_KEYBOARD")) return;
 
     PadHostState* hs = &s_host_state[0];
     if (!pad_host_window_focused()) {
@@ -857,6 +869,10 @@ static unsigned long long pad_now_ms(void)
 #endif
 }
 
+#ifndef __SWITCH__     /* nx_input.cpp does this there */
+#include "glyph_pads.h"    /* runtime/common/glyphs */
+#endif
+
 static void pad_poll_backend(void)
 {
     static unsigned long long s_last_ms = 0;
@@ -869,6 +885,7 @@ static void pad_poll_backend(void)
      * every port. cellPadGetData hands each one out exactly once. */
 #ifdef PS3_NATIVE_STRICT
     PadHostState before[PAD_MAX_HOST_PORTS]; memcpy(before, s_host_state, sizeof before);
+    const int played = s_play_host;
 #else
     for (int _i = 0; _i < PAD_MAX_HOST_PORTS; _i++) s_data_fresh[_i] = 1;
 #endif
@@ -878,13 +895,23 @@ static void pad_poll_backend(void)
 #elif PAD_BACKEND_SDL2
     pad_poll_sdl2();
 #endif
+#ifndef __SWITCH__
+    glyph_pads_look(now);
+#endif
 #ifndef PS3_NATIVE_STRICT
-    if (!s_host_state[0].connected) pad_poll_keyboard();
+    if (!s_host_state[pad_host(0)].connected) {
+        pad_poll_keyboard();
+#ifndef __SWITCH__
+        glyph_input(GSRC_KEYBOARD, s_host_state[0].buttons, 0, now);
+#endif
+    }
 #endif
     pad_track_assign();
 #ifdef PS3_NATIVE_STRICT
     for (unsigned i = 0; i < PAD_MAX_HOST_PORTS; ++i)
-        if (memcmp(&before[i], &s_host_state[i], sizeof before[i])) s_data_fresh[i] = 1;
+        /* The mark is the game's port's; the state is the controller behind it. */
+        if (played != s_play_host ||
+            memcmp(&before[pad_host(i)], &s_host_state[pad_host(i)], sizeof before[0])) s_data_fresh[i] = 1;
 #endif
     pad_unlock();
 }
@@ -922,7 +949,7 @@ s32 cellPadInit(u32 max_connect)
     /* What is there at start is the baseline; only later changes are
      * flagged CELL_PAD_STATUS_ASSIGN_CHANGES. */
     for (int i = 0; i < PAD_MAX_HOST_PORTS; i++) {
-        s_port_reported[i] = s_host_state[i].connected
+        s_port_reported[i] = s_host_state[pad_host(i)].connected
 #ifndef PS3_NATIVE_STRICT
             || i == 0
 #endif
@@ -982,16 +1009,16 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
             const char* r = getenv("PAD_REPLAY");
             no_host = ((e && *e && *e != '0') || (r && *r)) ? 1 : 0;
         }
-        if (no_host && !s_host_state[0].connected) {
-            s_host_state[0].connected = 1;
-            s_host_state[0].capabilities = CELL_PAD_CAPABILITY_PS3_CONFORMITY |
+        if (no_host && !s_host_state[pad_host(0)].connected) {
+            s_host_state[pad_host(0)].connected = 1;
+            s_host_state[pad_host(0)].capabilities = CELL_PAD_CAPABILITY_PS3_CONFORMITY |
                                            CELL_PAD_CAPABILITY_HP_ANALOG_STICK;
-            s_host_state[0].analog_lx = s_host_state[0].analog_ly =
-                s_host_state[0].analog_rx = s_host_state[0].analog_ry = 128;
+            s_host_state[pad_host(0)].analog_lx = s_host_state[pad_host(0)].analog_ly =
+                s_host_state[pad_host(0)].analog_rx = s_host_state[pad_host(0)].analog_ry = 128;
             s_data_fresh[0] = 1;
         }
     }
-    if (port_no >= s_max_connect || port_no >= PAD_MAX_HOST_PORTS || !s_host_state[port_no].connected) {
+    if (port_no >= s_max_connect || port_no >= PAD_MAX_HOST_PORTS || !s_host_state[pad_host(port_no)].connected) {
         pad_unlock(); return CELL_PAD_ERROR_NO_DEVICE;
     }
     if (s_port_setting[port_no]) {
@@ -1007,7 +1034,7 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
         }
     }
     int fresh = s_data_fresh[port_no];
-    const PadHostState* host = &s_host_state[port_no];
+    const PadHostState* host = &s_host_state[pad_host(port_no)];
     /* PAD_PRESS=0x4000 and PAD_PRESS_MS=8000: one measured digital press after
      * the delay, held for 40 fresh packets. No pressure or sensor bytes. */
     u16 digital = host->buttons;
@@ -1287,6 +1314,15 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
             fresh = 1;
         }
     }
+#ifdef PS3RECOMP_AUTO_GRAPHICS
+    if (port_no == 0) {                     /* the benchmark plays instead of the host pad */
+        u8 st[4];
+        if (auto_bench_pad(cellGcm_flip_request_count(), &digital, st)) {
+            lx = st[0]; ly = st[1]; rx = st[2]; ry = st[3];
+            fresh = 1;
+        }
+    }
+#endif
     const u16 buttons[8] = {0, 0x74, digital & 255, digital >> 8, rx, ry, lx, ly};
     if (fresh && (digital & 0xFFFFu))
         fprintf(stderr, "[cellPad] packet flip=%u digital=0x%04X sticks=%u,%u,%u,%u\n",
@@ -1358,21 +1394,21 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
         /* Delay past init, then a single clean pulse every ~180 calls (press 15, release 165). */
         if (_pc > delay) {
             long ph = (_pc - delay) % 180;
-            if (ph < 15) s_host_state[port_no].buttons |= btn;
-            else         s_host_state[port_no].buttons &= ~btn;
-            s_host_state[port_no].connected = 1;
+            if (ph < 15) s_host_state[pad_host(port_no)].buttons |= btn;
+            else         s_host_state[pad_host(port_no)].buttons &= ~btn;
+            s_host_state[pad_host(port_no)].connected = 1;
         }
     }
 skip_inject: ;
 
-    if (port_no >= PAD_MAX_HOST_PORTS || (!s_host_state[port_no].connected && port_no != 0)) {
+    if (port_no >= PAD_MAX_HOST_PORTS || (!s_host_state[pad_host(port_no)].connected && port_no != 0)) {
         goto emit;   /* data stays zeroed -> len=0 */
     }
     /* port 0 is always a valid (virtual) pad; s_host_state[0] is neutral if no
      * physical device, which yields no-buttons-pressed data below. */
 
     {
-    PadHostState* hs = &s_host_state[port_no];
+    PadHostState* hs = &s_host_state[pad_host(port_no)];
     u32 setting = s_port_setting[port_no];
 
     /* Determine data length based on port settings */
@@ -1602,6 +1638,23 @@ skip_inject: ;
                 data->button[pm[k].off] = 255;
     }
 
+#ifdef SONIC4_SETTINGS_MENU
+    if (port_no == 0) {
+        const u16 mask = (u16)((data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] << 8) |
+                               data->button[CELL_PAD_BTN_OFFSET_DIGITAL1]);
+        settings_menu_pad(mask, (u8)data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_X],
+                          (u8)data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_Y]);
+        if (settings_menu_eat_pad()) {
+            data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] = 0;
+            data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] = 0;
+            data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_X] = 128;
+            data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_Y] = 128;
+            data->button[CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_X] = 128;
+            data->button[CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_Y] = 128;
+        }
+    }
+#endif
+
     /* Sensor data (only meaningful if SENSOR_ON) */
     if (setting & CELL_PAD_SETTING_SENSOR_ON) {
         /* Default sensor values: accelerometer at rest (512 = 1g center) */
@@ -1677,7 +1730,7 @@ s32 cellPadGetInfo(CellPadInfo2* info)
      * and have to answer the same way. */
     u32 connected = 0;
     for (u32 i = 0; i < s_max_connect && i < PAD_MAX_HOST_PORTS; i++)
-        if (s_host_state[i].connected || i == 0) connected++;
+        if (s_host_state[pad_host(i)].connected || i == 0) connected++;
 
     vm_write32(gaddr + 0x00, s_max_connect);
     vm_write32(gaddr + 0x04, connected);
@@ -1688,7 +1741,7 @@ s32 cellPadGetInfo(CellPadInfo2* info)
      * info+0x208+port -- saw port 0 disconnected and never polled the pad. */
     for (u32 i = 0; i < CELL_PAD_MAX_PORT_NUM; i++) {
         int on = (i < s_max_connect && i < PAD_MAX_HOST_PORTS &&
-                  (s_host_state[i].connected || i == 0));
+                  (s_host_state[pad_host(i)].connected || i == 0));
         vm_write16(gaddr + 0x00C + i * 2, on ? 0x054C : 0);   /* vendor: Sony  */
         vm_write16(gaddr + 0x10A + i * 2, on ? 0x0268 : 0);   /* product: DS3  */
         vm_write8(gaddr + 0x208 + i, (u8)((on ? CELL_PAD_STATUS_CONNECTED : 0) | pad_status_take(i)));
@@ -1718,13 +1771,13 @@ s32 cellPadGetInfo2(CellPadInfo2* info_guest)
         info->port_setting[i] = s_port_setting[i];
         /* Native execution reports the measured host state; the unverified
          * legacy path retains its implicit virtual port. */
-        if ((i < PAD_MAX_HOST_PORTS && s_host_state[i].connected)
+        if ((i < PAD_MAX_HOST_PORTS && s_host_state[pad_host(i)].connected)
 #ifndef PS3_NATIVE_STRICT
             || i == 0
 #endif
             ) {
             info->port_status[i]       = CELL_PAD_STATUS_CONNECTED | pad_status_take(i);
-            info->device_capability[i] = s_host_state[i].capabilities;
+            info->device_capability[i] = s_host_state[pad_host(i)].capabilities;
 #ifndef PS3_NATIVE_STRICT
             info->device_capability[i] = CELL_PAD_CAPABILITY_PS3_CONFORMITY
                                        | CELL_PAD_CAPABILITY_PRESS_MODE
@@ -1780,7 +1833,7 @@ s32 cellPadPeriphGetInfo(CellPadPeriphInfo* info_guest)
     for (u32 i = 0; i < s_max_connect && i < CELL_PAD_MAX_PORT_NUM; i++) {
         /* Same virtual-pad-on-port-0 rule as cellPadGetInfo2, so both views of
          * the ports agree (a game that cross-checks them must see one truth). */
-        if ((i < PAD_MAX_HOST_PORTS && s_host_state[i].connected) || i == 0) {
+        if ((i < PAD_MAX_HOST_PORTS && s_host_state[pad_host(i)].connected) || i == 0) {
             info->port_status[i]       = CELL_PAD_STATUS_CONNECTED | pad_status_take(i);
             info->port_setting[i]      = s_port_setting[i];
             info->device_capability[i] = CELL_PAD_CAPABILITY_PS3_CONFORMITY
@@ -1935,10 +1988,10 @@ s32 cellPadSetActDirect(u32 port_no, CellPadActParam* param)
         for (unsigned i = 0; i < sizeof param->reserved; ++i)
             if (param->reserved[i]) { pad_unlock(); return CELL_PAD_ERROR_INVALID_PARAMETER; }
     }
-    if (port_no >= s_max_connect || port_no >= PAD_MAX_HOST_PORTS || !s_host_state[port_no].connected) {
+    if (port_no >= s_max_connect || port_no >= PAD_MAX_HOST_PORTS || !s_host_state[pad_host(port_no)].connected) {
         pad_unlock(); return CELL_PAD_ERROR_NO_DEVICE;
     }
-    if (!(s_host_state[port_no].capabilities & CELL_PAD_CAPABILITY_ACTUATOR)) {
+    if (!(s_host_state[pad_host(port_no)].capabilities & CELL_PAD_CAPABILITY_ACTUATOR)) {
         pad_unlock(); return CELL_PAD_ERROR_UNSUPPORTED_GAMEPAD;
     }
     u16 lo, hi;
@@ -1946,17 +1999,17 @@ s32 cellPadSetActDirect(u32 port_no, CellPadActParam* param)
 #if PAD_BACKEND_XINPUT
     if (p_xi_set_state) {
         XINPUT_VIBRATION vib = {lo, hi};
-        const DWORD result = p_xi_set_state(port_no, &vib);
+        const DWORD result = p_xi_set_state(pad_host(port_no), &vib);
         if (result == ERROR_DEVICE_NOT_CONNECTED) { pad_unlock(); return CELL_PAD_ERROR_NO_DEVICE; }
         if (result == ERROR_SUCCESS) {
-            s_rumble[port_no].lo = lo; s_rumble[port_no].hi = hi;
+            s_rumble[pad_host(port_no)].lo = lo; s_rumble[pad_host(port_no)].hi = hi;
             pad_unlock(); return CELL_OK;
         }
     }
 #elif PAD_BACKEND_SDL2
-    if (s_sdl_controllers[port_no] && SDL_GameControllerRumble(s_sdl_controllers[port_no], lo, hi, (lo || hi) ? PAD_RUMBLE_HOLD_MS : 0) == 0) {
-        s_rumble[port_no].lo = lo; s_rumble[port_no].hi = hi;
-        s_rumble[port_no].sent_ms = (lo || hi) ? pad_now_ms() : 0;
+    if (s_sdl_controllers[pad_host(port_no)] && SDL_GameControllerRumble(s_sdl_controllers[pad_host(port_no)], lo, hi, (lo || hi) ? PAD_RUMBLE_HOLD_MS : 0) == 0) {
+        s_rumble[pad_host(port_no)].lo = lo; s_rumble[pad_host(port_no)].hi = hi;
+        s_rumble[pad_host(port_no)].sent_ms = (lo || hi) ? pad_now_ms() : 0;
         pad_unlock(); return CELL_OK;
     }
 #endif
@@ -1977,22 +2030,22 @@ s32 cellPadSetActDirect(u32 port_no, CellPadActParam* param)
     u16 lo, hi;
     pad_rumble_levels(param->motor[CELL_PAD_ACTUATOR_PARAM_SMALL],
                       param->motor[CELL_PAD_ACTUATOR_PARAM_LARGE], &lo, &hi);
-    s_rumble[port_no].lo = lo;
-    s_rumble[port_no].hi = hi;
+    s_rumble[pad_host(port_no)].lo = lo;
+    s_rumble[pad_host(port_no)].hi = hi;
 
 #if PAD_BACKEND_XINPUT
     /* XInput keeps the motors at what they were last set to: no renewal. */
-    if (s_host_state[port_no].connected) {
+    if (s_host_state[pad_host(port_no)].connected) {
         XINPUT_VIBRATION vib;
         vib.wLeftMotorSpeed  = (WORD)lo;
         vib.wRightMotorSpeed = (WORD)hi;
-        if (p_xi_set_state) p_xi_set_state((DWORD)port_no, &vib);
+        if (p_xi_set_state) p_xi_set_state((DWORD)pad_host(port_no), &vib);
     }
 #endif
 
 #if PAD_BACKEND_SDL2
     pad_lock();
-    pad_sdl_rumble_send((int)port_no);
+    pad_sdl_rumble_send((int)pad_host(port_no));
     pad_unlock();
 #endif
 

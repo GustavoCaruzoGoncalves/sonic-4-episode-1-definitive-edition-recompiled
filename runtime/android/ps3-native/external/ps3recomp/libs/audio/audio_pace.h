@@ -108,4 +108,47 @@ static inline audio_pace_decision audio_pace_decide(audio_pace_state* state, uin
     return dec;
 }
 
+/* ---------------------------------------------------------------------------
+ * Devices that pull in bursts (Android)
+ *
+ * The Android mixer empties about four blocks of the track at a time, so the
+ * queue level swings by that much every ~21 ms. Judging it at one instant, as
+ * LO and HI do, restarts the cadence at every trough and hands the guest its
+ * events in bunches it cannot answer in time. Here the lowest level seen over
+ * a window decides, and the cadence is bent by 1/16 of a period at a time:
+ * the guest never gets two events together and no block is dropped.
+ * -----------------------------------------------------------------------*/
+#define AUDIO_PACE_WINDOW_PERIODS   64U
+#define AUDIO_PACE_TRIM_STEPS       16U
+#define AUDIO_PACE_TROUGH_LO        2U
+#define AUDIO_PACE_TROUGH_HI        4U
+/* Silence queued when the device has run dry: one gap, then a full cushion,
+ * instead of a gap at every pull. */
+#define AUDIO_PACE_REFILL_BLOCKS    5U
+
+typedef struct audio_pace_trough {
+    uint32_t lowest, seen, trim_left;
+    int trim;               /* -1 earlier, +1 later */
+} audio_pace_trough;
+
+static inline void audio_pace_trough_init(audio_pace_trough* t)
+{
+    t->lowest = UINT32_MAX; t->seen = 0; t->trim_left = 0; t->trim = 0;
+}
+
+/* Once per block, with the level found before it is queued. */
+static inline void audio_pace_trough_note(audio_pace_trough* t, audio_pace_state* state, uint32_t queued_blocks)
+{
+    if (queued_blocks < t->lowest) t->lowest = queued_blocks;
+    if (t->trim_left) {
+        const uint64_t step = AUDIO_PACE_PERIOD_NUM_NS / AUDIO_PACE_PERIOD_DENOM / AUDIO_PACE_TRIM_STEPS;
+        state->anchor_ns = t->trim < 0 ? state->anchor_ns - step : state->anchor_ns + step;
+        t->trim_left--;
+    }
+    if (++t->seen < AUDIO_PACE_WINDOW_PERIODS) return;
+    t->trim = t->lowest < AUDIO_PACE_TROUGH_LO ? -1 : t->lowest > AUDIO_PACE_TROUGH_HI ? 1 : 0;
+    t->trim_left = t->trim ? AUDIO_PACE_TRIM_STEPS : 0;
+    t->seen = 0; t->lowest = UINT32_MAX;
+}
+
 #endif /* PS3RECOMP_AUDIO_PACE_H */

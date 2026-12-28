@@ -172,9 +172,7 @@ static u64            s_audio_start_us = 0;
 
 /* Mixing thread */
 static unsigned long long g_audio_dropped;   /* frames the device had no room for */
-#ifdef _WIN32
 static unsigned g_audio_holes[CELL_AUDIO_PORT_MAX];   /* AUDIO_RATE: empty blocks right after a block with sound */
-#endif
 static volatile int  s_mix_thread_running = 0;
 static thread_t      s_mix_thread;
 #ifndef _WIN32
@@ -243,7 +241,9 @@ static void audio_backend_shutdown(void)
 static void audio_backend_submit(const float* stereo_samples, u32 num_samples)
 {
     if (s_sdl_audio_dev) {
-        int result = SDL_QueueAudio(s_sdl_audio_dev, stereo_samples,
+        const int mute = getenv("PS3_MUTE") ? 1 : 0;
+        static float silence[CELL_AUDIO_BLOCK_SAMPLES * 2];
+        int result = SDL_QueueAudio(s_sdl_audio_dev, mute ? silence : stereo_samples,
                                    num_samples * 2 * sizeof(float));
 #ifdef PS3_NATIVE_STRICT
         if (result) audio_output_failed();
@@ -454,8 +454,7 @@ static void audio_backend_submit(const float* stereo_samples, u32 num_samples)
          * title still gets a working cellAudio and the device still paces
          * it, unlike PS3_NO_AUDIO, which sends the title down its no-audio
          * path. For unattended runs. */
-        static int mute = -1;
-        if (mute < 0) mute = getenv("PS3_MUTE") ? 1 : 0;
+        const int mute = getenv("PS3_MUTE") ? 1 : 0;
         memcpy(buf, stereo_samples, num_samples * 2 * sizeof(float));
         hr = s_wasapi_render->lpVtbl->ReleaseBuffer(s_wasapi_render, num_samples,
                                                   mute ? AUDCLNT_BUFFERFLAGS_SILENT : 0);
@@ -595,6 +594,35 @@ static float s_ch_peak[8];
 static unsigned s_ch_nz[8];
 
 /* Mix one block from all active ports into s_mix_buffer (stereo float) */
+#if defined(__ANDROID__)
+static u8 s_port_sounding[CELL_AUDIO_PORT_MAX];   /* the last block read ended with sound */
+
+static int audio_block_ends_with_sound(const float* src, u32 nch)
+{
+    for (u32 i = (CELL_AUDIO_BLOCK_SAMPLES - 16u) * nch; i < CELL_AUDIO_BLOCK_SAMPLES * nch; i++)
+        if (src[i] != 0.0f) return 1;
+    return 0;
+}
+
+/* 0 while a port that was sounding has not received its next block yet: the guest
+ * is late with it. Reading it now would play 5.3 ms of silence and advance the
+ * index past the block the guest is about to write. */
+static int audio_next_block_ready(void)
+{
+    int ready = 1;
+    mutex_lock(&s_audio_mutex);
+    for (int p = 0; p < CELL_AUDIO_PORT_MAX && ready; p++) {
+        const AudioPortSlot* port = &s_ports[p];
+        if (!port->in_use || !port->running || !port->buffer || !s_port_sounding[p]) continue;
+        const u32 nch = (u32)port->param.nChannel;
+        const u32 block = (u32)(port->read_index % (u32)port->param.nBlock);
+        ready = audio_block_ends_with_sound(port->buffer + block * CELL_AUDIO_BLOCK_SAMPLES * nch, nch);
+    }
+    mutex_unlock(&s_audio_mutex);
+    return ready;
+}
+#endif
+
 static void audio_mix_one_block(void)
 {
     memset(s_mix_buffer, 0, sizeof(s_mix_buffer));
@@ -682,7 +710,6 @@ static void audio_mix_one_block(void)
               rt_left--;
           } }
 
-#ifdef _WIN32   /* reported by the Windows mix thread's AUDIO_RATE */
         /* AUDIO_RATE: a block with nothing in it right after one with sound is a hole, the guest's audio engine late
          * with it (what the mix then plays is a click or a gap, whatever the device does). */
         { static int hole_on = -1; static u32 prev_nz[CELL_AUDIO_PORT_MAX];
@@ -691,8 +718,10 @@ static void audio_mix_one_block(void)
             for (u32 s2 = 0; s2 < CELL_AUDIO_BLOCK_SAMPLES * nch; s2 += 2) if (src[s2] != 0.0f) { nz = 1; break; }
             if (!nz && prev_nz[p]) g_audio_holes[p]++;
             prev_nz[p] = nz; } }
-#endif
 
+#if defined(__ANDROID__)
+        s_port_sounding[p] = (u8)audio_block_ends_with_sound(src, nch);
+#endif
         for (u32 s = 0; s < CELL_AUDIO_BLOCK_SAMPLES; s++) {
             float left, right;
             if (nch >= 2) {
@@ -920,6 +949,7 @@ static unsigned __stdcall audio_mix_thread_func(void* arg)
 static void* audio_mix_thread_func(void* arg)
 {
     (void)arg;
+    ps3_thread_name("audio mix");
     printf("[cellAudio] Mixing thread started\n");
 
     /* One block per guest audio period on the monotonic clock, the device's
@@ -936,7 +966,22 @@ static void* audio_mix_thread_func(void* arg)
     audio_pace_state pacer;
     audio_pace_init(&pacer, now_ns);
 
+#if defined(__ANDROID__)
+    /* PS3RECOMP_AUDIO_CUSHION=0: the generic queue guard, for comparison. */
+    const char* cushion_env = getenv("PS3RECOMP_AUDIO_CUSHION");
+    const int cushion = !(cushion_env && *cushion_env == '0');
+    audio_pace_trough trough;
+    audio_pace_trough_init(&trough);
+    unsigned rate_held = 0;
+#endif
     unsigned long blocks = 0; float peak = 0.0f;
+    /* AUDIO_RATE=1: every second, the blocks mixed, how often the device queue was found empty,
+     * the empty blocks the guest delivered after sound (holes), cadence restarts, and the
+     * longest gap between two mixes. */
+    const char* rate_env = getenv("AUDIO_RATE");
+    const int rate_on = rate_env && *rate_env == '1';
+    uint64_t rate_t0 = now_ns, rate_last = 0, rate_gap = 0, rate_anchor = 0;
+    unsigned rate_n = 0, rate_empty = 0, rate_hole = 0, rate_skip = 0;
     while (__atomic_load_n(&s_mix_thread_running, __ATOMIC_ACQUIRE)) {
         clock_gettime(CLOCK_MONOTONIC, &clock);
         now_ns = (uint64_t)clock.tv_sec * ns_per_second + (uint64_t)clock.tv_nsec;
@@ -950,7 +995,12 @@ static void* audio_mix_thread_func(void* arg)
         const u32 queued_blocks = has_device
             ? audio_backend_queued_samples() / CELL_AUDIO_BLOCK_SAMPLES : 0;
 
+#if defined(__ANDROID__)
+        /* With the cushion the queue level acts through the trough, not here. */
+        const audio_pace_decision dec = audio_pace_decide(&pacer, now_ns, queued_blocks, has_device != 0 && !cushion);
+#else
         const audio_pace_decision dec = audio_pace_decide(&pacer, now_ns, queued_blocks, has_device != 0);
+#endif
 
         if (dec.action == AUDIO_PACE_ACTION_SLEEP) {
 #if defined(__linux__)
@@ -967,8 +1017,44 @@ static void* audio_mix_thread_func(void* arg)
 #endif
             continue;
         }
-        if (dec.action == AUDIO_PACE_ACTION_SKIP) continue;   /* the queue is at HI */
+        if (dec.action == AUDIO_PACE_ACTION_SKIP) { rate_skip++; continue; }   /* the queue is at HI */
 
+#if defined(__ANDROID__)
+        if (cushion && has_device) {
+            /* A late guest block is waited for while the device still has sound to play. */
+            int held = 0;
+            while (audio_backend_queued_samples() > CELL_AUDIO_BLOCK_SAMPLES && !audio_next_block_ready()) {
+                const struct timespec nap = { 0, 500000 };
+                nanosleep(&nap, NULL);
+                held = 1;
+            }
+            rate_held += (unsigned)held;
+            const u32 level = audio_backend_queued_samples() / CELL_AUDIO_BLOCK_SAMPLES;
+            audio_pace_trough_note(&trough, &pacer, level);
+            if (level == 0) {
+                static const float silence[CELL_AUDIO_BLOCK_SAMPLES * 2];
+                for (u32 i = 0; i < AUDIO_PACE_REFILL_BLOCKS; i++) audio_backend_submit(silence, CELL_AUDIO_BLOCK_SAMPLES);
+            }
+        }
+#endif
+        if (rate_on) {
+            rate_n++;
+            if (has_device && queued_blocks == 0) rate_empty++;
+            if (rate_last && now_ns - rate_last > rate_gap) rate_gap = now_ns - rate_last;
+            rate_last = now_ns;
+            if (now_ns - rate_t0 >= ns_per_second) {
+                unsigned holes = 0;
+                for (int p = 0; p < CELL_AUDIO_PORT_MAX; p++) holes += g_audio_holes[p];
+                fprintf(stderr, "[audio-rate] %.1f blocks/s, queue empty %u, holes %u, skipped %u, restarts %llu, longest gap %.1f ms\n",
+                        rate_n * 1e9 / (double)(now_ns - rate_t0), rate_empty, holes - rate_hole, rate_skip,
+                        (unsigned long long)(pacer.reanchor_count - rate_anchor), rate_gap / 1e6);
+#if defined(__ANDROID__)
+                fprintf(stderr, "[audio-hold] %u late blocks waited for\n", rate_held); rate_held = 0;
+#endif
+                rate_t0 = now_ns; rate_n = rate_empty = rate_skip = 0; rate_hole = holes; rate_gap = 0;
+                rate_anchor = pacer.reanchor_count;
+            }
+        }
         audio_mix_one_block();
         audio_dump_mix();
         audio_backend_submit(s_mix_buffer, CELL_AUDIO_BLOCK_SAMPLES);
