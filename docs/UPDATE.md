@@ -1,4 +1,4 @@
-# Updating — Sonic 4 Recompiled Beta
+# Updating — Sonic 4 Recompiled
 
 The launcher checks GitHub Releases, compares the installed version and downloads only the artifact for the format in use.
 
@@ -23,6 +23,14 @@ The updater does not write to protected directories without authorization.
 ## Android
 
 The app downloads the APK, checks SHA-256 and the signature, and opens the system installer. Android asks for confirmation. If the signature is incompatible, the update stops and the installed version remains.
+
+## From a beta
+
+The betas offer 1.0.0 like any other update. From 1.0.0 on, the launcher looks only for stable releases; experimental ones can be turned on in Settings.
+
+## Nintendo Switch
+
+The launcher can tell that there is a new version, but does not install it. Copy the `switch` folder of the new ZIP over the old one.
 
 ## Preserved data
 

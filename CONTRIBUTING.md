@@ -1,7 +1,6 @@
 # Contributing
 
-Thanks for helping. This is a Beta; bug reports with logs are the most useful
-contribution right now.
+Thanks for helping. Bug reports with logs are the most useful contribution.
 
 ## Hard rules
 
@@ -26,15 +25,16 @@ the release version, what you did, what happened, and the logs:
 
 - Windows: launcher "Logs & Diagnostics" → export the diagnostic ZIP (it never
   contains `.rap` files or keys).
-- Android: home screen → "View log" → "Copy".
+- Android and Switch: the same page of the launcher. On the Switch the ZIP is saved in
+  `/switch/Sonic4Recompiled/game/Launcher/`.
 
 ## Code
 
 - Match the style of the file you edit. Rust: `cargo fmt` and `cargo clippy` clean
   for new code. C/C++: follow the surrounding file.
-- Runtime changes go into both `runtime/windows/ps3-native` and
-  `runtime/android/ps3-native` when they apply to both; note it in the pull request
-  if they do not.
+- New runtime code that applies to every platform goes into `runtime/common`. Changes to the
+  vendored trees go into `runtime/{windows,linux,android}/ps3-native` when they apply to each;
+  note it in the pull request if they do not.
 - If you regenerate the AOT inputs or change the toolchain, update
   `runtime/windows/sonic4/expected_hashes.json` in the same pull request and explain why.
 - Test what you change on real hardware and list exactly what you tested. Do not

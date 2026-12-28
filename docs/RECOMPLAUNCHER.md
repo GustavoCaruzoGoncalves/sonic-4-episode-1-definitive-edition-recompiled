@@ -64,8 +64,7 @@ Those values stay outside the repository.
 | Android | `Sonic4-Recompiled-Android-ARM64-v*.apk` |
 
 The Windows setup `.exe`, the `.deb`, the `.rpm` and `SHA256SUMS.txt` are not
-RecompLauncher downloads. The store listing has to name the Beta files; the
-older Alpha names no longer match the current release.
+RecompLauncher downloads. The store listing has to match the names of the current release.
 
 ## Install and setup flow
 
@@ -124,10 +123,9 @@ folder, and only to RecompLauncher.
 ## Known limitations
 
 - Only the EU edition is supported.
-- Online / PSN features do not work.
 - There is no verified Redump CRC list, so the JSON does not declare `dumps`.
 - Mods are not supported.
-- Store listing changes for Beta filenames, Linux and the Easy Setup ticks
+- Store listing changes for filenames, Linux and the Easy Setup ticks
   depend on RecompLauncher review after the matching release is published.
 - Easy Setup, launcher settings and save backups appear for players only after
   that review accepts a release that contains `recomplauncher.json`.
