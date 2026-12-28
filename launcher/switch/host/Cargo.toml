@@ -1,0 +1,29 @@
+[package]
+name = "sonic4-launcher-switch"
+version = "0.1.0"
+edition = "2021"
+description = "The launcher's loop on the Nintendo Switch: input, egui and OpenGL ES"
+license = "MIT"
+publish = false
+
+# Its own workspace: nothing here is built with the desktop or the Android launcher.
+[workspace]
+
+[lib]
+name = "sonic4_launcher_switch"
+crate-type = ["staticlib"]
+
+[dependencies]
+sonic4-launcher = { path = "../.." }
+nx-eframe = { path = "../eframe" }
+egui = { version = "0.38.1", default-features = false }
+egui_glow = { version = "0.38.1", default-features = false }
+glow = "0.17"
+
+[profile.release]
+opt-level = 3
+# The linker drops what is not used; this keeps a build short.
+lto = false
+codegen-units = 16
+panic = "abort"
+debug = 1
