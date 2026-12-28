@@ -1,10 +1,23 @@
 package com.sonic4recomp;
 
+import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.os.Process;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.view.DisplayCutout;
 import android.view.Display;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.View;
@@ -13,15 +26,32 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.RelativeLayout;
+import android.widget.TextView;
 
 import org.libsdl.app.SDLActivity;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.Scanner;
 
 /**
  * Hosts the native runtime (libmain.so). Runs in its own ":game" process
  * because the runtime cannot be started twice in one process.
+ *
+ * Hosts the touch control overlay with customizable layout.
  */
 public class Sonic4Activity extends SDLActivity {
-    private TouchControlsView controls;
+    static final String ACTION_STOP = "com.sonic4recomp.STOP_GAME";
+    private static final int SETTINGS_BUTTON_SIZE_DP = 44;
+    /** Right edge of that button, with a little room. */
+    static final int SETTINGS_BUTTON_END_DP = 8 + SETTINGS_BUTTON_SIZE_DP + 4;
+
+    public static TouchControlsView sControlsView;
+    private BroadcastReceiver stopReceiver;
+    private BroadcastReceiver powerReceiver;
+    private AlertDialog menu;
+    private PerfOverlay overlay;
 
     @Override
     protected String[] getLibraries() {
@@ -35,101 +65,275 @@ public class Sonic4Activity extends SDLActivity {
 
     @Override
     protected String[] getArguments() {
-        return new String[] { GameInstall.elf(this).getAbsolutePath() };
+        return new String[] { new File(getFilesDir(), "EBOOT.elf").getAbsolutePath() };
     }
+
+    private int displayHz = 60, voteHz = 60;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        if (!GameInstall.isInstalled(this)) {
+        // The launcher validates and prepares the game before starting this activity; this
+        // only covers Android restoring it after the files were removed.
+        if (!new File(getFilesDir(), "EBOOT.elf").isFile()) {
             super.onCreate(savedInstanceState);
             finish();
             return;
         }
         super.onCreate(savedInstanceState);
+        SessionTracker.start(this);
+        listenForStop();
+        overlay = new PerfOverlay(this, (ViewGroup) getContentView());
+        reportCutout();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         applyImmersive();
-        prefer60Hz();
+        applyDisplayMode();
         lockSurfaceFrameRate();
         View content = getContentView();
         if (content instanceof ViewGroup) {
-            controls = new TouchControlsView(this);
-            ((ViewGroup) content).addView(controls, new ViewGroup.LayoutParams(
+            ((ViewGroup) content).setMotionEventSplittingEnabled(true);
+            TouchControlsConfig config = TouchControlsConfig.load(this);
+            sControlsView = new TouchControlsView(this, config);
+            ((ViewGroup) content).addView(sControlsView, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            sControlsView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> overlay.updateInsets());
+
+            // Overlay settings button (top-right corner)
+            addSettingsButton((ViewGroup) content);
         }
         getWindow().getDecorView().post(this::applyImmersive);
+        // SECURITY: Removed FLAG_SECURE in TouchControlsView to test touch pass-through
+    }
+
+    /** Lets the launcher, which runs in another process, close the game cleanly. */
+    private void listenForStop() {
+        stopReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                finish();
+            }
+        };
+        IntentFilter filter = new IntentFilter(ACTION_STOP);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(stopReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(stopReceiver, filter);
+        }
+        powerReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                reportPowerSave();
+            }
+        };
+        registerReceiver(powerReceiver, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
+        reportPowerSave();
+    }
+
+    /** Battery saver holds the clocks down: the automatic resolution then does not climb. */
+    private void reportPowerSave() {
+        PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+        nativeSetPowerSave(power != null && power.isPowerSaveMode());
+    }
+
+    /** Back opens a menu; the game itself would swallow the key. Gamepads keep theirs. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
+                && !event.isFromSource(InputDevice.SOURCE_GAMEPAD)
+                && !event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) showGameMenu();
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (overlay != null) overlay.watch(event);
+        return super.dispatchTouchEvent(event);
+    }
+
+    private void showGameMenu() {
+        if (menu != null && menu.isShowing()) return;
+        Context texts = TouchControlsSettingsActivity.localized(this, getIntent());
+        CharSequence[] items = {
+                texts.getString(R.string.game_resume),
+                texts.getString(PerfOverlay.nativeVisible() ? R.string.overlay_hide : R.string.overlay_show),
+                texts.getString(R.string.touch_title),
+                texts.getString(R.string.game_launcher),
+                texts.getString(R.string.game_quit),
+        };
+        menu = new AlertDialog.Builder(this, R.style.LauncherDialog)
+                .setItems(items, (dialog, which) -> {
+                    if (which == 1) overlay.toggle();
+                    else if (which == 2) openTouchSettings();
+                    else if (which == 3) startActivity(new Intent(this, LauncherActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+                    else if (which == 4) finish();
+                })
+                .create();
+        menu.show();
+    }
+
+    private void openTouchSettings() {
+        startActivity(new Intent(this, TouchControlsSettingsActivity.class)
+                .putExtra(TouchControlsSettingsActivity.EXTRA_LANGUAGE,
+                        getIntent().getStringExtra(TouchControlsSettingsActivity.EXTRA_LANGUAGE)));
+    }
+
+    private void addSettingsButton(ViewGroup root) {
+        int sizeDp = SETTINGS_BUTTON_SIZE_DP;
+        int sizePx = (int) (sizeDp * getResources().getDisplayMetrics().density);
+        TextView btn = new TextView(this);
+        btn.setText("HUD");
+        btn.setTextColor(0xFFFFD740);
+        btn.setTextSize(11);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackgroundColor(0xAA16213A);
+        btn.setElevation(8);
+        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(sizePx, sizePx);
+        lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+        lp.addRule(RelativeLayout.ALIGN_PARENT_START);
+        lp.setMargins(dp(8), dp(24), dp(8), dp(8));
+        btn.setLayoutParams(lp);
+        btn.setContentDescription(TouchControlsSettingsActivity.localized(this, getIntent())
+                .getString(R.string.touch_title));
+        btn.setOnClickListener(v -> openTouchSettings());
+        btn.setOnLongClickListener(v -> {
+            // Quick toggle edit mode
+            if (sControlsView != null) {
+                boolean editing = !sControlsView.isEditMode();
+                sControlsView.setEditMode(editing);
+                TouchControlsConfig cfg = sControlsView.getConfig();
+                cfg.editEnabled = editing;
+                cfg.save(Sonic4Activity.this);
+                btn.setText(editing ? "DONE" : "HUD");
+                btn.setBackgroundColor(editing ? 0xDD8A5A00 : 0xAA16213A);
+                sControlsView.saveConfig();
+            }
+            return true;
+        });
+        root.addView(btn);
+    }
+
+    public static TouchControlsView getControlsView() {
+        return sControlsView;
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         applyImmersive();
-        prefer60Hz();
+        applyDisplayMode();
+        if (sControlsView != null) sControlsView.invalidate();
+        if (overlay != null) {
+            overlay.updateInsets();   // the buttons may have been moved
+            overlay.resume();
+        }
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) applyImmersive();
-        else if (controls != null) controls.releaseAll();
+        else if (sControlsView != null) sControlsView.releaseAll();
     }
 
     @Override
     protected void onPause() {
-        if (controls != null) controls.releaseAll();
+        if (sControlsView != null) {
+            sControlsView.releaseAll();
+            sControlsView.saveConfig();
+        }
+        if (overlay != null) overlay.pause();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
         boolean finishing = isFinishing();
+        SessionTracker.end(this);
+        if (stopReceiver != null) unregisterReceiver(stopReceiver);
+        if (powerReceiver != null) unregisterReceiver(powerReceiver);
+        if (overlay != null) overlay.close();
+        if (menu != null) menu.dismiss();
         super.onDestroy();
-        // The guest has no clean shutdown path; end the game process with the activity.
         if (finishing) Process.killProcess(Process.myPid());
     }
 
-    private void prefer60Hz() {
+    /** PS3RECOMP_FPS_LIMIT as the runtime will read it: 0 is unlimited, 60 when absent. */
+    private int fpsLimit() {
+        int limit = 60;
+        for (File root : new File[] {getFilesDir(), getExternalFilesDir(null)}) {
+            if (root == null) continue;
+            try (Scanner lines = new Scanner(new File(root, "bench.env"), "UTF-8")) {
+                while (lines.hasNextLine()) {
+                    String line = lines.nextLine().trim();
+                    if (line.startsWith("PS3RECOMP_FPS_LIMIT="))
+                        limit = Integer.parseInt(line.substring(line.indexOf('=') + 1).trim());
+                }
+            } catch (IOException | NumberFormatException ignored) {
+                // No file or no usable value: keep what we have.
+            }
+        }
+        return limit;
+    }
+
+    /**
+     * Picks the display mode for the chosen frame rate limit: the slowest one that
+     * covers it, or the fastest one there is. The runtime presents no faster than
+     * that; the game's own speed does not depend on it.
+     */
+    private void applyDisplayMode() {
         Display display = Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay();
         if (display == null) return;
+        int limit = fpsLimit();
+        float wanted = limit <= 0 ? Float.MAX_VALUE : Math.max(limit, 60);
         Display.Mode best = null;
-        for (Display.Mode mode : display.getSupportedModes()) {
-            if (Math.abs(mode.getRefreshRate() - 60f) > 1.5f) continue;
-            if (best == null || mode.getPhysicalWidth() * mode.getPhysicalHeight()
-                    > best.getPhysicalWidth() * best.getPhysicalHeight())
-                best = mode;
-        }
+        for (Display.Mode mode : display.getSupportedModes())
+            if (best == null || betterMode(mode, best, wanted)) best = mode;
         if (best == null) return;
+        displayHz = Math.max(60, Math.round(best.getRefreshRate()));
+        voteHz = limit <= 0 ? displayHz : Math.min(Math.max(limit, 60), displayHz);
+        try {
+            Os.setenv("PS3RECOMP_DISPLAY_HZ", Integer.toString(displayHz), true);
+        } catch (ErrnoException ignored) {
+            // The runtime then uses the limit as it is.
+        }
         WindowManager.LayoutParams params = getWindow().getAttributes();
         params.preferredDisplayModeId = best.getModeId();
         getWindow().setAttributes(params);
         if (Build.VERSION.SDK_INT >= 35) getWindow().setFrameRateBoostOnTouchEnabled(false);
     }
 
-    // preferredDisplayModeId only fixes the base mode; without a vote on the
-    // game surface SurfaceFlinger's content heuristic may still pick 120 Hz.
+    private static boolean betterMode(Display.Mode a, Display.Mode b, float wanted) {
+        float ra = a.getRefreshRate(), rb = b.getRefreshRate();
+        if (Math.abs(ra - rb) > 1.5f) {
+            boolean coversA = ra >= wanted - 1.5f, coversB = rb >= wanted - 1.5f;
+            if (coversA != coversB) return coversA;
+            return coversA ? ra < rb : ra > rb;
+        }
+        return a.getPhysicalWidth() * a.getPhysicalHeight() > b.getPhysicalWidth() * b.getPhysicalHeight();
+    }
+
     private void lockSurfaceFrameRate() {
         if (Build.VERSION.SDK_INT < 30 || mSurface == null) return;
         mSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
-            @Override
-            public void surfaceCreated(SurfaceHolder holder) { voteFrameRate(holder); }
-
-            @Override
-            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+            @Override public void surfaceCreated(SurfaceHolder holder) { voteFrameRate(holder); }
+            @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
                 voteFrameRate(holder);
             }
-
-            @Override
-            public void surfaceDestroyed(SurfaceHolder holder) {}
+            @Override public void surfaceDestroyed(SurfaceHolder holder) {}
         });
     }
 
-    private static void voteFrameRate(SurfaceHolder holder) {
+    private void voteFrameRate(SurfaceHolder holder) {
         Surface surface = holder.getSurface();
         if (surface == null || !surface.isValid()) return;
         if (Build.VERSION.SDK_INT >= 31)
-            surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+            surface.setFrameRate(voteHz, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
                     Surface.CHANGE_FRAME_RATE_ALWAYS);
         else
-            surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+            surface.setFrameRate(voteHz, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
     }
 
     private void applyImmersive() {
@@ -155,5 +359,31 @@ public class Sonic4Activity extends SDLActivity {
                         | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
+    /**
+     * Tells the renderer how much of each side the camera cutout covers. The scene still fills
+     * the whole display; only the HUD is kept clear. Also called when the phone is turned over.
+     */
+    private void reportCutout() {
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
+            DisplayCutout cutout = insets.getDisplayCutout();
+            int left = cutout == null ? 0 : cutout.getSafeInsetLeft();
+            int right = cutout == null ? 0 : cutout.getSafeInsetRight();
+            nativeSetCutout(left, right);
+            overlay.setCutout(left, right);
+            return view.onApplyWindowInsets(insets);
+        });
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
     static native void nativeSetPad(int buttons, int lx, int ly);
+
+    /** Look of the on-screen buttons * 2, plus 1 while a controller is in use; -1 before the game reads input. */
+    static native int nativeButtonLook();
+
+    private static native void nativeSetPowerSave(boolean on);
+
+    private static native void nativeSetCutout(int left, int right);
 }

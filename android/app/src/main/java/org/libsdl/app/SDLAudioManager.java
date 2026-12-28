@@ -220,7 +220,12 @@ public class SDLAudioManager {
         } else {
             minBufferSize = AudioTrack.getMinBufferSize(sampleRate, channelConfig, audioFormat);
         }
+        final int requestedFrames = desiredFrames;
         desiredFrames = Math.max(desiredFrames, (minBufferSize + frameSize - 1) / frameSize);
+
+        // The minimum sizes the track. SDL is still told the block it asked for: given the
+        // minimum (some 40 ms) it would take that much from the game's queue in one write and
+        // fill with silence whatever the queue did not hold.
 
         int[] results = new int[4];
 
@@ -275,7 +280,7 @@ public class SDLAudioManager {
             results[1] = mAudioTrack.getAudioFormat();
             results[2] = mAudioTrack.getChannelCount();
         }
-        results[3] = desiredFrames;
+        results[3] = isCapture ? desiredFrames : requestedFrames;
 
         Log.v(TAG, "Opening " + (isCapture ? "capture" : "playback") + ", got " + results[3] + " frames of " + results[2] + " channel " + getAudioFormatString(results[1]) + " audio at " + results[0] + " Hz");
 

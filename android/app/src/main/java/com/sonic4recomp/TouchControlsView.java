@@ -4,237 +4,688 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RectF;
-import android.util.SparseIntArray;
+import android.os.SystemClock;
+import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.ViewTreeObserver;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Landscape virtual pad. Pointer ids are tracked separately so a direction
- * can stay held while another finger presses jump. Touches that miss every
- * control fall through to the game surface.
+ * Main touch controls overlay view.
+ *
+ * Orchestrates all control elements (D-Pad/Analog + buttons), manages
+ * multitouch input distribution, safe area insets, and publishes
+ * combined input to the native game via JNI.
+ *
+ * Correctly uses CELL_PAD_CTRL_* button bitmasks.
  */
 public class TouchControlsView extends View {
-    static final int START = 1 << 3;
-    static final int UP = 1 << 4;
-    static final int RIGHT = 1 << 5;
-    static final int DOWN = 1 << 6;
-    static final int LEFT = 1 << 7;
-    static final int TRIANGLE = 1 << 12;
-    static final int CIRCLE = 1 << 13;
-    static final int CROSS = 1 << 14;
+    // ---- CELL_PAD_CTRL button bits (matches cellPad.h) ----
+    static final int SELECT  = 1 << 0;   // 1
+    static final int START   = 1 << 3;   // 8
+    static final int UP      = 1 << 4;   // 16
+    static final int RIGHT   = 1 << 5;   // 32
+    static final int DOWN    = 1 << 6;   // 64
+    static final int LEFT    = 1 << 7;   // 128
+    static final int L1      = 1 << 8;   // 256
+    static final int R1      = 1 << 9;   // 512
+    static final int L2      = 1 << 10;  // 1024
+    static final int R2      = 1 << 11;  // 2048
+    static final int TRIANGLE = 1 << 12; // 4096
+    static final int CIRCLE   = 1 << 13; // 8192
+    static final int CROSS    = 1 << 14; // 16384
+    static final int SQUARE   = 1 << 15; // 32768
 
-    static final int ZONE_NONE = 0;
-    static final int ZONE_DPAD = 1;
-    static final int ZONE_CROSS = 2;
-    static final int ZONE_CIRCLE = 3;
-    static final int ZONE_START = 4;
-    static final int ZONE_TRIANGLE = 6;
+    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path triPath = new Path();
-    private final SparseIntArray pointers = new SparseIntArray();
+    private final List<TouchControlElement> elements = new ArrayList<>(8);
 
-    private float dpadX, dpadY, dpadR;
-    private float crossX, crossY, circleX, circleY, triangleX, triangleY, buttonR;
-    private final RectF start = new RectF();
-    private int buttons;
-    private int dpadPointer = -1;
+    private TouchControlsConfig config;
+    private String layoutMode = TouchControlsConfig.MODE_DPAD;
+    private int globalOpacity = 200;
+    private boolean editMode = false;
 
-    public TouchControlsView(Context context) {
-        super(context);
-        setClickable(false);
-        setFocusable(false);
-        fill.setStyle(Paint.Style.FILL);
-        stroke.setStyle(Paint.Style.STROKE);
-        stroke.setColor(Color.WHITE);
-        stroke.setStrokeJoin(Paint.Join.ROUND);
-        stroke.setStrokeCap(Paint.Cap.ROUND);
-        text.setColor(Color.WHITE);
-        text.setTextAlign(Paint.Align.CENTER);
+    // Look: which pictures, and whether they are out of the way while a controller plays.
+    private static final long LOOK_EVERY_MS = 100, SHOWN_AFTER_TOUCH_MS = 3000;
+    private int design = ButtonLook.CLASSIC;
+    private boolean away;
+    private long lastTouch;
+    private final Runnable lookRunnable = this::look;
+
+    // Safe area insets
+    private float insetLeft, insetTop, insetRight, insetBottom;
+    private float usableWidth, usableHeight;
+    private float usableLeft, usableTop;
+
+    // Edit mode state
+    private TouchControlElement draggingElement;
+    private float dragStartX, dragStartY;
+    private float dragStartRelX, dragStartRelY;
+    private boolean pinching;
+    private float pinchStartDist;
+    private float pinchStartScale;
+    private TouchControlElement pinchElement;
+    private int editPointer1 = -1;
+    private int editPointer2 = -1;
+
+    // Combined output state
+    private int combinedButtons;
+    private int combinedLx, combinedLy;
+    private final Runnable saveRunnable = this::saveConfig;
+
+    public TouchControlsView(Context context, AttributeSet attrs) {
+        this(context, attrs, 0);
     }
 
-    public void releaseAll() {
-        pointers.clear();
-        dpadPointer = -1;
-        buttons = 0;
-        Sonic4Activity.nativeSetPad(0, 128, 128);
+    public TouchControlsView(Context context, AttributeSet attrs, int defStyle) {
+        super(context, attrs, defStyle);
+        init();
+    }
+
+    public TouchControlsView(Context context, TouchControlsConfig config) {
+        super(context);
+        this.config = config != null ? config : new TouchControlsConfig();
+        this.layoutMode = this.config.layoutMode;
+        this.globalOpacity = this.config.globalOpacity;
+        this.editMode = this.config.editEnabled;
+        init();
+        applyConfig();
+        requestLayout();
+    }
+
+    private void init() {
+        setClickable(false);
+        setFocusable(false);
+        setFocusableInTouchMode(false);
+
+        fillPaint.setStyle(Paint.Style.FILL);
+        strokePaint.setStyle(Paint.Style.STROKE);
+        strokePaint.setColor(Color.WHITE);
+        strokePaint.setStrokeJoin(Paint.Join.ROUND);
+        strokePaint.setStrokeCap(Paint.Cap.ROUND);
+        textPaint.setColor(Color.WHITE);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setFakeBoldText(true);
+
+        setWillNotDraw(false);
+
+        // Handle safe area insets
+        ViewTreeObserver vto = getViewTreeObserver();
+        vto.addOnGlobalLayoutListener(() -> updateInsets());
+        setOnApplyWindowInsetsListener((view, insets) -> {
+            updateInsets(insets);
+            return insets;
+        });
+
+        design = ButtonLook.load(getContext()).touch;
+    }
+
+    // ---- Look ----
+
+    int getDesign() { return design; }
+
+    void setDesign(int design) {
+        if (this.design == design) return;
+        this.design = design;
         invalidate();
     }
 
+    /** Follows what the runtime says is in use. Touching the screen brings the controls back at once. */
+    private void look() {
+        int state = Sonic4Activity.nativeButtonLook();
+        if (state >= 0) {
+            setDesign(state >> 1);
+            boolean controller = (state & 1) != 0;
+            show(!controller || editMode || SystemClock.uptimeMillis() < lastTouch + SHOWN_AFTER_TOUCH_MS);
+        }
+        postDelayed(lookRunnable, LOOK_EVERY_MS);
+    }
+
+    /** Transparent, not gone: the first touch still presses the button that is under it. */
+    private void show(boolean shown) {
+        if (away != shown) return;
+        away = !shown;
+        animate().cancel();
+        if (shown) setAlpha(1f);
+        else animate().alpha(0f).setDuration(200);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        post(lookRunnable);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(lookRunnable);
+        super.onDetachedFromWindow();
+    }
+
+    // ---- Configuration ----
+
+    public TouchControlsConfig getConfig() { return config; }
+
+    public void setConfig(TouchControlsConfig cfg) {
+        this.config = cfg != null ? cfg : new TouchControlsConfig();
+        this.layoutMode = this.config.layoutMode;
+        this.globalOpacity = this.config.globalOpacity;
+        this.editMode = this.config.editEnabled;
+        applyConfig();
+        invalidate();
+    }
+
+    public void saveConfig() {
+        removeCallbacks(saveRunnable);
+        if (config != null) {
+            collectElementConfigs();
+            config.save(getContext());
+        }
+    }
+
+    private void scheduleSave() {
+        removeCallbacks(saveRunnable);
+        postDelayed(saveRunnable, 400);
+    }
+
+    private void applyConfig() {
+        elements.clear();
+        if (config == null) config = new TouchControlsConfig();
+        layoutMode = TouchControlsConfig.MODE_ANALOG.equals(config.layoutMode)
+                ? TouchControlsConfig.MODE_ANALOG : TouchControlsConfig.MODE_DPAD;
+
+        if (layoutMode.equals(TouchControlsConfig.MODE_ANALOG)) {
+            TouchAnalog analog = new TouchAnalog(this, TouchControlsConfig.ID_ANALOG);
+            TouchControlsConfig.ButtonConfig ac = config.getButtonConfig(TouchControlsConfig.ID_ANALOG);
+            if (ac != null) analog.applyConfig(ac);
+            elements.add(analog);
+        } else {
+            TouchDpad dpad = new TouchDpad(this, TouchControlsConfig.ID_DPAD);
+            TouchControlsConfig.ButtonConfig dc = config.getButtonConfig(TouchControlsConfig.ID_DPAD);
+            if (dc != null) dpad.applyConfig(dc);
+            elements.add(dpad);
+        }
+
+        addButton(TouchControlsConfig.ID_JUMP);
+        addButton(TouchControlsConfig.ID_ACTION);
+        addButton(TouchControlsConfig.ID_B);
+        addButton(TouchControlsConfig.ID_PAUSE);
+        addButton(TouchControlsConfig.ID_SUPER);
+        layoutElements();
+        publishInput();
+    }
+
+    private void addButton(int id) {
+        TouchButton btn = new TouchButton(this, id);
+        TouchControlsConfig.ButtonConfig bc = config.getButtonConfig(id);
+        if (bc != null) btn.applyConfig(bc);
+        elements.add(btn);
+    }
+
+    private void collectElementConfigs() {
+        if (config == null) return;
+        config.layoutMode = layoutMode;
+        config.globalOpacity = globalOpacity;
+        config.editEnabled = editMode;
+        for (TouchControlElement el : elements) {
+            config.setButtonConfig(el.getId(), el.toConfig());
+        }
+    }
+
+    public void setLayoutMode(String mode) {
+        String selectedMode = TouchControlsConfig.MODE_ANALOG.equals(mode)
+                ? TouchControlsConfig.MODE_ANALOG : TouchControlsConfig.MODE_DPAD;
+        if (selectedMode.equals(layoutMode)) return;
+        releaseAll();
+        this.layoutMode = selectedMode;
+        if (config != null) config.layoutMode = selectedMode;
+        applyConfig();
+        requestLayout();
+        scheduleSave();
+    }
+
+    public String getLayoutMode() { return layoutMode; }
+
+    public void setGlobalOpacity(int opacity) {
+        this.globalOpacity = Math.max(0, Math.min(255, opacity));
+        if (config != null) config.globalOpacity = globalOpacity;
+        invalidate();
+        scheduleSave();
+    }
+
+    public int getGlobalOpacity() { return globalOpacity; }
+
+    public int getElementOpacity(int id) {
+        TouchControlsConfig.ButtonConfig button = config == null ? null : config.getButtonConfig(id);
+        return button == null ? 255 : button.opacity;
+    }
+
+    public void setElementOpacity(int id, int opacity) {
+        TouchControlsConfig.ButtonConfig button = config == null ? null : config.getButtonConfig(id);
+        if (button == null) return;
+        button.opacity = Math.max(0, Math.min(255, opacity));
+        for (TouchControlElement element : elements) {
+            if (element.getId() == id) element.setOpacity(button.opacity);
+        }
+        invalidate();
+        scheduleSave();
+    }
+
+    public void setEditMode(boolean editing) {
+        if (editMode == editing) return;
+        this.editMode = editing;
+        if (config != null) config.editEnabled = editing;
+        releaseAll();
+        invalidate();
+        scheduleSave();
+    }
+
+    public boolean isEditMode() { return editMode; }
+
+    public void resetToDefaults() {
+        if (config != null) config.resetToDefaults();
+        layoutMode = TouchControlsConfig.MODE_DPAD;
+        globalOpacity = 200;
+        editMode = false;
+        applyConfig();
+        requestLayout();
+        invalidate();
+        scheduleSave();
+    }
+
+    // ---- Layout ----
+
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        float aspect = 16f / 9f;
-        float cw, ch, left, top;
-        if (h > 0 && (float) w / (float) h > aspect) {
-            ch = h;
-            cw = h * aspect;
-            left = (w - cw) * 0.5f;
-            top = 0f;
-        } else {
-            cw = w;
-            ch = w / aspect;
-            left = 0f;
-            top = (h - ch) * 0.5f;
+        updateInsets();
+        layoutElements();
+    }
+
+    private void updateInsets() {
+        updateInsets(getRootWindowInsets());
+    }
+
+    private void updateInsets(WindowInsets insets) {
+        insetLeft = insetTop = insetRight = insetBottom = 0;
+        if (insets != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            android.graphics.Insets bars =
+                    insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars());
+            android.graphics.Insets cutout = insets.getInsets(WindowInsets.Type.displayCutout());
+            insetLeft = Math.max(bars.left, cutout.left);
+            insetTop = Math.max(bars.top, cutout.top);
+            insetRight = Math.max(bars.right, cutout.right);
+            insetBottom = Math.max(bars.bottom, cutout.bottom);
+        } else if (insets != null) {
+            insetLeft = insets.getSystemWindowInsetLeft();
+            insetTop = insets.getSystemWindowInsetTop();
+            insetRight = insets.getSystemWindowInsetRight();
+            insetBottom = insets.getSystemWindowInsetBottom();
+            if (insets.getDisplayCutout() != null) {
+                insetLeft = Math.max(insetLeft, insets.getDisplayCutout().getSafeInsetLeft());
+                insetTop = Math.max(insetTop, insets.getDisplayCutout().getSafeInsetTop());
+                insetRight = Math.max(insetRight, insets.getDisplayCutout().getSafeInsetRight());
+                insetBottom = Math.max(insetBottom, insets.getDisplayCutout().getSafeInsetBottom());
+            }
         }
-        float m = Math.min(cw, ch);
-        dpadR = m * 0.13f;
-        buttonR = m * 0.062f;
-        dpadX = left + dpadR + m * 0.06f;
-        dpadY = top + ch - dpadR - m * 0.08f;
-        crossX = left + cw - buttonR - m * 0.07f;
-        crossY = top + ch - buttonR - m * 0.10f;
-        circleX = crossX - buttonR * 2.4f;
-        circleY = crossY - buttonR * 1.6f;
-        triangleX = crossX;
-        triangleY = crossY - buttonR * 3.1f;
-        float barH = buttonR * 1.05f;
-        start.set(left + cw - buttonR * 4.6f, top + m * 0.05f,
-                  left + cw - m * 0.05f, top + m * 0.05f + barH);
-        text.setTextSize(buttonR * 0.55f);
+        usableLeft = insetLeft;
+        usableTop = insetTop;
+        usableWidth = Math.max(0, getWidth() - insetLeft - insetRight);
+        usableHeight = Math.max(0, getHeight() - insetTop - insetBottom);
+        layoutElements();
     }
 
-    private int hit(float x, float y) {
-        if (dist(x, y, dpadX, dpadY) <= dpadR * 1.15f) return ZONE_DPAD;
-        if (dist(x, y, crossX, crossY) <= buttonR * 1.25f) return ZONE_CROSS;
-        if (dist(x, y, circleX, circleY) <= buttonR * 1.25f) return ZONE_CIRCLE;
-        if (dist(x, y, triangleX, triangleY) <= buttonR * 1.25f) return ZONE_TRIANGLE;
-        if (start.contains(x, y)) return ZONE_START;
-        return ZONE_NONE;
+    private void layoutElements() {
+        if (usableWidth < 1 || usableHeight < 1) return;
+        float baseSize = Math.min(usableWidth, usableHeight);
+
+        for (TouchControlElement el : elements) {
+            float relX = el.getRelX();
+            float relY = el.getRelY();
+            el.layout(usableLeft, usableTop, usableWidth, usableHeight, baseSize);
+            clampElementPosition(el);
+            el.layout(usableLeft, usableTop, usableWidth, usableHeight, baseSize);
+            // Only the drawing is limited to this screen. Keeping the limited position would
+            // save it, and a moment in portrait would move the player's buttons for good.
+            el.setRelX(relX);
+            el.setRelY(relY);
+        }
     }
 
-    private static float dist(float x, float y, float cx, float cy) {
-        float dx = x - cx, dy = y - cy;
-        return (float) Math.sqrt(dx * dx + dy * dy);
+    private void clampElementPosition(TouchControlElement element) {
+        float marginX = Math.min(0.5f, (element.getBoundsRight() - element.getCenterX()) / usableWidth);
+        float marginY = Math.min(0.5f, (element.getBoundsBottom() - element.getCenterY()) / usableHeight);
+        element.setRelX(Math.max(marginX, Math.min(1.0f - marginX, element.getRelX())));
+        element.setRelY(Math.max(marginY, Math.min(1.0f - marginY, element.getRelY())));
     }
+
+    // ---- Input Handling ----
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
-        int index = event.getActionIndex();
-        int id = event.getPointerId(index);
+        lastTouch = SystemClock.uptimeMillis();
+        show(true);
+
+        // Edit mode: handle drag/pinch
+        if (editMode) {
+            handleEditTouch(event, action);
+            return true;
+        }
+
+        // Normal mode: distribute to elements
         switch (action) {
-            case MotionEvent.ACTION_DOWN:
-            case MotionEvent.ACTION_POINTER_DOWN: {
-                int zone = hit(event.getX(index), event.getY(index));
-                if (zone == ZONE_NONE && action == MotionEvent.ACTION_DOWN && pointers.size() == 0)
-                    return false;
-                if (zone != ZONE_NONE) pointers.put(id, zone);
-                if (zone == ZONE_DPAD) dpadPointer = id;
-                break;
+            case MotionEvent.ACTION_DOWN: {
+                int idx = event.getActionIndex();
+                float x = event.getX(idx);
+                float y = event.getY(idx);
+                TouchControlElement hit = findElementAt(x, y);
+                if (hit != null) {
+                    hit.onTouchEvent(event, action, idx, x, y);
+                    invalidate();
+                    return true;
+                }
+                return false;
             }
-            case MotionEvent.ACTION_MOVE:
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                int idx = event.getActionIndex();
+                float x = event.getX(idx);
+                float y = event.getY(idx);
+                TouchControlElement hit = findElementAt(x, y);
+                if (hit != null) {
+                    hit.onTouchEvent(event, action, idx, x, y);
+                    invalidate();
+                    return true;
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                boolean anyTracking = false;
                 for (int i = 0; i < event.getPointerCount(); i++) {
                     int pid = event.getPointerId(i);
-                    if (pointers.get(pid, ZONE_NONE) == ZONE_DPAD)
-                        dpadPointer = pid;
+                    for (TouchControlElement el : elements) {
+                        if (el.pointerId == pid) {
+                            el.onTouchEvent(event, MotionEvent.ACTION_MOVE, i,
+                                           event.getX(i), event.getY(i));
+                            anyTracking = true;
+                        }
+                    }
                 }
-                break;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_POINTER_UP:
-                pointers.delete(id);
-                if (dpadPointer == id) dpadPointer = -1;
-                break;
+                if (anyTracking) {
+                    publishInput();
+                    invalidate();
+                    return true;
+                }
+                return true;
+            }
             case MotionEvent.ACTION_CANCEL:
+                releaseAll();
+                scheduleSave();
+                return true;
+            case MotionEvent.ACTION_POINTER_UP: {
+                int id = event.getPointerId(event.getActionIndex());
+                boolean wasTracking = false;
+                for (TouchControlElement el : elements) {
+                    if (el.pointerId == id) {
+                        el.onTouchEvent(event, action, event.getActionIndex(),
+                                       event.getX(event.getActionIndex()),
+                                       event.getY(event.getActionIndex()));
+                        wasTracking = true;
+                    }
+                }
+                if (wasTracking) {
+                    publishInput();
+                    invalidate();
+                    if (editMode) scheduleSave();
+                    return true;
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
                 releaseAll();
                 return true;
             default:
-                break;
+                return false;
         }
-        publish(event);
-        invalidate();
-        return true;
     }
 
-    private void publish(MotionEvent event) {
-        int bits = 0;
-        int lx = 128, ly = 128;
-        boolean dpad = false;
-        for (int i = 0; i < pointers.size(); i++) {
-            int zone = pointers.valueAt(i);
-            if (zone == ZONE_CROSS) bits |= CROSS;
-            else if (zone == ZONE_CIRCLE) bits |= CIRCLE;
-            else if (zone == ZONE_TRIANGLE) bits |= TRIANGLE;
-            else if (zone == ZONE_START) bits |= START;
-            else if (zone == ZONE_DPAD) dpad = true;
+    private TouchControlElement findElementAt(float x, float y) {
+        for (TouchControlElement el : elements) {
+            if (!el.isVisible()) continue;
+            if (el.hitTest(x, y)) return el;
         }
-        if (dpad && dpadPointer >= 0) {
-            int idx = event.findPointerIndex(dpadPointer);
-            if (idx >= 0) {
-                float nx = (event.getX(idx) - dpadX) / dpadR;
-                float ny = (event.getY(idx) - dpadY) / dpadR;
-                if (nx < -1f) nx = -1f;
-                if (nx > 1f) nx = 1f;
-                if (ny < -1f) ny = -1f;
-                if (ny > 1f) ny = 1f;
-                if (nx * nx + ny * ny > 0.06f) {
-                    lx = clampStick(128f + nx * 127f);
-                    ly = clampStick(128f + ny * 127f);
-                    if (ny < -0.35f) bits |= UP;
-                    if (ny > 0.35f) bits |= DOWN;
-                    if (nx < -0.35f) bits |= LEFT;
-                    if (nx > 0.35f) bits |= RIGHT;
+        return null;
+    }
+
+    boolean isControlAt(float x, float y) {
+        return findElementAt(x, y) != null;
+    }
+
+    /** Pixels from the right edge that the buttons in the top right corner take up. */
+    int topRightReserved() {
+        float left = getWidth();
+        for (TouchControlElement el : elements)
+            if (el.isVisible() && el.getCenterY() < getHeight() * 0.25f && el.getCenterX() > getWidth() * 0.75f)
+                left = Math.min(left, el.getBoundsLeft());
+        return Math.round(getWidth() - left);
+    }
+
+    // ---- Edit Mode ----
+
+    private void handleEditTouch(MotionEvent event, int action) {
+        switch (action) {
+            case MotionEvent.ACTION_DOWN: {
+                int idx = event.getActionIndex();
+                float x = event.getX(idx);
+                float y = event.getY(idx);
+                TouchControlElement hit = findElementAt(x, y);
+                if (hit != null) {
+                    draggingElement = hit;
+                    dragStartX = x;
+                    dragStartY = y;
+                    dragStartRelX = hit.getRelX();
+                    dragStartRelY = hit.getRelY();
+                    editPointer1 = event.getPointerId(idx);
+                }
+                break;
+            }
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                if (draggingElement != null && editPointer2 < 0) {
+                    int idx = event.getActionIndex();
+                    int firstIndex = findPointerIndex(editPointer1, event);
+                    float x2 = event.getX(idx);
+                    float y2 = event.getY(idx);
+                    if (firstIndex >= 0 && findElementAt(x2, y2) == draggingElement) {
+                        editPointer2 = event.getPointerId(idx);
+                        float x1 = event.getX(firstIndex);
+                        float y1 = event.getY(firstIndex);
+                        pinchStartDist = dist(x1, y1, x2, y2);
+                        pinchStartScale = draggingElement.getScale();
+                        pinchElement = draggingElement;
+                        pinching = true;
+                    }
+                }
+                break;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                if (pinching && draggingElement != null && pinchElement != draggingElement) {
+                    pinchElement = draggingElement;
+                }
+                if (pinching && pinchElement != null && editPointer1 >= 0 && editPointer2 >= 0) {
+                    int i1 = findPointerIndex(editPointer1, event);
+                    int i2 = findPointerIndex(editPointer2, event);
+                    if (i1 >= 0 && i2 >= 0) {
+                        float d = dist(event.getX(i1), event.getY(i1), event.getX(i2), event.getY(i2));
+                        float ratio = d / Math.max(pinchStartDist, 1);
+                        pinchElement.setScale(pinchStartScale * ratio);
+                        layoutElements();
+                        clampElementPosition(pinchElement);
+                        pinchElement.layout(usableLeft, usableTop, usableWidth, usableHeight,
+                                Math.min(usableWidth, usableHeight));
+                        saveElementConfig(pinchElement);
+                        scheduleSave();
+                    }
+                } else if (draggingElement != null) {
+                    int i1 = findPointerIndex(editPointer1, event);
+                    if (i1 >= 0) {
+                        float x = event.getX(i1);
+                        float y = event.getY(i1);
+                        float dx = (x - dragStartX) / usableWidth;
+                        float dy = (y - dragStartY) / usableHeight;
+                        draggingElement.setRelX(dragStartRelX + dx);
+                        draggingElement.setRelY(dragStartRelY + dy);
+                        layoutElements();
+                        saveElementConfig(draggingElement);
+                        scheduleSave();
+                    }
+                }
+                publishInput();
+                invalidate();
+                break;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP: {
+                int upId = event.getPointerId(event.getActionIndex());
+                if (upId == editPointer1) {
+                    int remainingIndex = findPointerIndex(editPointer2, event);
+                    editPointer1 = editPointer2;
+                    editPointer2 = -1;
+                    pinching = false;
+                    pinchElement = null;
+                    if (editPointer1 >= 0 && draggingElement != null && remainingIndex >= 0) {
+                        dragStartX = event.getX(remainingIndex);
+                        dragStartY = event.getY(remainingIndex);
+                        dragStartRelX = draggingElement.getRelX();
+                        dragStartRelY = draggingElement.getRelY();
+                    } else {
+                        draggingElement = null;
+                    }
+                } else if (upId == editPointer2) {
+                    int remainingIndex = findPointerIndex(editPointer1, event);
+                    editPointer2 = -1;
+                    pinching = false;
+                    pinchElement = null;
+                    if (draggingElement != null && remainingIndex >= 0) {
+                        dragStartX = event.getX(remainingIndex);
+                        dragStartY = event.getY(remainingIndex);
+                        dragStartRelX = draggingElement.getRelX();
+                        dragStartRelY = draggingElement.getRelY();
+                    }
+                }
+                if (editPointer1 < 0 && editPointer2 < 0) {
+                    draggingElement = null;
+                    pinching = false;
+                }
+                if (action == MotionEvent.ACTION_UP) {
+                    draggingElement = null;
+                    pinchElement = null;
+                    editPointer1 = -1;
+                    editPointer2 = -1;
+                    pinching = false;
+                }
+                publishInput();
+                invalidate();
+                scheduleSave();
+                break;
+            }
+            case MotionEvent.ACTION_CANCEL:
+                releaseAll();
+                scheduleSave();
+                break;
+        }
+    }
+
+    private void saveElementConfig(TouchControlElement element) {
+        if (config != null) config.setButtonConfig(element.getId(), element.toConfig());
+    }
+
+    private int findPointerIndex(int pid, MotionEvent event) {
+        for (int i = 0; i < event.getPointerCount(); i++) {
+            if (event.getPointerId(i) == pid) return i;
+        }
+        return -1;
+    }
+
+    private static float dist(float x1, float y1, float x2, float y2) {
+        float dx = x2 - x1, dy = y2 - y1;
+        return (float) Math.sqrt(dx * dx + dy * dy);
+    }
+
+    // ---- Input Publishing ----
+
+    void publishInput() {
+        combinedButtons = 0;
+        combinedLx = 128;
+        combinedLy = 128;
+
+        for (TouchControlElement el : elements) {
+            if (!el.isVisible()) continue;
+            if (el.isOutActive()) {
+                combinedButtons |= el.getOutButtons();
+                if (el.getOutLx() != 128 || el.getOutLy() != 128) {
+                    combinedLx = el.getOutLx();
+                    combinedLy = el.getOutLy();
                 }
             }
         }
-        buttons = bits;
-        Sonic4Activity.nativeSetPad(bits, lx, ly);
+
+        int lx = Math.max(0, Math.min(255, combinedLx));
+        int ly = Math.max(0, Math.min(255, combinedLy));
+        Sonic4Activity.nativeSetPad(combinedButtons, lx, ly);
     }
 
-    private static int clampStick(float v) {
-        int i = Math.round(v);
-        if (i < 0) return 0;
-        if (i > 255) return 255;
-        return i;
+    public void releaseAll() {
+        for (TouchControlElement el : elements) {
+            el.forceRelease();
+        }
+        draggingElement = null;
+        pinchElement = null;
+        editPointer1 = -1;
+        editPointer2 = -1;
+        pinching = false;
+        publishInput();
+        invalidate();
     }
+
+    // ---- Rendering ----
 
     @Override
     protected void onDraw(Canvas canvas) {
-        drawPad(canvas, dpadX, dpadY, dpadR, (buttons & (UP | DOWN | LEFT | RIGHT)) != 0);
-        drawButton(canvas, crossX, crossY, buttonR, "X", (buttons & CROSS) != 0, 0xFF3DDC84);
-        drawButton(canvas, circleX, circleY, buttonR, "O", (buttons & CIRCLE) != 0, 0xFFFF5A6A);
-        drawTriangleButton(canvas, triangleX, triangleY, buttonR, (buttons & TRIANGLE) != 0, 0xFF4BA3FF);
-        drawBar(canvas, start, "START", (buttons & START) != 0);
+        // Draw semi-transparent background in edit mode (to show it's a HUD layer)
+        if (editMode) {
+            fillPaint.setColor(Color.argb(32, 0, 0, 0));
+            canvas.drawRect(0, 0, getWidth(), getHeight(), fillPaint);
+        }
+
+        for (TouchControlElement el : elements) {
+            el.draw(canvas);
+        }
+
+        // Edit mode instructions
+        if (editMode) {
+            drawEditOverlay(canvas);
+        }
     }
 
-    private void drawPad(Canvas canvas, float cx, float cy, float r, boolean pressed) {
-        fill.setColor(pressed ? Color.argb(150, 255, 255, 255) : Color.argb(90, 20, 24, 32));
-        canvas.drawCircle(cx, cy, r, fill);
-        fill.setColor(Color.argb(160, 255, 255, 255));
-        float arm = r * 0.16f;
-        canvas.drawRoundRect(cx - arm, cy - r * 0.72f, cx + arm, cy + r * 0.72f, arm, arm, fill);
-        canvas.drawRoundRect(cx - r * 0.72f, cy - arm, cx + r * 0.72f, cy + arm, arm, arm, fill);
+    private void drawEditOverlay(Canvas canvas) {
+        float density = getResources().getDisplayMetrics().density;
+        textPaint.setTextSize(22 * density);
+        textPaint.setColor(Color.argb(200, 255, 200, 50));
+        textPaint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText("EDIT MODE", insetLeft + 16, insetTop + 40, textPaint);
+
+        textPaint.setTextSize(14 * density);
+        canvas.drawText("Drag to move · Pinch to resize · Changes save automatically",
+                       insetLeft + 16, insetTop + 68, textPaint);
     }
 
-    private void drawButton(Canvas canvas, float cx, float cy, float r, String label, boolean pressed, int rgb) {
-        int alpha = pressed ? 200 : 110;
-        fill.setColor((alpha << 24) | (rgb & 0x00FFFFFF));
-        canvas.drawCircle(cx, cy, r, fill);
-        text.setTextSize(r * 0.7f);
-        canvas.drawText(label, cx, cy + r * 0.22f, text);
-    }
+    // ---- Public API ----
 
-    private void drawTriangleButton(Canvas canvas, float cx, float cy, float r, boolean pressed, int rgb) {
-        int alpha = pressed ? 200 : 110;
-        fill.setColor((alpha << 24) | (rgb & 0x00FFFFFF));
-        canvas.drawCircle(cx, cy, r, fill);
-        float s = r * 0.42f;
-        triPath.reset();
-        triPath.moveTo(cx, cy - s);
-        triPath.lineTo(cx + s * 0.92f, cy + s * 0.72f);
-        triPath.lineTo(cx - s * 0.92f, cy + s * 0.72f);
-        triPath.close();
-        stroke.setStrokeWidth(Math.max(2.5f, r * 0.095f));
-        canvas.drawPath(triPath, stroke);
-    }
-
-    private void drawBar(Canvas canvas, RectF rect, String label, boolean pressed) {
-        fill.setColor(pressed ? Color.argb(180, 255, 255, 255) : Color.argb(100, 20, 24, 32));
-        canvas.drawRoundRect(rect, rect.height() * 0.4f, rect.height() * 0.4f, fill);
-        text.setTextSize(rect.height() * 0.45f);
-        canvas.drawText(label, rect.centerX(), rect.centerY() + rect.height() * 0.15f, text);
-    }
+    public Paint getFillPaint() { return fillPaint; }
+    public Paint getStrokePaint() { return strokePaint; }
+    public Paint getTextPaint() { return textPaint; }
 }
