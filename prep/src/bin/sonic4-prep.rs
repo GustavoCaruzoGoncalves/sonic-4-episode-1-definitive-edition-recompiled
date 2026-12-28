@@ -50,7 +50,7 @@ fn read_rap(p: &Path) -> sonic4_prep::PrepResult<[u8; 16]> {
 }
 
 fn run(cmd: &str, opts: &HashMap<String, String>, android: bool) -> sonic4_prep::PrepResult<()> {
-    let keys = keyvault::load(&keyvault::default_cache_dir())?;
+    let keys = keyvault::load(&keyvault::default_cache_dir(), None)?;
     match cmd {
         "inspect" => {
             let insp = prepare::inspect_pkg(&path(opts, "pkg"), Some(&keys))?;

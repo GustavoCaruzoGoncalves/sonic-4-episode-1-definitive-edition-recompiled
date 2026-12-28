@@ -204,7 +204,13 @@ fn link_or_copy(src: &Path, dst: &Path) -> PrepResult<()> {
     Ok(())
 }
 
-#[cfg(unix)]
+/// The Switch's SD card has no links; its runtime reads the copy in `dev_hdd0`.
+#[cfg(switch)]
+fn symlink(_target: &Path, _link: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+#[cfg(all(unix, not(switch)))]
 fn symlink(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
