@@ -65,6 +65,77 @@ u32 rsx_vp_program_size_instrs(const u8* ucode, u32 max_bytes)
     return 0;
 }
 
+/* ---- one-vertex evaluation ---------------------------------------------- */
+static void vp_eval_src(u32 src, int is_abs, const float* in, const float* con,
+                        float r[32][4], float out[4])
+{
+    const float* base = (src & 3u) == 2u ? in : (src & 3u) == 3u ? con : r[(src >> 2) & 31u];
+    for (int c = 0; c < 4; c++) {
+        float f = base[(src >> (14 - 2 * c)) & 3u];
+        if (is_abs && f < 0.0f) f = -f;
+        out[c] = ((src >> 16) & 1u) ? -f : f;
+    }
+}
+
+int rsx_vp_eval_position(const u8* ucode, u32 instrs, const float v[16][4],
+                         const float* consts, float pos[4])
+{
+    float r[32][4], o[16][4];
+    memset(r, 0, sizeof r);
+    for (int i = 0; i < 16; i++) { o[i][0] = o[i][1] = o[i][2] = 0.0f; o[i][3] = 1.0f; }
+    for (u32 k = 0; k < instrs; k++) {
+        const u32 d0 = rd_le(ucode + k * 16u), d1 = rd_le(ucode + k * 16u + 4u);
+        const u32 d2 = rd_le(ucode + k * 16u + 8u), d3 = rd_le(ucode + k * 16u + 12u);
+        const u32 vec_op = (d1 >> 22) & 0x1Fu, sca_op = (d1 >> 27) & 0x1Fu;
+        const u32 con = (d1 >> 12) & 0x3FFu;
+        const u32 vmask = (d3 >> 13) & 0xFu, smask = (d3 >> 17) & 0xFu;   /* bit 3 = x .. bit 0 = w */
+        const int test = ((d0 >> 13) & 1u) && ((d0 >> 10) & 7u) != 7u;
+        const int cc_update = ((d0 >> 14) & 1u) && ((d0 >> 29) & 1u);
+        if (test || cc_update || ((d3 >> 1) & 1u) || con >= 512u || vec_op > 7u || sca_op > 1u) return 0;
+        const float* in = v[(d1 >> 8) & 15u];
+        const float* cv = consts + con * 4u;
+        float A[4], B[4], C[4], x[4] = { 0 };
+        vp_eval_src(((d2 >> 23) & 0x1FFu) | ((d1 & 0xFFu) << 9), (d0 >> 21) & 1, in, cv, r, A);
+        vp_eval_src((d2 >> 6) & 0x1FFFFu, (d0 >> 22) & 1, in, cv, r, B);
+        vp_eval_src(((d3 >> 21) & 0x7FFu) | ((d2 & 0x3Fu) << 11), (d0 >> 23) & 1, in, cv, r, C);
+        const u32 dst_tmp = (d0 >> 15) & 0x3Fu, dst_out = (d3 >> 2) & 0x1Fu, sca_tmp = (d3 >> 7) & 0x3Fu;
+        const int vec_result = (d0 >> 30) & 1, sat = (d0 >> 26) & 1;
+        {   /* the generated shader runs the scalar half after the vector half's writes */
+            const u32 s2 = d3 >> 21;
+            if (sca_op && vec_op && (s2 & 3u) != 2u && (s2 & 3u) != 3u && dst_tmp != 0x3Fu && ((s2 >> 2) & 31u) == (dst_tmp & 31u)) return 0;
+        }
+        const float dp3 = A[0] * B[0] + A[1] * B[1] + A[2] * B[2];
+        for (int c = 0; c < 4; c++) {
+            switch (vec_op) {
+            case 1: x[c] = A[c]; break;
+            case 2: x[c] = A[c] * B[c]; break;
+            case 3: x[c] = A[c] + C[c]; break;
+            case 4: x[c] = A[c] * B[c] + C[c]; break;
+            case 5: x[c] = dp3; break;
+            case 6: x[c] = dp3 + B[3]; break;
+            case 7: x[c] = dp3 + A[3] * B[3]; break;
+            default: break;
+            }
+            if (sat) {
+                x[c] = x[c] > 0.0f ? (x[c] < 1.0f ? x[c] : 1.0f) : 0.0f;
+                C[c] = C[c] > 0.0f ? (C[c] < 1.0f ? C[c] : 1.0f) : 0.0f;
+            }
+        }
+        for (int c = 0; c < 4; c++) {
+            if (vec_op && ((vmask >> (3 - c)) & 1u)) {
+                if (vec_result && dst_out != 0x1Fu) o[dst_out & 15u][c] = x[c];
+                if (dst_tmp != 0x3Fu) r[dst_tmp & 31u][c] = x[c];
+            }
+            if (sca_op && ((smask >> (3 - c)) & 1u)) {
+                if (!vec_result && dst_out != 0x1Fu) o[dst_out & 15u][c] = C[c];
+                if (sca_tmp != 0x3Fu) r[sca_tmp & 31u][c] = C[c];
+            }
+        }
+        if (d3 & 1u) { memcpy(pos, o[0], sizeof o[0]); return 1; }
+    }
+    return 0;
+}
+
 /* ---- output appender --------------------------------------------------- */
 typedef struct { char* p; u32 cap; u32 len; int overflow; } Out;
 static void emit(Out* o, const char* s)
@@ -769,4 +840,82 @@ int rsx_vp_apply_user_clip(char* hlsl, size_t cap, u32 ops)
     memmove(hlsl + doff + dl, hlsl + doff, len + bl - doff + 1);
     memcpy(hlsl + doff, decl, dl);
     return 0;
+}
+
+/* ---- alpha proof (rsx_alpha_proof.h) ------------------------------------ */
+#define RSX_ALPHA_PROOF_IMPL
+#include "rsx_alpha_proof.h"
+
+static ap_val vp_ap_src(u32 src, int is_abs, int comp, const ap_val* in, u32 con, const float* consts, int indexed,
+                        ap_val r[32][4])
+{
+    const u32 c = (src >> (14 - 2 * comp)) & 3u, type = src & 3u;
+    ap_val a;
+    if (type == 2u) a = in[c];
+    else if (type == 3u) a = indexed || con >= 512u ? ap_unknown() : ap_const(con * 4u + c, consts[con * 4u + c]);
+    else a = r[(src >> 2) & 31u][c];
+    /* A sign change is not tracked by a pending constant. */
+    if (a.known && (is_abs || ((src >> 16) & 1u))) {
+        if (a.pending) return ap_unknown();
+        if (is_abs && a.v < 0.0f) a.v = -a.v;
+        if ((src >> 16) & 1u) a.v = -a.v;
+    }
+    return a;
+}
+
+void rsx_vp_alpha_proof(const u8* ucode, u32 instrs, u32 present, const float* consts, rsx_alpha_proof* out)
+{
+    static const ap_val zero = { 1, 0, 0, 0.0f, 0, 0 };
+    ap_table t; t.n = 0;
+    ap_val r[32][4], o1[4], v[16][4];
+    memset(out, 0, sizeof *out);
+    for (int i = 0; i < 32; i++) for (int c = 0; c < 4; c++) r[i][c] = zero;
+    for (int c = 0; c < 4; c++) o1[c] = ap_lit(c == 3 ? 1.0f : 0.0f);
+    for (u32 i = 0; i < 16u; i++)
+        for (int c = 0; c < 4; c++) {
+            v[i][c] = ap_lit(c == 3 ? 1.0f : 0.0f);
+            if ((present >> i) & 1u) { if (c == 3) v[i][c].relies = 1u << i; else v[i][c] = ap_unknown(); }
+        }
+    for (u32 k = 0; k < instrs; k++) {
+        const u32 d0 = rd_le(ucode + k * 16u), d1 = rd_le(ucode + k * 16u + 4u);
+        const u32 d2 = rd_le(ucode + k * 16u + 8u), d3 = rd_le(ucode + k * 16u + 12u);
+        const u32 vec_op = (d1 >> 22) & 0x1Fu, sca_op = (d1 >> 27) & 0x1Fu;
+        const u32 con = (d1 >> 12) & 0x3FFu;
+        const u32 vmask = (d3 >> 13) & 0xFu, smask = (d3 >> 17) & 0xFu;
+        const int test = ((d0 >> 13) & 1u) && ((d0 >> 10) & 7u) != 7u;
+        if (vp_is_flow(sca_op)) return;
+        const u32 s0 = ((d2 >> 23) & 0x1FFu) | ((d1 & 0xFFu) << 9), s1 = (d2 >> 6) & 0x1FFFFu;
+        const u32 s2 = ((d3 >> 21) & 0x7FFu) | ((d2 & 0x3Fu) << 11);
+        const int ix = (d3 >> 1) & 1;
+        const ap_val* in = v[(d1 >> 8) & 15u];
+        const u32 dst_tmp = (d0 >> 15) & 0x3Fu, dst_out = (d3 >> 2) & 0x1Fu, sca_tmp = (d3 >> 7) & 0x3Fu;
+        const int vec_result = (d0 >> 30) & 1, sat = (d0 >> 26) & 1;
+        ap_val x[4], y[4];
+        for (int c = 0; c < 4; c++) {
+            x[c] = y[c] = ap_unknown();
+            if (test) continue;                     /* a predicated write: unknown either way */
+            if (vec_op >= 1u && vec_op <= 4u) {
+                const ap_val A = vp_ap_src(s0, (d0 >> 21) & 1, c, in, con, consts, ix, r);
+                const ap_val B = vp_ap_src(s1, (d0 >> 22) & 1, c, in, con, consts, ix, r);
+                const ap_val C = vp_ap_src(s2, (d0 >> 23) & 1, c, in, con, consts, ix, r);
+                x[c] = vec_op == 1u ? ap_settle(&t, A) : vec_op == 2u ? ap_op(&t, A, B, 0)
+                     : vec_op == 3u ? ap_op(&t, A, C, 1) : ap_op(&t, ap_op(&t, A, B, 0), C, 1);
+            }
+            /* The generated shader runs the scalar half after the vector half's writes. */
+            const int after = vec_op && (s2 & 3u) != 2u && (s2 & 3u) != 3u && dst_tmp != 0x3Fu && ((s2 >> 2) & 31u) == (dst_tmp & 31u);
+            if (sca_op == 1u && !after) y[c] = ap_settle(&t, vp_ap_src(s2, (d0 >> 23) & 1, c, in, con, consts, ix, r));
+            if (sat) { x[c] = ap_clamp(x[c], 0.0f, 1.0f); y[c] = ap_clamp(y[c], 0.0f, 1.0f); }
+        }
+        for (int c = 0; c < 4; c++) {
+            if (vec_op && vec_op != 0x0Du && ((vmask >> (3 - c)) & 1u)) {
+                if (vec_result && dst_out != 0x1Fu && (dst_out & 15u) == 1u) o1[c] = x[c];
+                if (dst_tmp != 0x3Fu) r[dst_tmp & 31u][c] = x[c];
+            }
+            if (sca_op && ((smask >> (3 - c)) & 1u)) {
+                if (!vec_result && dst_out != 0x1Fu && (dst_out & 15u) == 1u) o1[c] = y[c];
+                if (sca_tmp != 0x3Fu) r[sca_tmp & 31u][c] = y[c];
+            }
+        }
+        if (d3 & 1u) { ap_finish(&t, o1[3], out); return; }
+    }
 }

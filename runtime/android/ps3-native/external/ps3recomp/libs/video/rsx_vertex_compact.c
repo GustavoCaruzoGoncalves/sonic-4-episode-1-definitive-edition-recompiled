@@ -572,6 +572,9 @@ rsx_vc_key rsx_vc_hash(const void* data, size_t n, rsx_vc_key seed)
     u64 a = seed.lo ^ VC_S0, b = seed.hi ^ VC_S1;
     u64 c = seed.lo ^ VC_S2 ^ len, d = seed.hi ^ VC_S3;
     while (n >= 64) {
+#if defined(__GNUC__) || defined(__clang__)
+        if (n >= 384) __builtin_prefetch(p + 320);   /* guest memory, cold in the cache */
+#endif
         a = vc_mum(vc_rd64(p)      ^ VC_S0, vc_rd64(p + 8)  ^ a);
         b = vc_mum(vc_rd64(p + 16) ^ VC_S1, vc_rd64(p + 24) ^ b);
         c = vc_mum(vc_rd64(p + 32) ^ VC_S2, vc_rd64(p + 40) ^ c);
@@ -828,6 +831,9 @@ static void vc_evict(rsx_vertex_cache* c, u32 ei, u64 completed)
     while (ci < c->n_chunks && c->chunks[ci].handle != e->chunk) ci++;
     if (ci == c->n_chunks) return;
     const u32 g = e->offset >> VC_MIN_SHIFT;
+    const u32 block = (u32)1 << (e->order + VC_MIN_SHIFT);
+    if (c->be.invalidate)
+        c->be.invalidate(c->be.user, e->chunk, e->offset, block);
     if (e->last_serial <= completed) {
         vc_free(c, ci, g, e->order);
         return;

@@ -75,6 +75,8 @@ typedef struct rsx_be_sampler_desc {
      * title's chroma planes border at 0x80, neutral). */
     u8  border;
     float min_lod, max_lod;
+    u8  max_aniso;                  /* decoded from SET_TEXTURE_CONTROL0 [6:4]: 1,2,4,6,8,10,12,16 */
+    u8  zero[3];                    /* descriptors are compared as bytes */
 } rsx_be_sampler_desc;
 
 /* The NV4097 render state a pipeline is built from: rsx_live_draw.c's
@@ -176,6 +178,10 @@ typedef struct rsx_draw_backend {
      * backend cannot, and the engine then leaves the target as it is. */
     void (*color_target_write)(void* user, u32 surface, u32 x, u32 y, u32 w,
                                u32 h, const void* rows, u32 row_bytes);
+    /* Optional (WDB): upload a rectangle of float [0, 1] depth values from
+     * guest memory into a depth target. Returns 0 on success. */
+    int  (*depth_target_write)(void* user, u32 depth, u32 x, u32 y, u32 w, u32 h,
+                               const float* rows, u32 row_bytes);
     /* A texture handle for a colour target a texture unit names, wearing that
      * unit's TEXTURE_CONTROL1 crossbar. An uploaded texture bakes the crossbar
      * in when it is decoded, so only a surface bind needs this; 0 means the
@@ -344,9 +350,22 @@ typedef struct rsx_draw_backend {
      * serial is done. Left NULL: the engine stages every draw as before. */
     u32  (*vcache_chunk_create)(void* user, u32 bytes, u8** cpu);
     void (*vcache_chunk_release)(void* user, u32 chunk);
+    void (*vcache_chunk_invalidate)(void* user, u32 chunk, u32 offset, u32 bytes);
     void (*draw_cached)(void* user, rsx_topology topology, u32 chunk, u32 vb_off,
                         u32 vertex_count, u32 stride, u32 ib_off, u32 index_count);
     u64  (*commit_serial)(void* user, u64* completed);
+
+    /* Optional. The vertex program a pipeline was just made from, for a
+     * backend that wants to work out where a simple draw lands: `instrs`
+     * instructions as rsx_vp_decompile takes them, valid during the call.
+     * Not called for a program with vertex textures or user clip planes. */
+    void (*pipeline_position_program)(void* user, u32 pipeline, const u8* ucode, u32 instrs);
+
+    /* Optional. For the next draw only: its output alpha is exactly 1 as long
+     * as the textures on `units` have an alpha of 1 everywhere, which the
+     * backend knows from what was uploaded. ~0u: not known to be. Called
+     * before every draw. */
+    void (*set_opaque_units)(void* user, u32 units);
 } rsx_draw_backend;
 
 /* ---- the engine --------------------------------------------------------- */
@@ -362,6 +381,9 @@ int rsx_draw_engine_tile_transition(u32 index,
  * "dispatch" (or the backend asked for it by default) and a backend has been
  * registered. Read once and cached, so it is cheap in the FIFO walker. */
 int  rsx_draw_engine_enabled(void);
+extern int rsx_draw_engine_cull;   /* skip draws wholly out of view; -1: ask the environment */
+extern int rsx_draw_engine_out_of_view;   /* checking (2): the current draw would have been skipped */
+extern int rsx_draw_engine_texhash_cadence;   /* 1: stable VRAM textures are checked every fourth frame */
 
 /* Called by a backend that wants the engine to be the default path with no
  * environment set. PS3RECOMP_RSX_ENGINE=vtable still turns it off. */

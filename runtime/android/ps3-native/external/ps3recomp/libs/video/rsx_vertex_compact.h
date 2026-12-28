@@ -11,6 +11,7 @@
 #define PS3RECOMP_RSX_VERTEX_COMPACT_H
 
 #include "rsx_dispatch.h"
+#include "rsx_vp_bounds.h"
 
 #include <stddef.h>
 
@@ -189,6 +190,9 @@ typedef struct rsx_vc_chunks {
      * handle > 0, or 0 when it cannot. */
     u32 (*create)(void* user, u32 bytes, u8** cpu);
     void (*release)(void* user, u32 chunk);
+    /* Optional: the block at [offset,offset+bytes) is freed or about to be
+     * reused. Backends with non-coherent mirrors use this to drop upload ledger rows. */
+    void (*invalidate)(void* user, u32 chunk, u32 offset, u32 bytes);
 } rsx_vc_chunks;
 
 typedef struct rsx_vc_entry {
@@ -202,8 +206,10 @@ typedef struct rsx_vc_entry {
     u32 topology;       /* the engine's own topology value                   */
     u8  indexed;
     u8  order;          /* buddy order of the block                          */
+    u16 w_one;          /* attributes whose w is 1.0 in every vertex          */
     u64 last_serial;    /* submission that last read it                      */
     u64 last_frame;
+    rsx_mesh_bounds bounds;
 } rsx_vc_entry;
 
 typedef struct rsx_vc_stats {

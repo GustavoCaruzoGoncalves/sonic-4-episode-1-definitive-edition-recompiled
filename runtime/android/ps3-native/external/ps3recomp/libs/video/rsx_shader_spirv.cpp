@@ -26,6 +26,7 @@
  */
 
 #include "rsx_shader_spirv.h"
+#include "graphics_settings.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,10 +39,433 @@
 #include <glslang/SPIRV/GlslangToSpv.h>
 
 #include <mutex>
+#ifndef _WIN32
+#include <dirent.h>
+#endif
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
+
+#if defined(__ANDROID__) || defined(PS3RECOMP_TEST_SPIRV_INLINE)
+namespace rsx_spv_legalize {
+
+struct SpvInst {
+    size_t off;
+    u32 wc;
+    u32 op;
+};
+
+static bool parse_insts(const std::vector<unsigned int>& spv, std::vector<SpvInst>& out)
+{
+    if (spv.size() < 5 || spv[0] != 0x07230203u) return false;
+    out.clear();
+    size_t off = 5;
+    while (off < spv.size()) {
+        const u32 hdr = spv[off];
+        const u32 wc = hdr >> 16;
+        const u32 op = hdr & 0xFFFFu;
+        if (wc == 0 || off + wc > spv.size()) return false;
+        out.push_back({ off, wc, op });
+        off += wc;
+    }
+    return true;
+}
+
+static inline u32 make_hdr(u32 op, u32 wc) { return (wc << 16) | (op & 0xFFFFu); }
+
+static bool is_single_index_load_chain(const std::vector<unsigned int>& spv,
+                                       const std::vector<SpvInst>& insts,
+                                       size_t fn_start, size_t fn_end,
+                                       u32 ptr_id, size_t* out_load_idx)
+{
+    size_t uses = 0;
+    size_t load_idx = 0;
+    for (size_t i = fn_start; i < fn_end; i++) {
+        const SpvInst& in = insts[i];
+        if (in.op == 61 && in.wc >= 4) { /* OpLoad: ty, res, ptr, [mem] */
+            if (spv[in.off + 3] == ptr_id) {
+                if (in.wc != 4) return false; /* skip memory operands */
+                uses++;
+                load_idx = i;
+            }
+            if (spv[in.off + 1] == ptr_id || spv[in.off + 2] == ptr_id) return false;
+        } else {
+            /* Any other reference to ptr_id disqualifies read-only scalarization. */
+            const size_t first_op = (in.op == 59 || in.op == 65 || in.op == 66) ? 3u : 1u;
+            for (size_t w = first_op; w < in.wc; w++) {
+                if (in.op == 62 && w == 1 && spv[in.off + w] == ptr_id) return false;
+                if (spv[in.off + w] == ptr_id) return false;
+            }
+        }
+    }
+    if (uses != 1) return false;
+    *out_load_idx = load_idx;
+    return true;
+}
+
+/* Inline glslang's 2-function HLSL wrapper (%main -> %_main_...) and replace
+ * read-only PSInput struct copies with direct SSA reads of the EntryPoint
+ * Input OpLoad values. Android builds glslang with ENABLE_OPT=OFF, which
+ * otherwise leaves BuiltIn FragCoord copied into a Function-scoped struct
+ * passed across OpFunctionCall -- triggering per-triangle FragCoord.w
+ * corruption on Qualcomm Adreno 619/710 Vulkan drivers. */
+bool inline_hlsl_entry_point(std::vector<unsigned int>& spv)
+{
+    std::vector<SpvInst> insts;
+    if (!parse_insts(spv, insts)) return false;
+
+    u32 entry_id = 0;
+    std::unordered_set<u32> int32_types;
+    std::unordered_map<u32, u32> const_u32;
+    struct FnRange { size_t start, end; u32 id; };
+    std::vector<FnRange> funcs;
+    size_t cur_fn = (size_t)-1;
+
+    for (size_t i = 0; i < insts.size(); i++) {
+        const SpvInst& in = insts[i];
+        if (in.op == 15 && in.wc >= 4 && spv[in.off + 1] == 4u) { /* OpEntryPoint Fragment */
+            if (entry_id) return false;
+            entry_id = spv[in.off + 2];
+        } else if (in.op == 21 && in.wc == 4 && spv[in.off + 2] == 32u) { /* OpTypeInt 32 */
+            int32_types.insert(spv[in.off + 1]);
+        } else if (in.op == 43 && in.wc == 4 && int32_types.count(spv[in.off + 1])) { /* OpConstant */
+            const_u32[spv[in.off + 2]] = spv[in.off + 3];
+        } else if (in.op == 54 && in.wc == 5) { /* OpFunction */
+            cur_fn = i;
+        } else if (in.op == 56 && cur_fn != (size_t)-1) { /* OpFunctionEnd */
+            funcs.push_back({ cur_fn, i, spv[insts[cur_fn].off + 2] });
+            cur_fn = (size_t)-1;
+        }
+    }
+    if (!entry_id || funcs.size() != 2 || funcs[0].id != entry_id) return false;
+
+    const FnRange main_fn = funcs[0];
+    const FnRange callee = funcs[1];
+
+    /* main_fn must make exactly one OpFunctionCall into callee. */
+    size_t call_idx = (size_t)-1;
+    u32 call_res_id = 0;
+    u32 actual_param = 0;
+    bool has_actual = false;
+    for (size_t i = main_fn.start + 1; i < main_fn.end; i++) {
+        const SpvInst& in = insts[i];
+        if (in.op != 57) continue;
+        if (call_idx != (size_t)-1) return false;
+        if (in.wc != 4 && in.wc != 5) return false;
+        if (spv[in.off + 3] != callee.id) return false;
+        call_idx = i;
+        call_res_id = spv[in.off + 2];
+        if (in.wc == 5) { has_actual = true; actual_param = spv[in.off + 4]; }
+    }
+    if (call_idx == (size_t)-1) return false;
+
+    /* Validate callee: no calls, 0/1 parameter matching call, single
+     * OpReturnValue as the last instruction before OpFunctionEnd. */
+    u32 formal_param = 0;
+    bool has_formal = false;
+    size_t callee_label = (size_t)-1;
+    u32 callee_label_id = 0;
+    size_t ret_idx = (size_t)-1;
+    u32 ret_val_id = 0;
+    for (size_t i = callee.start + 1; i < callee.end; i++) {
+        const SpvInst& in = insts[i];
+        if (in.op == 57) return false;
+        if (in.op == 253) return false; /* OpReturn (void) */
+        if (in.op == 55 && in.wc == 3) {
+            if (has_formal) return false;
+            has_formal = true;
+            formal_param = spv[in.off + 2];
+        } else if (in.op == 248 && callee_label == (size_t)-1 && in.wc == 2) {
+            callee_label = i;
+            callee_label_id = spv[in.off + 1];
+        } else if (in.op == 254 && in.wc == 2) {
+            if (ret_idx != (size_t)-1) return false;
+            ret_idx = i;
+            ret_val_id = spv[in.off + 1];
+        }
+    }
+    if (has_actual != has_formal || callee_label == (size_t)-1 ||
+        ret_idx != callee.end - 1) return false;
+    /* Ensure nothing branches to callee's entry label. */
+    for (size_t i = callee_label + 1; i < callee.end; i++) {
+        const SpvInst& in = insts[i];
+        for (size_t w = 1; w < in.wc; w++) {
+            if (spv[in.off + w] == callee_label_id) return false;
+        }
+    }
+
+    /* Verify main_fn's tail only consumes call_res_id in OpStore value operand. */
+    for (size_t i = call_idx + 1; i < main_fn.end; i++) {
+        const SpvInst& in = insts[i];
+        if (in.op == 62 && in.wc >= 3) {
+            if (spv[in.off + 1] == call_res_id) return false;
+        } else {
+            for (size_t w = 1; w < in.wc; w++) {
+                if (spv[in.off + w] == call_res_id) return false;
+            }
+        }
+    }
+
+    /* Attempt read-only scalarization of the copied PSInput struct. */
+    std::unordered_set<size_t> drop_main_insts;
+    std::unordered_set<size_t> drop_callee_insts;
+    std::unordered_set<u32> deleted_ids;
+    std::unordered_map<size_t, std::vector<u32>> rewrite_callee_insts;
+    bool scalar_ok = false;
+
+    if (has_actual && has_formal) {
+        std::unordered_set<u32> main_vars;
+        std::unordered_map<u32, size_t> main_var_idx;
+        for (size_t i = main_fn.start + 1; i < call_idx; i++) {
+            const SpvInst& in = insts[i];
+            if (in.op == 59 && in.wc >= 4 && spv[in.off + 3] == 7u) {
+                main_vars.insert(spv[in.off + 2]);
+                main_var_idx[spv[in.off + 2]] = i;
+            }
+        }
+
+        /* Expect: %copy_id = OpLoad %ps_in %input_0; OpStore %actual_param %copy_id. */
+        u32 input_0 = 0;
+        u32 copy_id = 0;
+        size_t copy_load_idx = (size_t)-1;
+        size_t param_store_idx = (size_t)-1;
+        if (main_vars.count(actual_param) && call_idx >= main_fn.start + 3) {
+            const SpvInst& st = insts[call_idx - 1];
+            const SpvInst& ld = insts[call_idx - 2];
+            if (st.op == 62 && st.wc == 3 && spv[st.off + 1] == actual_param &&
+                ld.op == 61 && ld.wc == 4 && spv[st.off + 2] == spv[ld.off + 2] &&
+                main_vars.count(spv[ld.off + 3])) {
+                copy_id = spv[ld.off + 2];
+                input_0 = spv[ld.off + 3];
+                copy_load_idx = call_idx - 2;
+                param_store_idx = call_idx - 1;
+            }
+        }
+
+        if (input_0 && input_0 != actual_param) {
+            /* Match %ptr_k = OpAccessChain %ptr_ty %input_0 %c_k; OpStore %ptr_k %val_k */
+            std::unordered_map<u32, u32> field_val;
+            std::unordered_set<size_t> marshall_drop;
+            std::unordered_set<u32> marshall_ids;
+            bool marshall_ok = true;
+            for (size_t i = main_fn.start + 1; i < copy_load_idx; i++) {
+                const SpvInst& in = insts[i];
+                bool uses_in0 = false;
+                bool uses_act = false;
+                for (size_t w = 1; w < in.wc; w++) {
+                    if (spv[in.off + w] == input_0) uses_in0 = true;
+                    if (spv[in.off + w] == actual_param) uses_act = true;
+                }
+                if (in.op == 59 && (spv[in.off + 2] == input_0 || spv[in.off + 2] == actual_param))
+                    continue;
+                if (uses_act) { marshall_ok = false; break; }
+                if (!uses_in0) continue;
+                if (in.op == 65 && in.wc == 5 && spv[in.off + 3] == input_0 &&
+                    const_u32.count(spv[in.off + 4]) && i + 1 < copy_load_idx) {
+                    const SpvInst& st = insts[i + 1];
+                    const u32 ptr_k = spv[in.off + 2];
+                    if (st.op == 62 && st.wc == 3 && spv[st.off + 1] == ptr_k) {
+                        field_val[const_u32[spv[in.off + 4]]] = spv[st.off + 2];
+                        marshall_drop.insert(i);
+                        marshall_drop.insert(i + 1);
+                        marshall_ids.insert(ptr_k);
+                        i++;
+                        continue;
+                    }
+                }
+                marshall_ok = false;
+                break;
+            }
+            /* Also ensure copy_id, input_0, actual_param, and marshall_ids aren't
+             * used in main_fn's tail after call_idx. */
+            if (marshall_ok) {
+                for (size_t i = call_idx + 1; i < main_fn.end; i++) {
+                    const SpvInst& in = insts[i];
+                    for (size_t w = 1; w < in.wc; w++) {
+                        const u32 id = spv[in.off + w];
+                        if (id == input_0 || id == actual_param || id == copy_id ||
+                            marshall_ids.count(id)) {
+                            marshall_ok = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            /* Now verify every use of formal_param in callee is a read-only
+             * 1- or 2-index OpAccessChain consumed solely by OpLoad. */
+            if (marshall_ok && !field_val.empty()) {
+                bool callee_ok = true;
+                for (size_t i = callee_label + 1; i < ret_idx; i++) {
+                    const SpvInst& in = insts[i];
+                    bool uses_fp = false;
+                    for (size_t w = 1; w < in.wc; w++) {
+                        if (spv[in.off + w] == formal_param) { uses_fp = true; break; }
+                    }
+                    if (!uses_fp) continue;
+                    if (in.op == 65 && (in.wc == 5 || in.wc == 6) &&
+                        spv[in.off + 3] == formal_param &&
+                        const_u32.count(spv[in.off + 4])) {
+                        const u32 fld = const_u32[spv[in.off + 4]];
+                        auto fv = field_val.find(fld);
+                        if (fv == field_val.end()) { callee_ok = false; break; }
+                        const u32 ac_ptr = spv[in.off + 2];
+                        size_t load_idx = 0;
+                        if (!is_single_index_load_chain(spv, insts, callee_label + 1, ret_idx,
+                                                        ac_ptr, &load_idx)) {
+                            callee_ok = false;
+                            break;
+                        }
+                        const SpvInst& ld = insts[load_idx];
+                        if (in.wc == 5) {
+                            /* OpCopyObject %res_ty %load_id %field_val[fld] */
+                            rewrite_callee_insts[load_idx] = {
+                                make_hdr(83, 4), spv[ld.off + 1], spv[ld.off + 2], fv->second
+                            };
+                        } else {
+                            auto ci = const_u32.find(spv[in.off + 5]);
+                            if (ci == const_u32.end() || ci->second > 3u) {
+                                callee_ok = false;
+                                break;
+                            }
+                            /* OpCompositeExtract %res_ty %load_id %field_val[fld] <comp> */
+                            rewrite_callee_insts[load_idx] = {
+                                make_hdr(81, 5), spv[ld.off + 1], spv[ld.off + 2],
+                                fv->second, ci->second
+                            };
+                        }
+                        drop_callee_insts.insert(i);
+                        deleted_ids.insert(ac_ptr);
+                        continue;
+                    }
+                    callee_ok = false;
+                    break;
+                }
+                if (callee_ok) {
+                    scalar_ok = true;
+                    drop_main_insts = std::move(marshall_drop);
+                    drop_main_insts.insert(copy_load_idx);
+                    drop_main_insts.insert(param_store_idx);
+                    drop_main_insts.insert(main_var_idx[input_0]);
+                    drop_main_insts.insert(main_var_idx[actual_param]);
+                    deleted_ids.insert(marshall_ids.begin(), marshall_ids.end());
+                    deleted_ids.insert(copy_id);
+                    deleted_ids.insert(input_0);
+                    deleted_ids.insert(actual_param);
+                }
+            }
+        }
+    }
+
+    if (!scalar_ok) {
+        /* Fallback: still inline callee by substituting formal_param -> actual_param
+         * only in verified pointer/object operands. */
+        rewrite_callee_insts.clear();
+        drop_callee_insts.clear();
+        deleted_ids.clear();
+        if (has_formal) {
+            for (size_t i = callee_label + 1; i < ret_idx; i++) {
+                const SpvInst& in = insts[i];
+                bool uses_fp = false;
+                for (size_t w = 1; w < in.wc; w++)
+                    if (spv[in.off + w] == formal_param) { uses_fp = true; break; }
+                if (!uses_fp) continue;
+                if (in.op == 65 || in.op == 66 || in.op == 61 || in.op == 62 || in.op == 83) {
+                    continue;
+                }
+                return false;
+            }
+        }
+    }
+
+    deleted_ids.insert(callee.id);
+    if (has_formal) deleted_ids.insert(formal_param);
+    deleted_ids.insert(call_res_id);
+    deleted_ids.insert(callee_label_id);
+
+    /* Separate callee entry-block OpVariables (must be hoisted into main's
+     * entry-block variable header) from callee body instructions. */
+    std::vector<size_t> callee_vars;
+    std::vector<size_t> callee_body;
+    bool in_var_hdr = true;
+    for (size_t i = callee_label + 1; i < ret_idx; i++) {
+        if (drop_callee_insts.count(i)) continue;
+        const SpvInst& in = insts[i];
+        if (in_var_hdr && in.op == 59 && in.wc >= 4 && spv[in.off + 3] == 7u) {
+            callee_vars.push_back(i);
+        } else {
+            in_var_hdr = false;
+            callee_body.push_back(i);
+        }
+    }
+
+    /* Locate end of main_fn's entry-block OpVariable header. */
+    size_t main_label = (size_t)-1;
+    for (size_t i = main_fn.start + 1; i < call_idx; i++) {
+        if (insts[i].op == 248) { main_label = i; break; }
+    }
+    if (main_label == (size_t)-1) return false;
+    size_t hoist_after = main_label + 1;
+    while (hoist_after < call_idx && insts[hoist_after].op == 59) hoist_after++;
+
+    /* Emit new SPIR-V module. */
+    std::vector<unsigned int> out;
+    out.reserve(spv.size());
+    for (size_t w = 0; w < 5; w++) out.push_back(spv[w]);
+
+    auto emit_inst = [&](size_t idx) {
+        const SpvInst& in = insts[idx];
+        auto rw = rewrite_callee_insts.find(idx);
+        if (rw != rewrite_callee_insts.end()) {
+            out.insert(out.end(), rw->second.begin(), rw->second.end());
+            return;
+        }
+        for (size_t w = 0; w < in.wc; w++) {
+            u32 word = spv[in.off + w];
+            if (!scalar_ok && has_formal && word == formal_param &&
+                (in.op == 65 || in.op == 66 || in.op == 61 || in.op == 62 || in.op == 83)) {
+                if ((in.op == 65 || in.op == 66 || in.op == 61 || in.op == 83) && w == 3)
+                    word = actual_param;
+                else if (in.op == 62 && (w == 1 || w == 2))
+                    word = actual_param;
+            }
+            if (idx > call_idx && idx < main_fn.end && in.op == 62 && w == 2 && word == call_res_id) {
+                word = ret_val_id;
+            }
+            out.push_back(word);
+        }
+    };
+
+    for (size_t i = 0; i < insts.size(); i++) {
+        const SpvInst& in = insts[i];
+        /* Drop debug names / decorations targeting removed IDs. */
+        if ((in.op == 5 || in.op == 71 || in.op == 332) && in.wc >= 2 &&
+            deleted_ids.count(spv[in.off + 1])) {
+            continue;
+        }
+        /* Drop callee function completely. */
+        if (i >= callee.start && i <= callee.end) continue;
+        /* Drop removed main_fn marshalling instructions. */
+        if (drop_main_insts.count(i)) continue;
+        /* Hoist callee OpVariables right after main_fn's OpVariables. */
+        if (i == hoist_after) {
+            for (size_t vi : callee_vars) emit_inst(vi);
+        }
+        /* Replace OpFunctionCall with callee body. */
+        if (i == call_idx) {
+            for (size_t bi : callee_body) emit_inst(bi);
+            continue;
+        }
+        emit_inst(i);
+    }
+
+    spv.swap(out);
+    return true;
+}
+
+} // namespace rsx_spv_legalize
+#endif
 
 namespace {
 
@@ -60,6 +484,13 @@ bool glslang_ready()
         inited = true;
     }
     return true;
+}
+
+/* Shader quality Low, fixed for the run: the texts it makes are cached apart. */
+bool low_quality()
+{
+    static const bool low = gfx_live(GFX_QUALITY) == GFX_QUALITY_LOW;
+    return low;
 }
 
 int translate(const char* hlsl, int stage, std::vector<unsigned int>& spirv,
@@ -83,7 +514,9 @@ int translate(const char* hlsl, int stage, std::vector<unsigned int>& spirv,
     shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
     /* SPIR-V FragCoord.w is 1/w (FXC's SV_POSITION.w is w): tells the FP
      * decompiler's _rsx_inv_w helper which one it gets. */
-    shader.setPreamble("#define RSX_FRAGCOORD_W_IS_RCP 1\n");
+    shader.setPreamble(low_quality()
+        ? "#define RSX_FRAGCOORD_W_IS_RCP 1\n#define RSX_SHADER_QUALITY_LOW 1\n"
+        : "#define RSX_FRAGCOORD_W_IS_RCP 1\n");
     shader.setEntryPoint("main");
     shader.setAutoMapBindings(true);
     shader.setAutoMapLocations(true);
@@ -108,18 +541,24 @@ int translate(const char* hlsl, int stage, std::vector<unsigned int>& spirv,
 
     spv::SpvBuildLogger logger;
     glslang::SpvOptions opts;
+    opts.optimizeSize = low_quality();   /* smaller, faster SPIR-V */
     opts.disableOptimizer = false;     /* run the HLSL legalization passes */
     glslang::GlslangToSpv(*program.getIntermediate(lang), spirv, &logger, &opts);
     if (spirv.empty()) {
         put_log(log, log_size, "SPIR-V generation", logger.getAllMessages().c_str());
         return -1;
     }
+#if defined(__ANDROID__)
+    if (stage == RSX_SHADER_STAGE_FRAGMENT) {
+        rsx_spv_legalize::inline_hlsl_entry_point(spirv);
+    }
+#endif
     return 0;
 }
 
 /* ---- translation cache ------------------------------------------------- */
 
-const u32 kCacheFormat = 1;
+const u32 kCacheFormat = 2;
 const u32 kCacheMagic = 0x56505352u;   /* "RSPV" */
 /* This file's compile time stands for translate()'s options and the binding
  * contract in rsx_shader_spirv.h: when either changes, this file is rebuilt,
@@ -154,6 +593,7 @@ const std::string& cache_dir(Cache& c)
 std::string cache_key(const char* hlsl, int stage)
 {
     std::string key(1, (char)('0' + stage));
+    if (low_quality()) key += 'L';
     key += hlsl;
     return key;
 }
@@ -275,6 +715,38 @@ extern "C" int rsx_hlsl_to_spirv(const char* hlsl, int stage,
     return 0;
 }
 
+extern "C" void rsx_hlsl_to_spirv_visit(int (*each)(void*, const char*, int, const u32*, u32), void* user)
+{
+    std::string dir;
+    { Cache& c = cache(); std::lock_guard<std::mutex> guard(c.lock); dir = cache_dir(c); }
+#ifndef _WIN32
+    DIR* d = dir.empty() ? nullptr : opendir(dir.c_str());
+    if (!d) return;
+    while (const dirent* e = readdir(d)) {
+        const std::string name = e->d_name;
+        if (name.size() < 4 || name.compare(name.size() - 4, 4, ".spv") != 0) continue;
+        const std::string path = dir + "/" + name;
+        u32 hdr[kHeaderWords];
+        std::string key;
+        FILE* f = fopen(path.c_str(), "rb");
+        if (!f) continue;
+        if (fread(hdr, sizeof hdr, 1, f) == 1 && hdr[0] == kCacheMagic && hdr[11] > 1 && hdr[11] < (1u << 22)) {
+            key.resize(hdr[11]);
+            if (fread(&key[0], 1, key.size(), f) != key.size()) key.clear();
+        }
+        fclose(f);
+        std::vector<unsigned int> spirv;
+        if (key.empty() || !cache_load(path, key, spirv)) continue;      /* another build's */
+        const bool low = key.size() > 1 && key[1] == 'L';      /* made for shader quality Low */
+        if (low != low_quality()) continue;
+        if (!each(user, key.c_str() + 1 + low, key[0] - '0', spirv.data(), (u32)spirv.size())) break;
+    }
+    closedir(d);
+#else
+    (void)each; (void)user;
+#endif
+}
+
 extern "C" void rsx_hlsl_to_spirv_cache_stats(RsxSpirvCacheStats* out)
 {
     Cache& c = cache();
@@ -312,5 +784,6 @@ extern "C" void rsx_hlsl_to_spirv_cache_stats(RsxSpirvCacheStats* out)
 }
 
 extern "C" void rsx_hlsl_to_spirv_cache_reset(void) {}
+extern "C" void rsx_hlsl_to_spirv_visit(int (*)(void*, const char*, int, const u32*, u32), void*) {}
 
 #endif

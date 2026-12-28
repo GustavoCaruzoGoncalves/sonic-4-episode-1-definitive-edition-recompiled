@@ -77,7 +77,9 @@ typedef struct rsx_present_thread_stats {
 static inline int rsx_present_thread_requested(void)
 {
     const char *e = getenv("PS3RECOMP_RSX_PRESENT_THREAD");
-    return e && !strcmp(e, "1");
+    if (e && !strcmp(e, "1")) return 1;
+    const char *mt = getenv("PS3RECOMP_RSX_MT");
+    return mt && !strcmp(mt, "1");
 }
 
 /* PS3RECOMP_RSX_PRESENT_THREAD_DEPTH: 2 or 3 staging slots, default 3. */

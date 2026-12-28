@@ -2601,6 +2601,37 @@ void cellGcm_rsx_process_fifo(void)
     if (s_flip_pacing != 0) gcm_flip_adaptive_poll();
 }
 
+/* Complete the flip the host is about to present, before the present. The drain
+ * has executed all of its commands and stopped behind it; on the console the RSX
+ * goes on as soon as the flip is done, so a title's wait for the flip and the
+ * label it writes behind that wait finish at once. Left for the drain that
+ * follows the present, they kept Sonic 4's draw thread, which waits for that
+ * label before it builds its next frame, idle for the whole present. Only for a
+ * flip that went through the command stream: the next one then names its buffer
+ * when the drain reaches it, on the thread that presents, so it cannot change
+ * the image being shown. */
+int cellGcm_flip_early = 1;
+/* The host clock presents a frame when it is ready rather than at the next video
+ * edge (main.cpp, frame_clock_thread). */
+int cellGcm_present_when_ready = 1;
+static int s_tail_only;
+static int s_tail_to_main;       /* this pass pointed the 2D engine at main memory */
+void cellGcm_rsx_flip_tail(void)
+{
+    if (!cellGcm_flip_early) return;
+    FLIP_LOCK();
+    const int direct = s_flip_direct_pending;
+    FLIP_UNLOCK();
+    if (direct) return;
+    cellGcmTickFlip();
+    AcquireSRWLockExclusive(&s_gcm_fifo_lock);
+    s_tail_only = 1;
+    s_tail_to_main = 0;
+    gcm_rsx_process_fifo_unlocked();
+    s_tail_only = 0;
+    ReleaseSRWLockExclusive(&s_gcm_fifo_lock);
+}
+
 /* The methods rsx_process_method acts on beyond its own rsx_state: the notify
  * and semaphore DMA contexts, the notify write, the back-end label offset and
  * label writes, and SET_REFERENCE (g_rsx_last_reference). Everything else only
@@ -2801,6 +2832,63 @@ static int gcm_report_hold(void)
 /* The diagnostic switches below are tested on every drain pass, and GCM_RECDBG
  * on every semaphore method. getenv walks the whole environment and showed in
  * RSX-thread profiles, so each is read once and cached, like the other knobs. */
+/* A pass that runs only the synchronisation directly behind a completed flip
+ * (cellGcm_rsx_flip_tail): semaphore acquires and releases, label writes, NOPs,
+ * jumps, and an inline 2D transfer of a few words into main memory, which is how
+ * Sonic 4 writes its frame counter. The first other command ends it. */
+
+static int gcm_flip_tail_word(u32 w, u32 argument, int is_jump)
+{
+    if (is_jump) return 1;
+    const u32 type = w >> 29, subch = (w >> 13) & 7u, method = w & 0x1FFCu, count = (w >> 18) & 0x7FFu;
+    if ((w & 3u) || (type != 0 && type != 2) || !count) return 0;
+    const u32 last = type == 0 ? method + (count - 1u) * 4u : method;
+    if (subch == 0)
+        return (method == 0x100u && last == 0x100u) ||      /* NOP */
+               (method >= 0x64u && last <= 0x6Cu) ||        /* NV406E semaphore offset, acquire, release */
+               (method >= 0x1D6Cu && last <= 0x1D74u);      /* NV4097 semaphore offset and releases */
+    if (subch == 3) {                                       /* NV3062: where a transfer goes */
+        if (method == 0x188u && last == 0x188u) return s_tail_to_main = argument == 0xFEED0001u;
+        return s_tail_to_main && method >= 0x300u && last <= 0x30Cu;
+    }
+    /* NV308A: point and sizes, then the words themselves. */
+    return subch == 5 && s_tail_to_main && count <= 8u &&
+           ((method >= 0x304u && last <= 0x30Cu) || (method >= 0x400u && last <= 0x41Cu));
+}
+
+/* Whether a word of this subchannel belongs to the 3D object. A subchannel is a slot: method 0 puts an object in it, and
+ * the 2D and memory objects have methods at the same addresses as the 3D one (the inline pixels of NV308A at 0x400 are the
+ * colour mask, blend and alpha test there). Sonic 4 sets every fragment constant with such a transfer, and the alpha test
+ * it had asked for was read as off. libgcm starts with the 3D object in 0 and the 2D ones from 2 on; 1 stays with the 3D
+ * object, as in the rest of the walker. PS3RECOMP_SUBCHANNEL_OBJECTS=0: everything goes to the 3D object, as before. */
+static int gcm_subchannel_is_3d(u32 subch, u32 method, u32 word)
+{
+    static u32 is_3d = 3u;
+    static int off = -1;
+    if (off < 0) { const char* e = getenv("PS3RECOMP_SUBCHANNEL_OBJECTS"); off = e && *e == '0'; }
+    if (method == 0 && subch >= 2 && subch < 8)
+        is_3d = (word == 0x31337000u || (word & 0xFFFFu) == 0x4097u) ? is_3d | (1u << subch) : is_3d & ~(1u << subch);
+    if (off) return 1;
+    return ((subch << 13) | method) >= 0xE000u || (is_3d >> (subch & 7) & 1);
+}
+
+/* A packet of the 2D objects as a whole: what gcm_2d_method does for each word, with the place of an inline transfer worked
+ * out once. 0: not one of those, the caller goes word by word. */
+static int gcm_2d_run(u32 subch, u32 type, u32 method, u32 at, u32 count)
+{
+    if (subch != 3u && subch != 5u) return 0;
+    if (subch == 5u && type == 0u && method >= 0x400u && method + (count - 1u) * 4u <= 0x7FCu) {
+        const int local = s_gcm2d.dst_dma != 0xFEED0001u;
+        const u32 to = (s_gcm2d.point >> 16) * (s_gcm2d.pitch >> 16) + ((s_gcm2d.point & 0xFFFFu) + ((method - 0x400u) >> 2)) * 4u;
+        if (gcm_rect_tiled(local, s_gcm2d.dst_offset + to, count * 4u, 1)) return 0;
+        const u32 ea = cellGcmResolveLocated(local, s_gcm2d.dst_offset) + to;
+        for (u32 i = 0; i < count; i++) vm_write32(ea + i * 4u, vm_read32(at + i * 4u));
+        return 1;
+    }
+    for (u32 i = 0; i < count; i++) gcm_2d_method(subch, type == 0u ? method + i * 4u : method, vm_read32(at + i * 4u));
+    return 1;
+}
+
 static void gcm_rsx_process_fifo_unlocked(void)
 {
 #ifdef PS3_NATIVE_STRICT
@@ -3038,6 +3126,10 @@ static void gcm_rsx_process_fifo_unlocked(void)
         const int is_jump = gcm_fifo_jump_target(w, &jump_tgt);
         if (park_off && (s_fifo_getoff != park_off || !is_jump || jump_tgt != park_off))
             park_off = 0;
+        if (s_tail_only) {
+            const u32 argument_ea = gcm_io2ea(s_fifo_getoff + 4);
+            if (!argument_ea || !gcm_flip_tail_word(w, vm_read32(argument_ea), is_jump)) { why = "flip"; break; }
+        }
 
 #ifdef PS3_NATIVE_STRICT
         if (w == 0x0004E940u || w == 0x0004E944u) {
@@ -3425,6 +3517,14 @@ static void gcm_rsx_process_fifo_unlocked(void)
                     continue;
                 }
             }
+            if (!wdiag && count && !gcm_subchannel_is_3d(subch, method | 4u, 0) &&
+                ((s_fifo_getoff + 4) >> 20) == ((s_fifo_getoff + count * 4) >> 20)) {
+                const u32 dea = gcm_io2ea(s_fifo_getoff + 4);
+                if (dea && method && gcm_2d_run(subch, type, method, dea, count)) {
+                    s_fifo_getoff += 4 + count * 4;
+                    continue;
+                }
+            }
             for (u32 i = 0; i < count; i++) {
                 u32 dea = gcm_io2ea(s_fifo_getoff + 4 + i * 4);
                 if (!dea) break;
@@ -3543,7 +3643,7 @@ static void gcm_rsx_process_fifo_unlocked(void)
                  * which is the macOS path under PS3RECOMP_RSX_ENGINE=dispatch.
                  * It wants the raw method with its subchannel bits for the
                  * same reason the live engine does, and masks them itself. */
-                if (s_eng_on)
+                if (s_eng_on && gcm_subchannel_is_3d(subch, m, vm_read32(dea)))
                     rsx_draw_engine_method((subch << 13) | m, vm_read32(dea));
 
                 /* RSX_LIVE_FEED_DBG=1: what the FIFO actually carries. Counted

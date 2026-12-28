@@ -68,6 +68,11 @@ typedef struct RsxSpirvCacheStats {
 
 void rsx_hlsl_to_spirv_cache_stats(RsxSpirvCacheStats* out);
 
+/* Calls `each` for every shader on disk that this build can use, until it
+ * returns 0. Runs on the caller's thread, without the lock translations take. */
+void rsx_hlsl_to_spirv_visit(int (*each)(void* user, const char* hlsl, int stage,
+                                         const u32* words, u32 count), void* user);
+
 /* Empties the memory cache, zeroes the counters and reads
  * PS3RECOMP_SPIRV_CACHE again on the next request. Disk files stay. */
 void rsx_hlsl_to_spirv_cache_reset(void);

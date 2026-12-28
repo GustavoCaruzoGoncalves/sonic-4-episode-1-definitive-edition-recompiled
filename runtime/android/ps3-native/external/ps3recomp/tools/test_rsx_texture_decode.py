@@ -19,7 +19,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     sources = ["tests/test_rsx_texture_decode.c", "rsx_draw_engine.c",
                "rsx_dispatch.c", "rsx_vertex_compact.c", "rsx_texture_layout.c",
-               "rsx_vp_decompiler.c", "rsx_fp_decompiler.c"]
+               "rsx_vp_decompiler.c", "rsx_vp_bounds.c", "rsx_fp_decompiler.c"]
     with tempfile.TemporaryDirectory(prefix="rsx-texture-decode-") as directory:
         binary = Path(directory) / "test_rsx_texture_decode"
         command = [os.environ.get("CC", "cc"), "-O2", "-std=gnu17",

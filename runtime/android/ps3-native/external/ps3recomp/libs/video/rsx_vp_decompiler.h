@@ -107,6 +107,15 @@ typedef struct rsx_vp_input_analysis {
 int rsx_vp_analyze_inputs(const u8* ucode, u32 max_bytes,
                           rsx_vp_input_analysis* analysis);
 
+/* Run a short program for one vertex and return its clip-space position
+ * (o[0], before the viewport transform). For proofs about simple draws, so it
+ * understands little and says so: straight-line MOV/MUL/ADD/MAD/DP3/DPH/DP4
+ * and scalar MOV, without condition codes, address registers or texture
+ * reads. Returns 1, or 0 when the program holds anything else.
+ *   consts: 512 vec4. */
+int rsx_vp_eval_position(const u8* ucode, u32 instrs, const float v[16][4],
+                         const float* consts, float pos[4]);
+
 /* Decompile an NV40 vertex program into an HLSL vertex shader.
  *   ucode    : VP bytecode (little-endian words, as in RPCS3's shader cache).
  *   max_bytes: safety bound.

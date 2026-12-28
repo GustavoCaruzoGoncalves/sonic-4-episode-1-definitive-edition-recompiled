@@ -1238,10 +1238,10 @@ static int rsx_fp_decompile_internal(
                 if (set_cond) {
                     if (has_dest)
                         snprintf(buf, sizeof(buf),
-                                 "      cc%u.%s = (float4)(%s_%u).%s;\n", cc_write, m, reg, dst_idx, m);
+                                 "      cc%u.%s = %s_%u.%s;\n", cc_write, m, reg, dst_idx, m);
                     else
                         snprintf(buf, sizeof(buf),
-                                 "      cc%u.%s = (float4)(_v).%s;\n", cc_write, m, m);
+                                 "      cc%u.%s = _v.%s;\n", cc_write, m, m);
                     out_puts(&o, buf);
                 }
                 out_puts(&o, "    }\n");
@@ -2101,4 +2101,90 @@ int rsx_fp_decompile_buffered_color_ex(
 {
     return rsx_fp_decompile_internal(ucode, max_bytes, ctrl, tex_cube_mask, 0,
         1, NULL, gamma_masks, NULL, out, out_size, out_constant_count);
+}
+
+/* ---- alpha proof (rsx_alpha_proof.h) ------------------------------------ */
+#define RSX_ALPHA_PROOF_IMPL
+#include "rsx_alpha_proof.h"
+
+static ap_val fp_ap_src(const Src* s, int comp, const ap_val col0[4], const float* k, u32 slot, ap_val reg[2][64][4])
+{
+    const int c = s->swz[comp] == 'x' ? 0 : s->swz[comp] == 'y' ? 1 : s->swz[comp] == 'z' ? 2 : 3;
+    ap_val a = s->type == FP_REG_TYPE_TEMP ? reg[s->half][s->index][c]
+             : s->type == FP_REG_TYPE_INPUT ? col0[c]
+             : k ? ap_const(slot * 4u + (u32)c, k[c]) : ap_unknown();
+    if (a.known && (s->abs || s->negate || s->prec)) {
+        if (a.pending) return ap_unknown();
+        if (s->abs && a.v < 0.0f) a.v = -a.v;
+        if (s->prec == 2) a = ap_clamp(a, -2.0f, 2.0f);
+        else if (s->prec == 3) a = ap_clamp(a, -1.0f, 1.0f);
+        else if (s->prec == 4) a = ap_clamp(a, 0.0f, 1.0f);
+        if (s->negate) a.v = -a.v;
+    }
+    return a;
+}
+
+void rsx_fp_alpha_proof(const u8* ucode, u32 max_bytes, u32 ctrl, u32 bad_units, const float* consts, u32 n_consts,
+                        rsx_alpha_proof* out)
+{
+    static const float scale[8] = { 1.0f, 2.0f, 4.0f, 8.0f, 1.0f, 0.5f, 0.25f, 0.125f };
+    ap_table t; t.n = 0;
+    ap_val reg[2][64][4], none[4], col0[4];
+    memset(out, 0, sizeof *out);
+    for (int h = 0; h < 2; h++) for (int i = 0; i < 64; i++) for (int c = 0; c < 4; c++) reg[h][i][c] = ap_lit(0.0f);
+    for (int c = 0; c < 4; c++) none[c] = col0[c] = ap_unknown();
+    col0[3] = ap_lit(1.0f); col0[3].relies = RSX_ALPHA_COL0;
+    u32 slot = 0;
+    for (u32 off = 0; off + 16u <= max_bytes; ) {
+        const u32 w0 = rsx_fp_read_word(ucode + off), w1 = rsx_fp_read_word(ucode + off + 4u);
+        const u32 w2 = rsx_fp_read_word(ucode + off + 8u), w3 = rsx_fp_read_word(ucode + off + 12u);
+        off += 16u;
+        if (w2 & FP_BRANCH) return;
+        const u32 op = (w0 & FP_OPCODE_MASK) >> FP_OPCODE_SHIFT;
+        const u32 all = FP_EXEC_IF_LT | FP_EXEC_IF_EQ | FP_EXEC_IF_GR;
+        Src s[3];
+        decode_src(w1, w1 & FP_SRC0_ABS, &s[0]);
+        decode_src(w2, w2 & FP_SRC1_ABS, &s[1]);
+        decode_src(w3, 0, &s[2]);
+        s[0].prec = (int)((w2 >> FP_SRC0_PREC_SHIFT) & 7u);
+        s[1].prec = (int)((w2 >> FP_SRC1_PREC_SHIFT) & 7u);
+        s[2].prec = (int)((w2 >> FP_SRC2_PREC_SHIFT) & 7u);
+        const float* k = NULL;
+        const u32 my_slot = slot;
+        if (fp_instruction_has_constant(w1, w2, w3)) {
+            if (slot >= n_consts) return;
+            k = consts + slot++ * 4u;
+            off += 16u;
+        }
+        const ap_val* in = ((w0 & FP_INPUT_SRC_MASK) >> FP_INPUT_SRC_SHIFT) == 1u ? col0 : none;
+        ap_val x[4];
+        for (int c = 0; c < 4; c++) {
+            x[c] = ap_unknown();
+            if ((w1 & all) != all) continue;
+            if (op == OP_MOV || op == OP_MUL || op == OP_ADD || op == OP_MAD) {
+                const ap_val A = fp_ap_src(&s[0], c, in, k, my_slot, reg);
+                if (op == OP_MOV) x[c] = ap_settle(&t, A);
+                else {
+                    const ap_val B = fp_ap_src(&s[1], c, in, k, my_slot, reg);
+                    x[c] = ap_op(&t, A, B, op == OP_ADD);
+                    if (op == OP_MAD) x[c] = ap_op(&t, x[c], fp_ap_src(&s[2], c, in, k, my_slot, reg), 1);
+                }
+            } else if (c == 3 && (op == OP_TEX || op == OP_TXP || op == OP_TXB || op == OP_TXL) && !(w0 & (1u << 21))) {
+                const u32 unit = (w0 & FP_TEX_UNIT_MASK) >> FP_TEX_UNIT_SHIFT;
+                if (!((bad_units >> unit) & 1u)) { x[c] = ap_lit(1.0f); x[c].relies = 1u << unit; }
+            }
+            if (x[c].known) x[c].v *= scale[(w2 >> 28) & 7u];
+            if (w0 & FP_OUT_SAT) x[c] = ap_clamp(x[c], 0.0f, 1.0f);
+        }
+        if (!(w0 & FP_OUT_NONE) && op != OP_NOP && op != OP_KIL) {
+            u32 m = (w0 >> FP_OUT_MASK_SHIFT) & 15u;
+            if (!m) m = 15u;
+            const u32 d = (w0 & FP_OUT_REG_MASK) >> FP_OUT_REG_SHIFT;
+            for (int c = 0; c < 4; c++) if ((m >> c) & 1u) reg[(w0 & FP_OUT_HALF) ? 1 : 0][d][c] = x[c];
+        }
+        if (w0 & FP_END) {
+            ap_finish(&t, reg[(ctrl & FP_CTRL_32BIT_EXPORTS) ? 0 : 1][0][3], out);
+            return;
+        }
+    }
 }
