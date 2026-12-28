@@ -2,8 +2,8 @@ plugins {
     id "com.android.application"
 }
 
-// Native libraries come from android/build_android.ps1 (libmain.so, libSDL2.so,
-// libsonic4prep.so). Override with -Psonic4.jniLibs=<dir>.
+// Native libraries come from android/build_android.ps1 or scripts/build-android.sh
+// (libmain.so, libSDL2.so, libsonic4launcher.so). Override with -Psonic4.jniLibs=<dir>.
 def jniDir = project.findProperty("sonic4.jniLibs") ?: "${rootDir}/../build/android/jniLibs"
 // Licence texts shown in the app; collected by the copyLicenses task below.
 def licenseAssets = "${buildDir}/generated/licenseAssets"
@@ -11,6 +11,9 @@ def licenseAssets = "${buildDir}/generated/licenseAssets"
 // Release signing is optional and never stored in the repository:
 // SONIC4_KEYSTORE, SONIC4_KEYSTORE_PASSWORD, SONIC4_KEY_ALIAS, SONIC4_KEY_PASSWORD.
 def keystorePath = System.getenv("SONIC4_KEYSTORE")
+
+dependencies {
+}
 
 android {
     namespace "com.sonic4recomp"
@@ -20,8 +23,8 @@ android {
         applicationId "com.sonic4recomp"
         minSdk 29
         targetSdk 35
-        versionCode 90002
-        versionName "0.9.0-beta.2"
+        versionCode 100000
+        versionName "1.0.0"
         ndk {
             abiFilters "arm64-v8a"
         }

@@ -63,9 +63,11 @@ COMMON=(
 )
 
 SDL2_INSTALL="$BUILD_DIR/sdl2-install"
-if [[ ! -f "$SDL2_INSTALL/lib/cmake/SDL2/SDL2Config.cmake" ]] || grep -q 'G:/' "$SDL2_INSTALL/lib/cmake/SDL2/SDL2Config.cmake" 2>/dev/null; then
+if [[ ! -f "$SDL2_INSTALL/lib/cmake/SDL2/SDL2Config.cmake" ]] || grep -q 'G:/' "$SDL2_INSTALL/lib/cmake/SDL2/SDL2Config.cmake" 2>/dev/null \
+    || grep -q 'libGLES' "$SDL2_INSTALL/lib/libSDL2.so" 2>/dev/null; then
     cmake -S "$SDL2_SOURCE" -B "$BUILD_DIR/sdl2" "${COMMON[@]}" \
-        -DCMAKE_INSTALL_PREFIX="$SDL2_INSTALL" -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF
+        -DCMAKE_INSTALL_PREFIX="$SDL2_INSTALL" -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF \
+        -DSDL_OPENGLES=OFF
     cmake --build "$BUILD_DIR/sdl2" --target install --parallel "$JOBS"
 fi
 
@@ -91,21 +93,27 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android
 # ring/cc look for aarch64-linux-android-clang. NDK 28 only ships API-level wrappers.
 export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android29-clang"
 export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+# The launcher: the same Rust crate as Windows and Linux, as a NativeActivity library.
 (
-    cd "$REPO_DIR/android/prepffi"
-    cargo build --release --target aarch64-linux-android
+    cd "$REPO_DIR/android/launcher"
+    cargo build --release --locked --jobs "$JOBS"
 )
-PREP_SO="$BUILD_DIR/libsonic4prep.so"
-"$NDK_BIN/clang" --target=aarch64-linux-android29 -shared -fPIC -O2 -Wall \
-    -o "$PREP_SO" "$REPO_DIR/android/prepffi/jni/sonic4prep_jni.c" \
-    "$REPO_DIR/android/prepffi/target/aarch64-linux-android/release/libsonic4prep_ffi.a" \
-    -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -Wl,--build-id=none -ldl -llog -lm
+LAUNCHER_SO="$REPO_DIR/android/launcher/target/aarch64-linux-android/release/libsonic4launcher.so"
 
 JNI="$BUILD_DIR/jniLibs/arm64-v8a"
 mkdir -p "$JNI"
 "$NDK_BIN/llvm-strip" --strip-debug -o "$JNI/libmain.so" "$MAIN_BUILD/libmain.so"
 "$NDK_BIN/llvm-strip" --strip-unneeded -o "$JNI/libSDL2.so" "$SDL2_INSTALL/lib/libSDL2.so"
-"$NDK_BIN/llvm-strip" --strip-unneeded -o "$JNI/libsonic4prep.so" "$PREP_SO"
+rm -f "$JNI/libsonic4prep.so" # shipped up to 0.9.0-beta.2
+"$NDK_BIN/llvm-strip" --strip-unneeded -o "$JNI/libsonic4launcher.so" "$LAUNCHER_SO"
+
+# Vulkan is the only graphics API of this app.
+for so in "$JNI"/*.so; do
+    if "$NDK_BIN/llvm-readelf" -d "$so" | grep -E 'libGLES|libEGL'; then
+        echo "ERROR: $so links OpenGL ES" >&2
+        exit 1
+    fi
+done
 
 printf 'sdk.dir=%s\n' "$ANDROID_SDK" > "$REPO_DIR/android/local.properties"
 (

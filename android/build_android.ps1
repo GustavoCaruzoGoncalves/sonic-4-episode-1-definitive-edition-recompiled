@@ -7,7 +7,7 @@
      unless -AotJson points to an earlier run.
   2. SDL2 (shared) and glslang (static) for Android from their source trees.
   3. libmain.so from runtime/android/ps3-native (CMake + Ninja + NDK clang).
-  4. libsonic4prep.so from android/prepffi (Rust staticlib + JNI glue).
+  4. libsonic4launcher.so from android/launcher (the Rust launcher shared with the desktop).
   5. Gradle assembleRelease. The APK is signed only when SONIC4_KEYSTORE,
      SONIC4_KEYSTORE_PASSWORD, SONIC4_KEY_ALIAS and SONIC4_KEY_PASSWORD are set.
 
@@ -81,7 +81,8 @@ $common = @('-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$(Fwd (Get-Command $Ninja).Sour
 $Sdl2Install = Join-Path $BuildDir 'sdl2-install'
 if (-not (Test-Path (Join-Path $Sdl2Install 'lib\cmake\SDL2'))) {
     Run 'SDL2 configure' { & $CMake -S $Sdl2Source -B (Join-Path $BuildDir 'sdl2') @common `
-        "-DCMAKE_INSTALL_PREFIX=$(Fwd $Sdl2Install)" -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF }
+        "-DCMAKE_INSTALL_PREFIX=$(Fwd $Sdl2Install)" -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST=OFF `
+        -DSDL_OPENGLES=OFF }
     Run 'SDL2 build' { & $CMake --build (Join-Path $BuildDir 'sdl2') --target install @par }
 }
 $GlslangInstall = Join-Path $BuildDir 'glslang-install'
@@ -103,18 +104,15 @@ Run 'libmain configure' { & $CMake -S (Join-Path $Repo 'runtime\android\ps3-nati
     "-DPS3_NATIVE_RECOMP_DIR=$(Fwd $Aot.boot)" "-DPS3_NATIVE_SPU_DIR=$(Fwd $Aot.spu)" }
 Run 'libmain build' { & $CMake --build $MainBuild --target ps3-native-module @par }
 
-# 4. libsonic4prep.so -------------------------------------------------------------------
-$Ffi = Join-Path $Here 'prepffi'
+# 4. libsonic4launcher.so ----------------------------------------------------------------
+$Launcher = Join-Path $Here 'launcher'
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = Join-Path $NdkBin 'aarch64-linux-android29-clang.cmd'
 # ring/cc look for aarch64-linux-android-clang. NDK 28 only ships API-level wrappers.
 $env:CC_aarch64_linux_android = Join-Path $NdkBin 'aarch64-linux-android29-clang.cmd'
 $env:AR_aarch64_linux_android = Join-Path $NdkBin 'llvm-ar.exe'
-Push-Location $Ffi
-try { Run 'prepffi cargo build' { cargo build --release --locked --target aarch64-linux-android } } finally { Pop-Location }
-$PrepSo = Join-Path $BuildDir 'libsonic4prep.so'
-Run 'libsonic4prep link' { & (Join-Path $NdkBin 'clang.exe') --target=aarch64-linux-android29 -shared -fPIC -O2 -Wall `
-    -o $PrepSo (Join-Path $Ffi 'jni\sonic4prep_jni.c') (Join-Path $Ffi 'target\aarch64-linux-android\release\libsonic4prep_ffi.a') `
-    '-Wl,--gc-sections' '-Wl,--exclude-libs,ALL' '-Wl,-z,max-page-size=16384' '-Wl,--build-id=none' -ldl -llog -lm }
+Push-Location $Launcher
+try { Run 'launcher cargo build' { cargo build --release --locked } } finally { Pop-Location }
+$LauncherSo = Join-Path $Launcher 'target\aarch64-linux-android\release\libsonic4launcher.so'
 
 # 5. APK -------------------------------------------------------------------------------------
 $Jni = Join-Path $BuildDir 'jniLibs\arm64-v8a'
@@ -122,7 +120,8 @@ New-Item -ItemType Directory -Force -Path $Jni | Out-Null
 $Strip = Join-Path $NdkBin 'llvm-strip.exe'
 Run 'strip libmain' { & $Strip --strip-debug -o (Join-Path $Jni 'libmain.so') (Join-Path $MainBuild 'libmain.so') }
 Run 'strip SDL2' { & $Strip --strip-unneeded -o (Join-Path $Jni 'libSDL2.so') (Join-Path $Sdl2Install 'lib\libSDL2.so') }
-Run 'strip prep' { & $Strip --strip-unneeded -o (Join-Path $Jni 'libsonic4prep.so') $PrepSo }
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Jni 'libsonic4prep.so') # shipped up to 0.9.0-beta.2
+Run 'strip launcher' { & $Strip --strip-unneeded -o (Join-Path $Jni 'libsonic4launcher.so') $LauncherSo }
 
 if ($JavaHome) { $env:JAVA_HOME = $JavaHome }
 "sdk.dir=$((Fwd $AndroidSdk) -replace ':', '\:')" | Set-Content -Path (Join-Path $Here 'local.properties') -Encoding ASCII
@@ -136,10 +135,10 @@ $Signed = Join-Path $ApkDir 'app-release.apk'
 $Dist = Join-Path $Repo 'build\dist'
 New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 if (Test-Path $Signed) {
-    $Out = Join-Path $Dist "Sonic4Recomp_Android_ARM64_v$Version.apk"
+    $Out = Join-Path $Dist "Sonic4-Recompiled-Android-ARM64-v$Version.apk"
     Copy-Item $Signed $Out -Force
 } else {
-    $Out = Join-Path $Dist "Sonic4Recomp_Android_ARM64_v$Version-unsigned.apk"
+    $Out = Join-Path $Dist "Sonic4-Recompiled-Android-ARM64-v$Version-unsigned.apk"
     Copy-Item (Join-Path $ApkDir 'app-release-unsigned.apk') $Out -Force
     Write-Warning 'APK is unsigned (SONIC4_KEYSTORE not set)'
 }

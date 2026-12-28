@@ -1,6 +1,6 @@
 name: Android
 
-# Builds libsonic4prep.so and the Java app. libmain.so (the game
+# Builds the Rust launcher (libsonic4launcher.so) and the Android app. libmain.so (the game
 # runtime) needs the player's decrypted EBOOT and is NOT built here, so the APK
 # produced by this workflow cannot run the game; it only proves the app compiles.
 
@@ -30,7 +30,7 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;${NDK_VERSION}" > /dev/null
           echo "NDK=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
-      - name: Build libsonic4prep.so
+      - name: Build libsonic4launcher.so
         run: |
           BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           # ring/cc look for aarch64-linux-android-clang. NDK 28 only ships the
@@ -38,13 +38,12 @@ jobs:
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android29-clang"
           export CC_aarch64_linux_android="$BIN/aarch64-linux-android29-clang"
           export AR_aarch64_linux_android="$BIN/llvm-ar"
-          (cd android/prepffi && cargo build --locked --release --target aarch64-linux-android)
+          (cd android/launcher && cargo build --locked --release)
           mkdir -p build/android/jniLibs/arm64-v8a
-          "$BIN/clang" --target=aarch64-linux-android29 -shared -fPIC -O2 -Wall \
-            -o build/android/jniLibs/arm64-v8a/libsonic4prep.so \
-            android/prepffi/jni/sonic4prep_jni.c \
-            android/prepffi/target/aarch64-linux-android/release/libsonic4prep_ffi.a \
-            -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -ldl -llog -lm
+          SO=build/android/jniLibs/arm64-v8a/libsonic4launcher.so
+          cp android/launcher/target/aarch64-linux-android/release/libsonic4launcher.so "$SO"
+          # Vulkan is the only graphics API of this app.
+          if "$BIN/llvm-readelf" -d "$SO" | grep -E 'libGLES|libEGL'; then exit 1; fi
       - name: Gradle assembleRelease (no game runtime)
         working-directory: android
         run: |
