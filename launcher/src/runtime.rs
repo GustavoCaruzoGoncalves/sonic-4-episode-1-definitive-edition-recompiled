@@ -1,19 +1,104 @@
+#[cfg(not(any(target_os = "android", switch)))]
 use crate::catalog::{default_title, InstalledGameRecord};
+#[cfg(not(any(target_os = "android", switch)))]
 use crate::config::{AudioConfig, DisplayMode, GraphicsConfig, InputConfig, LinuxOverlayConfig};
 use crate::logging::{AppLogger, LogCategory};
-use crate::paths::{AppPaths, DiscoveredToolchain};
+use crate::paths::AppPaths;
+#[cfg(not(any(target_os = "android", switch)))]
+use crate::paths::DiscoveredToolchain;
+#[cfg(not(any(target_os = "android", switch)))]
 use chrono::Local;
-use std::fs::{self, File};
+use std::fs::File;
+#[cfg(not(any(target_os = "android", switch)))]
+use std::fs;
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+#[cfg(not(any(target_os = "android", switch)))]
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::{Duration, Instant};
+#[cfg(not(any(target_os = "android", switch)))]
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
+
+/// Shaders of the first stage, for launches that have recorded none yet.
+/// Made by scripts/make-shader-seed.py.
+#[cfg(not(any(target_os = "android", switch)))]
+const SHADER_SEED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shader-seed.bin"));
+
+/// Have the runtime build the shaders it knows before the game starts, instead
+/// of in the middle of the frame that first needs them.
+#[cfg(not(any(target_os = "android", switch)))]
+fn prepare_shaders(cmd: &mut Command, dir: &Path) {
+    if SHADER_SEED.is_empty() {
+        return;
+    }
+    let seed = dir.join("seed.bin");
+    if fs::create_dir_all(dir).is_err() || fs::write(&seed, SHADER_SEED).is_err() {
+        return;
+    }
+    cmd.env("PS3RECOMP_PREP", "1").env("PS3RECOMP_PREP_DIR", dir);
+}
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Set the trophy language and optional supplementary translation file for the runtime.
+/// For languages without native TRP text, a supplementary JSON file is passed via
+/// SONIC4_TROPHY_SUPPLEMENTARY so the C runtime can provide translations.
+/// The JSON is compiled into the launcher and written to `run_dir`; if that fails
+/// the runtime shows the English text of the original pack.
+#[cfg(not(any(target_os = "android", switch)))]
+fn apply_trophy_lang(cmd: &mut Command, trophy_lang: &str, run_dir: &Path) {
+    cmd.env("SONIC4_TROPHY_LANG", trophy_lang);
+    cmd.env_remove("SONIC4_TROPHY_SUPPLEMENTARY");
+    let Some(text) = crate::trophies::supplementary_for(trophy_lang)
+        .and_then(crate::trophies::supplementary_text)
+    else {
+        return;
+    };
+    let sup_path = run_dir.join("trophy_supplement.json");
+    if fs::write(&sup_path, text).is_ok() {
+        cmd.env("SONIC4_TROPHY_SUPPLEMENTARY", sup_path);
+    }
+}
+
+/// Environment that makes the whole game follow the launcher language, and a warning
+/// for the user when the game texts could not be prepared.
+/// Contract: `docs/global-localization/CONTRACT.md`.
+pub(crate) fn game_language(
+    cpk: &Path,
+    lang: &str,
+    cache: &Path,
+    logger: &AppLogger,
+) -> (Vec<(&'static str, String)>, Option<String>) {
+    match sonic4_l10n::prepare(cpk, lang, cache) {
+        Ok(ready) => {
+            logger.info(LogCategory::Runtime, ready.note);
+            (ready.env, None)
+        }
+        Err(err) => {
+            let name = |code: &str| {
+                crate::i18n::supported_languages()
+                    .iter()
+                    .find(|(c, _)| *c == code)
+                    .map_or_else(|| code.to_string(), |(_, n)| n.to_string())
+            };
+            let warning = crate::i18n::tf(
+                "runtime.l10n_failed",
+                &[
+                    ("lang", &name(lang)),
+                    ("shown", &name(sonic4_l10n::fallback_language(lang))),
+                    ("err", &err),
+                ],
+            );
+            logger.warn(LogCategory::Runtime, warning.clone());
+            (sonic4_l10n::fallback(lang, cache), Some(warning))
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AudioKeyVerdict {
@@ -39,15 +124,37 @@ pub struct ActiveSession {
 
 pub struct RuntimeController {
     pub session: Arc<Mutex<Option<ActiveSession>>>,
+    /// Warning of the last launch that did not prevent the game from starting.
+    pub(crate) notice: Mutex<Option<String>>,
+    /// Variables of the next launch on top of the settings: automatic graphics.
+    pub(crate) extra: Mutex<Vec<(String, String)>>,
+    #[cfg(not(any(target_os = "android", switch)))]
     child: Arc<Mutex<Option<Child>>>,
+    #[cfg(any(target_os = "android", switch))]
+    pub(crate) watch: Mutex<crate::runtime_handheld::Watch>,
 }
 
 impl RuntimeController {
     pub fn new() -> Self {
         Self {
             session: Arc::new(Mutex::new(None)),
+            notice: Mutex::default(),
+            extra: Mutex::default(),
+            #[cfg(not(any(target_os = "android", switch)))]
             child: Arc::new(Mutex::new(None)),
+            #[cfg(any(target_os = "android", switch))]
+            watch: Mutex::default(),
         }
+    }
+
+    pub fn set_extra(&self, variables: Vec<(String, String)>) {
+        if let Ok(mut extra) = self.extra.lock() {
+            *extra = variables;
+        }
+    }
+
+    pub fn take_notice(&self) -> Option<String> {
+        self.notice.lock().ok().and_then(|mut n| n.take())
     }
 
     pub fn current_session(&self) -> Option<ActiveSession> {
@@ -62,6 +169,7 @@ impl RuntimeController {
             .unwrap_or(false)
     }
 
+    #[cfg(not(any(target_os = "android", switch)))]
     /// Validates installation and launches the native Windows runtime executable directly
     /// (without shell interpolation, hidden console for stdout/stderr, visible game window).
     #[allow(clippy::too_many_arguments)]
@@ -72,6 +180,7 @@ impl RuntimeController {
         audio: &AudioConfig,
         input: &InputConfig,
         overlay: &LinuxOverlayConfig,
+        achievements: &crate::config::AchievementConfig,
         paths: &AppPaths,
         toolchain: &DiscoveredToolchain,
         logger: &AppLogger,
@@ -79,9 +188,9 @@ impl RuntimeController {
         if self.is_running() || is_runtime_process_already_running() {
             #[cfg(target_os = "windows")]
             let proc_name = "ps3-native-module.exe";
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", not(switch)))]
             let proc_name = "ps3-native";
-            #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+            #[cfg(any(switch, not(any(target_os = "windows", target_os = "linux"))))]
             let proc_name = "runtime";
             return Err(crate::i18n::tf("launch.already_running", &[("name", proc_name)]));
         }
@@ -222,7 +331,7 @@ impl RuntimeController {
         // never validates (mute title + black New Game). Derive from the stored
         // .RAP when the sidecar is missing (older prepares omitted it).
         let runtime_ini = paths.platform_runtime_ini();
-        let keys = sonic4_prep::keyvault::load_with_runtime_ini(&paths.platform_cache_dir(), &runtime_ini)
+        let keys = sonic4_prep::keyvault::load_with_runtime_ini(&paths.platform_cache_dir(), &runtime_ini, None)
             .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
         let spec = crate::catalog::default_title();
         let rap_path = paths
@@ -329,139 +438,37 @@ impl RuntimeController {
             // vblanks can complete on the next 59.94 Hz edge.
             .env("PS3RECOMP_GCM_PPU_PUT_KICK", "1");
 
-        // Graphics configuration (Vulkan / OpenGL; default remains Vulkan)
-        cmd.env("PS3RECOMP_GRAPHICS_BACKEND", graphics.backend.env_value())
+        // Graphics: the variables every platform shares, then what only a desktop window has.
+        let live = paths.live_graphics_file();
+        match crate::graphics_options::write_live(&live, graphics) {
+            Ok(()) => {
+                cmd.env(crate::graphics_options::LIVE_FILE_KEY, &live);
+            }
+            Err(e) => logger.warn(LogCategory::Runtime, format!("{}: {e}", live.display())),
+        }
+        let shared = crate::graphics_options::variables(graphics);
+        for (vulkan, opengl) in [
+            ("PS3RECOMP_VK_GUEST_PROGRAMS", "PS3RECOMP_GL_GUEST_PROGRAMS"),
+            ("PS3RECOMP_VK_ANISO", "PS3RECOMP_GL_ANISO"),
+            ("PS3RECOMP_VK_FPS", "PS3RECOMP_GL_FPS"),
+            ("PS3RECOMP_VK_MSAA", "PS3RECOMP_GL_MSAA"),
+            ("PS3RECOMP_VK_SHADER_MODE", "PS3RECOMP_GL_SHADER_MODE"),
+        ] {
+            if let Some((_, value)) = shared.iter().find(|(key, _)| *key == vulkan) {
+                cmd.env(opengl, value);
+            }
+        }
+        cmd.envs(shared)
+            .env("PS3RECOMP_GRAPHICS_BACKEND", graphics.backend.env_value())
             .env("PS3RECOMP_VK_WINDOW", "1")
             .env("PS3RECOMP_VK_WIDTH", graphics.width.to_string())
             .env("PS3RECOMP_VK_HEIGHT", graphics.height.to_string())
-            .env(
-                "PS3_VIDEO_RES",
-                graphics.ps3_video_res.env_value().unwrap_or(if graphics.height >= 1080 {
-                    "1080p"
-                } else {
-                    "720p"
-                }),
-            )
             .env("PS3RECOMP_GL_WINDOW", "1")
             .env("PS3RECOMP_GL_WIDTH", graphics.width.to_string())
             .env("PS3RECOMP_GL_HEIGHT", graphics.height.to_string())
-            .env(
-                "PS3RECOMP_GL_GUEST_PROGRAMS",
-                if graphics.guest_shader_programs {
-                    "1"
-                } else {
-                    "0"
-                },
-            )
-            .env(
-                "PS3RECOMP_GL_ANISO",
-                if graphics.anisotropic_filter >= 2 {
-                    graphics.anisotropic_filter.to_string()
-                } else {
-                    "auto".to_string()
-                },
-            )
-            .env(
-                "PS3RECOMP_GL_FPS",
-                if graphics.fps_logging { "1" } else { "0" },
-            )
-            .env("PS3RECOMP_ASPECT_RATIO", graphics.aspect_ratio.env_value())
-            .env(
-                "PS3RECOMP_VK_OUTPUT_FILTER",
-                graphics.output_filter.env_value(),
-            )
-            .env(
-                "PS3RECOMP_VK_GUEST_PROGRAMS",
-                if graphics.guest_shader_programs {
-                    "1"
-                } else {
-                    "0"
-                },
-            )
-            .env(
-                "PS3RECOMP_VK_DIRECT_PRESENT",
-                if graphics.direct_present { "1" } else { "0" },
-            )
-            .env(
-                "PS3RECOMP_VK_FPS",
-                if graphics.fps_logging { "1" } else { "0" },
-            )
-            .env("PS3RECOMP_OVERLAY", "0")
-            .env("RSX_VK_PRESENT_MODE", graphics.present_mode.env_value())
-            .env(
-                "RSX_VK_SYNC",
-                if graphics.gpu_sync_strict { "1" } else { "0" },
-            )
-            .env(
-                "VK_DRAW_BATCH",
-                if graphics.draw_batching { "1" } else { "0" },
-            )
-            .env(
-                "VK_DRAW_BATCH_FULL_BARRIER",
-                if graphics.draw_batch_full_barrier {
-                    "1"
-                } else {
-                    "0"
-                },
-            );
-
-        // Validated RPCS3-style graphics features (runtime C/C++ verified in Splash Hill Act 1)
-        cmd.env(
-            "PS3RECOMP_VK_ANISO",
-            if graphics.anisotropic_filter >= 2 {
-                graphics.anisotropic_filter.to_string()
-            } else {
-                "auto".to_string()
-            },
-        )
-        .env("PS3RECOMP_VK_MSAA", graphics.anti_aliasing.env_value())
-        .env("PS3RECOMP_GL_MSAA", graphics.anti_aliasing.env_value())
-        .env("PS3RECOMP_VK_SHADER_MODE", graphics.shader_mode.env_value())
-        .env("PS3RECOMP_GL_SHADER_MODE", graphics.shader_mode.env_value())
-        .env(
-            "PS3RECOMP_VK_SHADER_QUALITY",
-            graphics.shader_quality.env_value(),
-        )
-        .env(
-            "PS3RECOMP_RSX_WCB",
-            if graphics.write_color_buffers {
-                "1"
-            } else {
-                "0"
-            },
-        )
-        .env(
-            "PS3RECOMP_RSX_WDB",
-            if graphics.write_depth_buffer {
-                "1"
-            } else {
-                "0"
-            },
-        )
-        .env(
-            "PS3RECOMP_RSX_RCB",
-            if graphics.read_color_buffers {
-                "1"
-            } else {
-                "0"
-            },
-        )
-        .env(
-            "PS3RECOMP_RSX_RDB",
-            if graphics.read_depth_buffer { "1" } else { "0" },
-        )
-        .env(
-            "PS3RECOMP_RSX_STRICT",
-            if graphics.strict_rendering_mode {
-                "1"
-            } else {
-                "0"
-            },
-        )
-        .env(
-            "PS3RECOMP_RSX_MT",
-            if graphics.multithreaded_rsx { "1" } else { "0" },
-        );
+            .env("PS3RECOMP_OVERLAY_CONFIG", paths.perf_overlay_file())
+            .env("SONIC4_GLYPHS_CONF", paths.glyphs_file())
+            .env("SONIC4_CONFIG_FILE", paths.config_file());
 
         if graphics.display_mode == DisplayMode::BorderlessFullscreen {
             cmd.env("PS3RECOMP_FULLSCREEN", "1")
@@ -474,6 +481,10 @@ impl RuntimeController {
         if graphics.pipeline_cache_enabled {
             let _ = fs::create_dir_all(paths.shader_cache_dir());
             cmd.env("PS3RECOMP_VK_PIPELINE_CACHE", paths.pipeline_cache_file());
+            prepare_shaders(&mut cmd, &paths.prepared_shaders_dir());
+        } else {
+            // Without a value the runtime would keep one in its working folder.
+            cmd.env("PS3RECOMP_VK_PIPELINE_CACHE", "off");
         }
 
         if !graphics.vulkan_device_override.trim().is_empty() {
@@ -483,19 +494,16 @@ impl RuntimeController {
             );
         }
 
-        if graphics.frame_wait_ms > 0 {
-            cmd.env("PS3_FRAME_WAIT", graphics.frame_wait_ms.to_string());
-        }
-
         // Audio configuration (real cellAudio.c variables)
         cmd.env(
             "PS3RECOMP_AUDIO_EXPERIMENTAL_DOWNMIXER1",
             if audio.downmixer_enabled { "1" } else { "0" },
         );
+        // PS3_NO_AUDIO stops the Windows and Android runtimes; silence at the device works everywhere.
         if !audio.enabled {
-            cmd.env("PS3_NO_AUDIO", "1");
+            cmd.env("SONIC4_AUDIO_OFF", "1");
         }
-        if audio.muted {
+        if audio.muted || !audio.enabled {
             cmd.env("PS3_MUTE", "1");
         }
         if audio.buffer_ms > 0 {
@@ -507,10 +515,11 @@ impl RuntimeController {
         if !input.keyboard_enabled {
             cmd.env("PAD_NO_KEYBOARD", "1");
         }
+        cmd.envs(input.gameplay.variables());
 
         // MangoHud stays out of the process unless this launch asked for it.
         // LD_PRELOAD keeps the game as the child the launcher already tracks.
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", not(switch)))]
         {
             if overlay.mangohud {
                 let lib = "/usr/$LIB/mangohud/libMangoHud.so";
@@ -534,6 +543,42 @@ impl RuntimeController {
         #[cfg(not(target_os = "linux"))]
         {
             let _ = overlay;
+        }
+
+        cmd.env(
+            "SONIC4_TROPHY_NOTIFY",
+            if achievements.notifications { "1" } else { "0" },
+        )
+        .env(
+            "SONIC4_TROPHY_NOTIFY_MS",
+            achievements.duration_ms.to_string(),
+        )
+        .env("SONIC4_TROPHY_SOUND", if achievements.sound { "1" } else { "0" })
+        .env(
+            "SONIC4_TROPHY_ANIM",
+            if achievements.animations { "1" } else { "0" },
+        )
+        .env(
+            "SONIC4_TROPHY_INGAME",
+            if achievements.show_during_gameplay {
+                "1"
+            } else {
+                "0"
+            },
+        );
+        let language = crate::i18n::current_language();
+        apply_trophy_lang(&mut cmd, &language, &run_dir);
+        for key in sonic4_l10n::ENVIRONMENT {
+            cmd.env_remove(key);
+        }
+        let l10n_cache = paths.game_cache_dir(&record.title_id).join("l10n");
+        let (l10n_env, notice) = game_language(&hdd_cpk, &language, &l10n_cache, logger);
+        cmd.envs(l10n_env);
+        if let Ok(mut extra) = self.extra.lock() {
+            cmd.envs(extra.drain(..));
+        }
+        if let Ok(mut slot) = self.notice.lock() {
+            *slot = notice;
         }
 
         logger.info(
@@ -687,6 +732,7 @@ impl RuntimeController {
         Ok(pid)
     }
 
+    #[cfg(not(any(target_os = "android", switch)))]
     /// Safely stops the running game process (sends WM_CLOSE first, then terminates if needed).
     pub fn stop_game(&self, logger: &AppLogger) -> Result<(), String> {
         let pid = self
@@ -724,12 +770,98 @@ impl RuntimeController {
     }
 }
 
-fn extract_audio_notify_key(stdout: &str) -> Option<String> {
+pub(crate) fn extract_audio_notify_key(stdout: &str) -> Option<String> {
     let marker = "SetNotifyEventQueue(key=";
     let pos = stdout.find(marker)?;
     let rest = &stdout[pos + marker.len()..];
     let end = rest.find(')')?;
     Some(rest[..end].trim().to_string())
+}
+
+impl RuntimeController {
+    /// What the renderer reported about itself in the last session: chosen device,
+    /// swapchain, present mode, effective resolutions and failures.
+    pub fn renderer_facts(&self, paths: &AppPaths) -> Vec<String> {
+        #[cfg(any(target_os = "android", switch))]
+        let logs = vec![crate::platform::host::game_log(paths)];
+        #[cfg(not(any(target_os = "android", switch)))]
+        let logs = {
+            let dir = match self.current_session() {
+                Some(session) => Some(session.run_dir),
+                None => latest_run_dir(&paths.game_logs_dir(default_title().title_id)),
+            };
+            dir.map(|d| vec![d.join("stderr.log"), d.join("stdout.log")])
+                .unwrap_or_default()
+        };
+        logs.iter()
+            .filter_map(|p| read_head(p, 1024 * 1024))
+            .flat_map(|text| renderer_lines(&text))
+            .take(40)
+            .collect()
+    }
+}
+
+#[cfg(not(any(target_os = "android", switch)))]
+fn latest_run_dir(logs: &Path) -> Option<PathBuf> {
+    fs::read_dir(logs)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("run_")))
+        .max()
+}
+
+fn read_head(path: &Path, limit: u64) -> Option<String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    File::open(path).ok()?.take(limit).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Picks the renderer's own initialisation and failure messages out of a runtime log.
+fn renderer_lines(text: &str) -> Vec<String> {
+    const FACTS: &[&str] = &[
+        "using device",
+        "window swapchain",
+        "render target",
+        "anisotropic filtering",
+        "BC texture compression",
+        "present mode",
+        "pipeline cache",
+        "output:",
+    ];
+    let mut seen: Vec<String> = Vec::new();
+    for line in text.lines() {
+        // The state of each option (graphics_options::Session); the last word on one counts.
+        if let Some(at) = line.find("[graphics] ") {
+            let body = line[at..].trim();
+            if !body.contains("] live ") {
+                let name = |l: &str| l.split_whitespace().nth(1).map(str::to_string);
+                seen.retain(|s| !s.starts_with("[graphics] ") || name(s) != name(body));
+                seen.push(body.to_string());
+            }
+            continue;
+        }
+        let Some(body) = line
+            .split_once("[RSX vulkan] ")
+            .or_else(|| line.split_once("[RSX gl] "))
+            .map(|(_, b)| b.trim())
+        else {
+            continue;
+        };
+        if (FACTS.iter().any(|f| body.contains(f)) || is_renderer_problem(body))
+            && !seen.iter().any(|s| s == body)
+        {
+            seen.push(body.to_string());
+        }
+    }
+    seen
+}
+
+pub fn is_renderer_problem(line: &str) -> bool {
+    ["failed", "FAILED", "unavailable", "disabled, continuing", "no Vulkan", "no device", "no usable", "cannot be", "missing device"]
+        .iter()
+        .any(|p| line.contains(p))
 }
 
 /// The runtime links the dynamic MSVC CRT; it is not bundled with the package.
@@ -872,6 +1004,10 @@ fn send_wm_close_to_pid(target_pid: u32) {
     }
 }
 
+/// App-private folders cannot be opened by a file manager; Android offers sharing instead.
+#[cfg(any(target_os = "android", switch))]
+pub fn open_in_explorer(_path: &Path) {}
+
 /// Opens a folder or file in Windows Explorer safely (no shell string concatenation).
 #[cfg(target_os = "windows")]
 pub fn open_in_explorer(path: &Path) {
@@ -880,11 +1016,11 @@ pub fn open_in_explorer(path: &Path) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn set_process_high_priority(_pid: u32) { /* Linux scheduling priority requires privileges; keep normal priority. */
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn is_runtime_process_already_running() -> bool {
     std::fs::read_dir("/proc")
         .ok()
@@ -910,21 +1046,114 @@ fn is_runtime_process_already_running() -> bool {
         })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn resize_game_window(_pid: u32, _client_w: i32, _client_h: i32) -> bool {
     false
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 fn send_wm_close_to_pid(pid: u32) {
     let _ = std::process::Command::new("kill")
         .args(["-TERM", &pid.to_string()])
         .spawn();
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 pub fn open_in_explorer(path: &Path) {
     if path.exists() {
         let _ = Command::new("xdg-open").arg(path).spawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renderer_facts_keep_configuration_and_failures_only() {
+        let log = "[boot] x\n[RSX vulkan] using device 0: Adreno (TM) 610\n[RSX vulkan] fragment program 1: 3 instrs -> ok\n[RSX vulkan] using device 0: Adreno (TM) 610\n[RSX vulkan] vkQueuePresentKHR failed (VkResult -4)\n";
+        let facts = renderer_lines(log);
+        assert_eq!(facts.len(), 2);
+        assert!(!is_renderer_problem(&facts[0]));
+        assert!(is_renderer_problem(&facts[1]));
+    }
+
+    #[test]
+    fn shader_preparation_reaches_the_runtime_environment() {
+        let dir = std::env::temp_dir().join(format!("s4-prep-env-{}", std::process::id()));
+        let mut cmd = Command::new("true");
+        prepare_shaders(&mut cmd, &dir);
+        if SHADER_SEED.is_empty() {
+            assert_eq!(cmd.get_envs().count(), 0);
+            return;
+        }
+        let has = |key: &str, value: &std::ffi::OsStr| {
+            cmd.get_envs().any(|(k, v)| k == key && v == Some(value))
+        };
+        assert!(has("PS3RECOMP_PREP", "1".as_ref()));
+        assert!(has("PS3RECOMP_PREP_DIR", dir.as_os_str()));
+        assert_eq!(fs::read(dir.join("seed.bin")).unwrap(), SHADER_SEED);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The list holds shaders already translated by these files. When they
+    /// change, record it again (scripts/make-shader-seed.py) and update this.
+    #[test]
+    fn shader_seed_matches_the_generators() {
+        let video = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../runtime/linux/ps3-native/external/ps3recomp/libs/video");
+        for (file, sha) in [
+            ("rsx_vp_decompiler.c", "6a8fb7a2e203135e2d2ce34d65555bbdec443cc4ac073539a2722efc4cba3420"),
+            ("rsx_fp_decompiler.c", "06371c0946bd0326416d36f36c108eac0e3c6eaf4300a6a3fdea40036942842e"),
+        ] {
+            let now = crate::game_format::sha256_file(&video.join(file)).unwrap();
+            assert!(now.eq_ignore_ascii_case(sha), "{file} changed: record the shader list again");
+        }
+    }
+
+    #[test]
+    fn trophy_language_reaches_the_runtime_environment() {
+        let dir = std::env::temp_dir().join(format!("s4-trophy-env-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for (code, _) in crate::i18n::supported_languages() {
+            let mut cmd = Command::new("true");
+            apply_trophy_lang(&mut cmd, code, &dir);
+            let get = |key: &str| {
+                cmd.get_envs()
+                    .find(|(k, _)| *k == key)
+                    .and_then(|(_, v)| v.map(PathBuf::from))
+            };
+            assert_eq!(get("SONIC4_TROPHY_LANG"), Some(PathBuf::from(code)));
+            let sup = get("SONIC4_TROPHY_SUPPLEMENTARY");
+            if crate::trophies::has_native_trp_text(code) {
+                assert!(sup.is_none(), "{code} has its own text in the pack");
+            } else {
+                let path = sup.unwrap_or_else(|| panic!("{code} has no supplement"));
+                assert!(path.starts_with(&dir));
+                let expected = crate::trophies::supplementary_for(code)
+                    .and_then(crate::trophies::supplementary_text)
+                    .unwrap();
+                assert_eq!(fs::read_to_string(path).unwrap(), expected);
+            }
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unprepared_language_is_reported_and_never_silent() {
+        let dir = std::env::temp_dir().join(format!("s4-l10n-env-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let logger = AppLogger::new(dir.clone());
+        let absent = dir.join("absent.cpk");
+        for (code, _) in crate::i18n::supported_languages() {
+            let (env, warning) = game_language(&absent, code, &dir.join("l10n"), &logger);
+            let get = |key| env.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str());
+            assert_eq!(get("SONIC4_LANG"), Some(*code));
+            assert_eq!(get("PS3_LANG"), Some(sonic4_l10n::fallback_language(code)));
+            assert!(get("SONIC4_L10N_PATCH").is_none());
+            let redraw = sonic4_l10n::slot(code).expect("every launcher language has a slot").redraw;
+            assert_eq!(warning.is_some(), redraw, "{code}");
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }

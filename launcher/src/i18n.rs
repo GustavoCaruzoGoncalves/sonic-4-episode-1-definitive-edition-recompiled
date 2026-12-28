@@ -87,6 +87,9 @@ pub fn detect_os_language() -> String {
             return normalize_lang(&raw);
         }
     }
+    #[cfg(any(target_os = "android", switch))]
+    let raw = crate::platform::host::os_locale();
+    #[cfg(not(any(target_os = "android", switch)))]
     let raw = std::env::var("LC_ALL")
         .or_else(|_| std::env::var("LC_MESSAGES"))
         .or_else(|_| std::env::var("LANG"))
@@ -147,7 +150,21 @@ pub fn current_language() -> String {
         .unwrap_or_else(|_| FALLBACK.to_string())
 }
 
+/// Translates `key`. On Android a `<key>_android` entry wins (on the Switch `<key>_switch`, then that one), for texts that would
+/// otherwise describe a computer (paths, OpenGL, window handling).
 pub fn t(key: &str) -> String {
+    #[cfg(any(target_os = "android", switch))]
+    for platform in if cfg!(switch) { &["switch", "android"][..] } else { &["android"][..] } {
+        let specific = format!("{key}_{platform}");
+        let text = lookup(&specific);
+        if text != specific {
+            return text;
+        }
+    }
+    lookup(key)
+}
+
+fn lookup(key: &str) -> String {
     let Ok(cat) = catalog().read() else {
         return key.to_string();
     };
@@ -274,6 +291,34 @@ mod tests {
         assert_eq!(format_decimal(12.5, 1), "12,5");
         set_language("en");
         assert_eq!(format_decimal(12.5, 1), "12.5");
+    }
+
+    #[test]
+    fn achievement_ui_has_no_english_values_in_translated_locales() {
+        let _guard = test_lock();
+        set_language("en");
+        let keys = [
+            "achievements.title", "achievements.subtitle", "achievements.total",
+            "achievements.unlocked", "achievements.locked", "achievements.percent",
+            "achievements.last", "achievements.none_yet", "achievements.filter.all",
+            "achievements.filter.unlocked", "achievements.filter.locked",
+            "achievements.search", "achievements.locked_state", "achievements.unlocked_state",
+            "achievements.unlocked_at", "achievements.origin", "achievements.missing_pack",
+        ];
+        set_language("en");
+        let english: Vec<(String, String)> = keys.iter()
+            .map(|key| ((*key).to_string(), t(key)))
+            .collect();
+        for (code, _) in supported_languages() {
+            if *code == "en" { continue; }
+            set_language(code);
+            for (key, expected_en) in &english {
+                let value = t(key);
+                assert_ne!(value, *expected_en,
+                    "achievement UI key {key} remains English in {code}");
+            }
+        }
+        set_language("en");
     }
 
     #[test]

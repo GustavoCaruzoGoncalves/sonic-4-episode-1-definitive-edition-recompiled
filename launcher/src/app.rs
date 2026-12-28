@@ -4,31 +4,41 @@ use crate::hardware::HardwareReport;
 use crate::i18n;
 use crate::input::XInputPoller;
 use crate::logging::{AppLogger, LogCategory};
+use crate::online::Online;
+use crate::platform::{self, PickEvent, PickKind};
 use crate::paths::{AppPaths, DiscoveredToolchain};
 use crate::runtime::RuntimeController;
 use crate::ui::diagnostics_view::DiagLogTab;
 use crate::ui::import_wizard::{ImportWizardState, WizardStep};
 use crate::ui::{
-    about, audio_input, diagnostics_view, games, graphics, home, import_wizard, theme, updates,
-    welcome,
+    about, achievements, audio_input, diagnostics_view, games, graphics, home, import_wizard, online,
+    layout, perf_overlay, settings, suggestions, theme, updates, welcome,
 };
 use crate::updater::UpdateController;
 use eframe::egui::{
-    self, Color32, ColorImage, Pos2, RichText, Rounding, Stroke, TextureHandle, Vec2,
+    self, Color32, ColorImage, CornerRadius, Stroke, TextureHandle,
 };
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NavTab {
     Home,
     ImportWizard,
     Graphics,
+    PerfOverlay,
     AudioInput,
+    #[cfg(not(any(switch, target_os = "android")))]
+    Gameplay,
     Games,
+    Achievements,
+    Online,
     Diagnostics,
     About,
     Updates,
+    /// The phone's list of the pages above.
+    Settings,
+    General,
 }
 
 pub struct ToastMessage {
@@ -45,6 +55,7 @@ pub struct LauncherApp {
     pub logger: AppLogger,
     pub runtime: RuntimeController,
     pub xinput: XInputPoller,
+    pub icons: crate::ui::button_look::Icons,
 
     pub active_tab: NavTab,
     pub wizard: ImportWizardState,
@@ -56,6 +67,15 @@ pub struct LauncherApp {
     pub pic1_texture: Option<TextureHandle>,
     artwork_loaded: bool,
     pub updates: UpdateController,
+    pub achievements: achievements::AchievementsState,
+    pub online: Online,
+    pub suggestions: suggestions::Suggestions,
+    /// Frames left before the game asked for starts, so that the screen says so first.
+    pub launch_in: u8,
+    #[cfg(not(switch))]
+    pub auto: crate::auto_graphics::Store,
+    pub overlay: crate::perf_overlay::Store,
+    pub overlay_preview: Option<perf_overlay::Preview>,
 }
 
 impl LauncherApp {
@@ -73,6 +93,13 @@ impl LauncherApp {
             let detected = i18n::detect_os_language();
             i18n::set_language(&detected);
             config.language = Some(detected);
+        }
+        #[cfg(switch)]
+        if config.installed_games.is_empty() {
+            if let Some(record) = platform::switch::adopt_installation(&default_paths.data_root) {
+                config.selected_title_id = record.title_id.clone();
+                config.installed_games.insert(record.title_id.clone(), record);
+            }
         }
         let paths = config.effective_paths();
         let _ = paths.ensure_base_dirs();
@@ -133,6 +160,16 @@ impl LauncherApp {
         let updates =
             UpdateController::new(paths.launcher_updates_dir(), install_dir, &config.update);
 
+        let online = Online::new(&paths);
+        let suggestions = suggestions::Suggestions::load(paths.config_dir().join("suggestions.json"));
+        let overlay = crate::perf_overlay::Store::load(&paths.perf_overlay_file());
+
+        #[cfg(not(switch))]
+        let auto = crate::auto_graphics::Store::load(
+            &paths,
+            crate::device::Device::detect(&hardware, &config.global_graphics.vulkan_device_override),
+        );
+
         let mut app = Self {
             config,
             paths,
@@ -141,6 +178,7 @@ impl LauncherApp {
             logger,
             runtime: RuntimeController::new(),
             xinput: XInputPoller::new(),
+            icons: Default::default(),
             active_tab: NavTab::Home,
             wizard: ImportWizardState::default(),
             diag_log_tab: DiagLogTab::All,
@@ -150,6 +188,14 @@ impl LauncherApp {
             pic1_texture: None,
             artwork_loaded: false,
             updates,
+            achievements: achievements::AchievementsState::default(),
+            online,
+            suggestions,
+            launch_in: 0,
+            #[cfg(not(switch))]
+            auto,
+            overlay,
+            overlay_preview: None,
         };
         app.reload_game_artwork(&cc.egui_ctx);
         app.save_config();
@@ -197,26 +243,49 @@ impl LauncherApp {
         }
     }
 
-    pub fn launch_selected_game(&mut self) {
+    /// The game runs or is about to: nothing here should take processor time from it.
+    pub fn game_has_the_machine(&self) -> bool {
+        self.launch_in > 0 || self.runtime.is_running()
+    }
+
+    /// Asks for the game: preparing its texts can take seconds the first time.
+    pub fn request_launch(&mut self) {
+        self.launch_in = 3;
+    }
+
+    fn launch_selected_game(&mut self) {
         let Some(rec) = self.selected_game_record().cloned() else {
             self.show_toast(&i18n::t("toast.need_import"), true);
             return;
         };
+        self.online.game_starting();
+        #[cfg(not(switch))]
+        {
+            let mut variables = crate::auto_graphics::play_variables(
+                &self.config.global_graphics,
+                &self.auto.device,
+                &self.paths,
+            );
+            variables.extend(self.online.game_variables(self.toolchain.promoted_runtime_exe.as_deref()));
+            self.runtime.set_extra(variables);
+        }
         match self.runtime.launch_game(
             &rec,
             &self.config.global_graphics,
             &self.config.global_audio,
             &self.config.global_input,
             &self.config.linux_overlay,
+            &self.config.achievements,
             &self.paths,
             &self.toolchain,
             &self.logger,
         ) {
-            Ok(pid) => {
-                self.show_toast(
-                    &i18n::tf("toast.started", &[("pid", &pid.to_string())]),
-                    false,
-                );
+            Ok(_) => {
+                #[cfg(not(switch))]
+                self.auto.play_started(&self.paths);
+                if let Some(warning) = self.runtime.take_notice() {
+                    self.show_toast(&warning, true);
+                }
             }
             Err(err) => {
                 self.logger.error(LogCategory::Runtime, err.clone());
@@ -225,7 +294,91 @@ impl LauncherApp {
         }
     }
 
+    #[cfg(not(switch))]
+    pub fn graphics_capabilities(&self) -> crate::graphics_options::Capabilities {
+        let gpu = self.hardware.active_vulkan_gpu(&self.config.global_graphics.vulkan_device_override).cloned();
+        let facts = self.runtime.renderer_facts(&self.paths);
+        crate::graphics_options::Capabilities::new(
+            gpu,
+            crate::graphics_options::Session::parse(facts.iter().map(String::as_str)),
+        )
+    }
+
+    /// Starts measuring this machine. The game opens by itself, a few times.
+    #[cfg(not(switch))]
+    pub fn optimize_graphics(&mut self) {
+        if self.selected_game_record().is_none() {
+            self.show_toast(&i18n::t("toast.need_import"), true);
+            return;
+        }
+        if self.game_has_the_machine() {
+            return;
+        }
+        let g = &mut self.config.global_graphics;
+        if g.auto_mode == crate::auto_graphics::AutoMode::Manual {
+            g.auto_mode = crate::auto_graphics::AutoMode::Auto;
+        }
+        // The driver or the screen may have changed since the launcher opened.
+        self.auto.device = crate::device::Device::detect(&self.hardware, &g.vulkan_device_override);
+        let caps = self.graphics_capabilities();
+        self.auto.start(&self.config.global_graphics, &caps);
+    }
+
+    #[cfg(not(switch))]
+    fn tick_auto_graphics(&mut self) {
+        use crate::auto_graphics::{self as auto, Action};
+        let running = self.runtime.is_running();
+        match self.auto.tick(&mut self.config.global_graphics, &self.paths, running) {
+            Action::None => {}
+            Action::Launch { rung, warm_up } => {
+                if let Err(e) = self.launch_benchmark(rung, warm_up) {
+                    self.auto.cancel(&self.paths);
+                    self.logger.error(LogCategory::Runtime, e.clone());
+                    self.show_toast(&e, true);
+                }
+            }
+            Action::Finished { rung, .. } => {
+                self.save_config();
+                let g = &self.config.global_graphics;
+                let _ = crate::graphics_options::write_live(&self.paths.live_graphics_file(), g);
+                self.logger.info(LogCategory::Runtime, format!("automatic graphics: {}", rung.text()));
+                self.show_toast(&i18n::tf("auto.done", &[("res", &rung.text())]), false);
+            }
+            Action::Failed => {
+                self.logger.warn(LogCategory::Runtime, auto::bench_report(&self.paths).display().to_string());
+                self.show_toast(&i18n::t("auto.failed"), true);
+            }
+        }
+    }
+
+    #[cfg(not(switch))]
+    fn launch_benchmark(&mut self, rung: crate::auto_graphics::Rung, warm_up: bool) -> Result<(), String> {
+        let rec = self.selected_game_record().cloned().ok_or_else(|| i18n::t("toast.need_import"))?;
+        let c = &self.config;
+        let run = crate::auto_graphics::bench_launch(
+            &c.global_graphics, &c.global_audio, &c.global_input, rung, warm_up, &self.auto.device, &self.paths,
+            &rec.title_id,
+        )
+        .map_err(|e| i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
+        self.online.game_starting();
+        self.runtime.set_extra(run.variables);
+        self.runtime.launch_game(
+            &rec, &run.graphics, &run.audio, &run.input, &c.linux_overlay, &c.achievements, &self.paths,
+            &self.toolchain, &self.logger,
+        )?;
+        self.auto.run_started(&self.paths, rung, warm_up);
+        Ok(())
+    }
+
+    /// The console could not be handed over: the launcher goes on as before.
+    #[cfg(switch)]
+    pub fn launch_failed(&mut self) {
+        let _ = std::fs::remove_file(self.paths.data_root.join("launcher_session.txt"));
+    }
+
     pub fn stop_running_game(&mut self) {
+        #[cfg(not(switch))]
+        self.auto.cancel(&self.paths);
         match self.runtime.stop_game(&self.logger) {
             Ok(_) => self.show_toast(&i18n::t("toast.stopped"), false),
             Err(e) => self.show_toast(&e, true),
@@ -235,7 +388,8 @@ impl LauncherApp {
     fn handle_dropped_files(&mut self, ctx: &egui::Context) {
         let dropped: Vec<_> = ctx.input(|i| i.raw.dropped_files.clone());
         for file in dropped {
-            if let Some(path) = file.path {
+            {
+                let path = file.path().to_path_buf();
                 let ext = path
                     .extension()
                     .and_then(|e| e.to_str())
@@ -261,6 +415,10 @@ impl LauncherApp {
     }
 
     fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.overlay.capturing && self.active_tab == NavTab::PerfOverlay {
+            return; // the next key becomes the overlay's shortcut
+        }
+        self.overlay.capturing = false;
         ctx.input(|i| {
             if i.modifiers.alt {
                 if i.key_pressed(egui::Key::Num1) {
@@ -274,10 +432,12 @@ impl LauncherApp {
                 } else if i.key_pressed(egui::Key::Num5) {
                     self.active_tab = NavTab::Games;
                 } else if i.key_pressed(egui::Key::Num6) {
-                    self.active_tab = NavTab::Diagnostics;
+                    self.active_tab = NavTab::Achievements;
                 } else if i.key_pressed(egui::Key::Num7) {
-                    self.active_tab = NavTab::About;
+                    self.active_tab = NavTab::Diagnostics;
                 } else if i.key_pressed(egui::Key::Num8) {
+                    self.active_tab = NavTab::About;
+                } else if i.key_pressed(egui::Key::Num9) {
                     self.active_tab = NavTab::Updates;
                 }
             }
@@ -285,20 +445,230 @@ impl LauncherApp {
     }
 }
 
+impl LauncherApp {
+    /// Android back, or B on the Switch: close what is open, then return to Home, then leave the app.
+    #[cfg(any(target_os = "android", switch))]
+    fn handle_back(&mut self, ctx: &egui::Context) {
+        let key = ctx.input(|i| i.key_pressed(egui::Key::BrowserBack));
+        if !key && !platform::host::take_back() {
+            return;
+        }
+        #[cfg(switch)]
+        if crate::ui::pad_nav::back() {
+            return;
+        }
+        // The list of settings is always beside its pages here: back leaves them all.
+        #[cfg(switch)]
+        if self.active_tab.area() == NavTab::Settings && self.confirm_remove_title.is_none() {
+            self.go_to(NavTab::Home);
+            return;
+        }
+        if self.confirm_remove_title.is_some() {
+            self.confirm_remove_title = None;
+        } else if self.active_tab == NavTab::Online && self.online.screens.viewing.is_some() {
+            self.online.screens.viewing = None;
+        } else if let Some(parent) = self.active_tab.parent().filter(|_| self.config.first_launch_completed) {
+            self.go_to(parent);
+        } else {
+            platform::host::move_to_background();
+        }
+    }
+
+    fn handle_pick_events(&mut self, ctx: &egui::Context) {
+        for event in platform::take_pick_events() {
+            match event {
+                PickEvent::Failed(_, err) => self.show_toast(&err, true),
+                PickEvent::Picked(PickKind::GameZip, path) => self.wizard.set_zip(path),
+                PickEvent::Picked(PickKind::GamePkg, path) => self.wizard.set_source(path),
+                PickEvent::Picked(PickKind::RapLicense, path) => self.wizard.set_rap(path),
+                PickEvent::Picked(PickKind::ReplaceRap, path) => {
+                    let title_id = self.config.selected_title_id.clone();
+                    games::replace_rap(self, &title_id, &path);
+                }
+                PickEvent::Picked(PickKind::DataDir, dir) => games::change_data_dir(self, dir),
+                PickEvent::Picked(PickKind::DiagnosticsZip, dest) => {
+                    diagnostics_view::export_to(self, &dest)
+                }
+            }
+            ctx.request_repaint();
+        }
+    }
+
+    fn page(&mut self, ui: &mut egui::Ui) {
+        match self.active_tab {
+            NavTab::Home => home::render_home(self, ui),
+            NavTab::ImportWizard => import_wizard::render_import_wizard(self, ui),
+            NavTab::Graphics => graphics::render_graphics(self, ui),
+            NavTab::PerfOverlay => perf_overlay::render_perf_overlay(self, ui),
+            NavTab::AudioInput => audio_input::render_audio_input(self, ui),
+            #[cfg(not(any(switch, target_os = "android")))]
+            NavTab::Gameplay => crate::ui::gameplay::render(self, ui),
+            NavTab::Games => games::render_games(self, ui),
+            NavTab::Achievements => achievements::render_achievements(self, ui),
+            NavTab::Online => online::render_online(self, ui),
+            NavTab::Diagnostics => diagnostics_view::render_diagnostics(self, ui),
+            NavTab::Updates => updates::render_updates(self, ui),
+            NavTab::About => about::render_about(ui),
+            NavTab::Settings => settings::render_list(self, ui),
+            NavTab::General => settings::render_general(self, ui),
+        }
+    }
+
+    /// The page in a scroll area, at a width that is comfortable to read.
+    fn render_active_tab(&mut self, ui: &mut egui::Ui, mobile: bool) {
+        let tab = self.active_tab;
+        let in_settings = tab.area() == NavTab::Settings;
+        if !mobile && in_settings {
+            egui::Panel::left("sonic4_settings")
+                .resizable(false)
+                .show_separator_line(false)
+                .exact_size(232.0)
+                .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 20, right: 8, top: 22, bottom: 12 }))
+                .show(ui, |ui| layout::scroll_area().id_salt("settings_list").show(ui, |ui| settings::side_list(self, ui)));
+        }
+        if tab == NavTab::Home {
+            home::background(ui, ui.max_rect(), self.game_has_the_machine());
+        }
+        let limit = match tab {
+            NavTab::Home => 1720.0,
+            _ if in_settings => 860.0,
+            _ => 1040.0,
+        };
+        let side = if mobile { 16.0 } else { 28.0 };
+        // Each online section starts at its own top.
+        let section = (tab == NavTab::Online).then(|| (self.online.screens.section as u8, self.online.signed_in()));
+        layout::scroll_area().id_salt(("page", tab as u8, section)).auto_shrink([false, false]).show(ui, |ui| {
+            let room = ui.available_width() - 2.0 * side;
+            let width = room.min(limit);
+            // Settings stay next to their list; other pages are centred.
+            let left = if in_settings { side } else { side + (room - width) * 0.5 };
+            let top = if mobile { 14.0 } else { 22.0 };
+            let origin = ui.cursor().min + egui::vec2(left, top);
+            let height = (ui.available_height() - 2.0 * top).max(0.0);
+            let rect = egui::Rect::from_min_size(origin, egui::vec2(width, height));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
+            #[cfg(switch)]
+            if self.config.first_launch_completed {
+                crate::ui::pad_nav::claim_first(ui.ctx());
+            }
+            self.page(&mut child);
+            let used = child.min_rect().height().max(1.0);
+            ui.allocate_space(egui::vec2(ui.available_width(), used + 2.0 * top));
+            #[cfg(switch)]
+            crate::ui::pad_nav::follow(ui);
+        });
+    }
+
+    fn render_drop_overlay(ctx: &egui::Context) {
+        if ctx.input(|i| i.raw.hovered_files.is_empty()) {
+            return;
+        }
+        let screen = ctx.content_rect();
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("dnd_overlay"),
+        ));
+        painter.rect_filled(
+            screen,
+            CornerRadius::ZERO,
+            Color32::from_rgba_unmultiplied(7, 16, 40, 210),
+        );
+        painter.rect_stroke(
+            screen.shrink(24.0),
+            CornerRadius::same(16),
+            Stroke::new(2.5_f32, theme::RING_GOLD),
+            egui::StrokeKind::Middle,
+        );
+        painter.text(
+            screen.center(),
+            egui::Align2::CENTER_CENTER,
+            i18n::t("app.drop"),
+            egui::FontId::proportional(24.0),
+            Color32::WHITE,
+        );
+    }
+
+}
+
 impl eframe::App for LauncherApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        theme::BG_DEEP.to_normalized_gamma_f32()
+    }
+
+    #[cfg(target_os = "android")]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        raw.safe_area_insets = Some(platform::android::safe_area(ctx.pixels_per_point()));
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         if !self.artwork_loaded {
             self.reload_game_artwork(ctx);
         }
 
+        if self.launch_in > 0 {
+            self.launch_in -= 1;
+            if self.launch_in == 0 {
+                self.launch_selected_game();
+            }
+            ctx.request_repaint();
+        }
+
         self.handle_dropped_files(ctx);
+        self.handle_pick_events(ctx);
         self.handle_keyboard_shortcuts(ctx);
+        #[cfg(any(target_os = "android", switch))]
+        {
+            self.handle_back(ctx);
+            self.runtime.refresh(&self.paths, &self.logger);
+            platform::host::set_controller_probe(
+                self.active_tab == NavTab::AudioInput && self.config.first_launch_completed,
+            );
+        }
+
+        #[cfg(switch)]
+        {
+            crate::ui::pad_nav::before(self, ctx);
+            if let Some(why) = platform::switch::take_failure() {
+                self.logger.error(LogCategory::Runtime, why.clone());
+                self.show_toast(&why, true);
+            }
+        }
+
+        #[cfg(not(switch))]
+        self.tick_auto_graphics();
 
         // Keep UI fresh while game is running
         if self.runtime.is_running() {
             ctx.request_repaint_after(Duration::from_millis(350));
         }
 
+        // The player can switch the overlay in the game.
+        self.overlay.poll(&self.paths.perf_overlay_file());
+        if self.active_tab == NavTab::PerfOverlay {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+
+        let running = self.runtime.is_running();
+        if !running {
+            let path = self.paths.config_file();
+            if path.is_file() {
+                let (cfg, _) = crate::config::LauncherConfig::load_or_default(&path);
+                if cfg.global_graphics != self.config.global_graphics
+                    || cfg.global_audio != self.config.global_audio
+                    || cfg.global_input != self.config.global_input
+                {
+                    self.config.global_graphics = cfg.global_graphics;
+                    self.config.global_audio = cfg.global_audio;
+                    self.config.global_input = cfg.global_input;
+                    self.config.achievements = cfg.achievements;
+                }
+            }
+        }
+        self.online.tick(ctx, &self.config, &self.paths, running, &self.logger);
+        if let Some((text, is_error)) = self.online.take_toast() {
+            self.show_toast(&text, is_error);
+        }
         if let Some((text, is_error)) = self.updates.take_toast() {
             self.show_toast(&text, is_error);
         }
@@ -306,145 +676,58 @@ impl eframe::App for LauncherApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
 
+        let safe = ctx.content_rect();
+        let mobile = safe.width() < layout::COMPACT_WIDTH;
+
+        // Colour behind the status and gesture bars. egui's root ui covers them too, so the
+        // launcher is laid out in a child limited to the safe area.
+        let full = ctx.viewport_rect();
+        if full != safe {
+            let painter = ctx.layer_painter(egui::LayerId::background()).with_clip_rect(full);
+            painter.rect_filled(full, CornerRadius::ZERO, theme::BG_DEEP);
+            if self.config.first_launch_completed {
+                painter.rect_filled(full.with_max_y(safe.top()), CornerRadius::ZERO, theme::BG_BAR);
+                if mobile {
+                    painter.rect_filled(full.with_min_y(safe.bottom()), CornerRadius::ZERO, theme::BG_BAR);
+                }
+            }
+        }
+        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(safe));
+
+        #[cfg(switch)]
+        crate::ui::pad_nav::hint_bar(self, ui);
+
         // First-launch welcome experience
         if !self.config.first_launch_completed {
             egui::CentralPanel::default()
-                .frame(egui::Frame::none().fill(theme::BG_DEEP).inner_margin(24.0))
-                .show(ctx, |ui| {
-                    egui::ScrollArea::vertical().show(ui, |ui| {
+                .frame(
+                    egui::Frame::NONE
+                        .fill(theme::BG_DEEP)
+                        .inner_margin(if mobile { 14 } else { 24 }),
+                )
+                .show(ui, |ui| {
+                    layout::scroll_area().show(ui, |ui| {
+                        #[cfg(switch)]
+                        crate::ui::pad_nav::claim_first(ui.ctx());
                         welcome::render_welcome(self, ui);
+                        #[cfg(switch)]
+                        crate::ui::pad_nav::follow(ui);
                     });
                 });
+            #[cfg(switch)]
+            crate::ui::pad_nav::mark(ctx);
             return;
         }
 
-        // Left Sidebar Navigation
-        egui::SidePanel::left("sonic4_sidebar")
-            .resizable(false)
-            .exact_width(248.0)
-            .frame(
-                egui::Frame::none()
-                    .fill(theme::BG_SIDEBAR)
-                    .stroke(Stroke::new(1.0_f32, theme::BORDER_SUBTLE))
-                    .inner_margin(egui::Margin::symmetric(14.0, 16.0)),
-            )
-            .show(ctx, |ui| {
-                // Brand mark with animated Golden Ring
-                let time = ui.input(|i| i.time);
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), egui::Sense::hover());
-                    let pulse = ((time * 2.4).sin() as f32) * 0.5 + 0.5;
-                    theme::paint_golden_ring(ui.painter(), r.center(), 12.5, 4.0, pulse);
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("SONIC 4")
-                                .size(17.0)
-                                .strong()
-                                .color(theme::TEXT_PRIMARY),
-                        );
-                        ui.label(
-                            RichText::new("RECOMP LAUNCHER")
-                                .size(10.5)
-                                .strong()
-                                .color(theme::ELECTRIC_BLUE),
-                        );
-                    });
-                });
-
-                ui.add_space(16.0);
-                ui.separator();
-                ui.add_space(8.0);
-
-                let nav_items: &[(NavTab, &str, &str)] = &[
-                    (NavTab::Home, "🏠", "nav.home"),
-                    (NavTab::ImportWizard, "📦", "nav.import"),
-                    (NavTab::Graphics, "🖥", "nav.graphics"),
-                    (NavTab::AudioInput, "🎮", "nav.audio"),
-                    (NavTab::Games, "🗂", "nav.games"),
-                    (NavTab::Diagnostics, "📋", "nav.diagnostics"),
-                    (NavTab::Updates, "⬆", "nav.updates"),
-                    (NavTab::About, "ℹ", "nav.about"),
-                ];
-
-                for &(tab, icon, key) in nav_items {
-                    let label_owned = format!("{icon}   {}", i18n::t(key));
-                    let label = label_owned.as_str();
-                    let active = self.active_tab == tab;
-                    let fill = if active {
-                        theme::SONIC_BLUE
-                    } else {
-                        Color32::TRANSPARENT
-                    };
-                    let stroke = if active {
-                        Stroke::new(1.0_f32, theme::ELECTRIC_BLUE)
-                    } else {
-                        Stroke::NONE
-                    };
-                    let text_col = if active {
-                        Color32::WHITE
-                    } else {
-                        theme::TEXT_SECONDARY
-                    };
-
-                    let notify = tab == NavTab::Updates
-                        && self.updates.notification_visible(&self.config.update);
-                    let label_notify = format!("{label}  •");
-                    let label = if notify { label_notify.as_str() } else { label };
-                    let btn = egui::Button::new(RichText::new(label).size(14.0).color(text_col))
-                        .fill(fill)
-                        .stroke(stroke)
-                        .rounding(Rounding::same(9.0))
-                        .wrap()
-                        .min_size(Vec2::new(ui.available_width(), 38.0));
-
-                    if ui.add(btn).clicked() {
-                        self.active_tab = tab;
-                    }
-                    ui.add_space(2.0);
-                }
-
-                // Bottom sidebar status footer
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                    ui.label(
-                        RichText::new(platform_version_string())
-                            .size(11.0)
-                            .color(theme::TEXT_MUTED),
-                    );
-                    let mut lang = i18n::current_language();
-                    let lang_name = i18n::supported_languages()
-                        .iter()
-                        .find(|(code, _)| *code == lang)
-                        .map(|(_, name)| *name)
-                        .unwrap_or("English");
-                    egui::ComboBox::from_id_salt("launcher_language")
-                        .selected_text(lang_name)
-                        .show_ui(ui, |ui| {
-                            for (code, name) in i18n::supported_languages() {
-                                ui.selectable_value(&mut lang, (*code).to_string(), *name);
-                            }
-                        });
-                    if lang != i18n::current_language() {
-                        i18n::set_language(&lang);
-                        self.config.language = Some(lang.clone());
-                        self.hardware = HardwareReport::detect();
-                        self.save_config();
-                    }
-                    ui.label(
-                        RichText::new(if self.hardware.vulkan_available {
-                            i18n::t("app.vulkan_ready")
-                        } else {
-                            i18n::t("app.vulkan_missing")
-                        })
-                        .size(11.5)
-                        .color(if self.hardware.vulkan_available {
-                            theme::EMERALD_OK
-                        } else {
-                            theme::ERR_CRIMSON
-                        }),
-                    );
-                    ui.separator();
-                });
-            });
+        if !mobile && self.active_tab == NavTab::Settings {
+            self.active_tab = NavTab::Games; // the list is beside the page here
+        }
+        if mobile {
+            self.render_phone_bar(ui);
+            self.render_bottom_bar(ui);
+        } else {
+            self.render_top_bar(ui);
+        }
 
         self.updates.tick(&self.config.update, &self.logger);
         let update_snap = self.updates.snapshot();
@@ -460,72 +743,17 @@ impl eframe::App for LauncherApp {
 
         // Main Content Area
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(theme::BG_DEEP).inner_margin(20.0))
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| match self.active_tab {
-                        NavTab::Home => home::render_home(self, ui),
-                        NavTab::ImportWizard => import_wizard::render_import_wizard(self, ui),
-                        NavTab::Graphics => graphics::render_graphics(self, ui),
-                        NavTab::AudioInput => audio_input::render_audio_input(self, ui),
-                        NavTab::Games => games::render_games(self, ui),
-                        NavTab::Diagnostics => diagnostics_view::render_diagnostics(self, ui),
-                        NavTab::Updates => updates::render_updates(self, ui),
-                        NavTab::About => about::render_about(ui),
-                    });
-            });
+            .frame(egui::Frame::NONE.fill(theme::BG_DEEP))
+            .show(ui, |ui| self.render_active_tab(ui, mobile));
 
-        // Drag-and-drop visual overlay
-        let hovering_files = ctx.input(|i| !i.raw.hovered_files.is_empty());
-        if hovering_files {
-            let screen = ctx.screen_rect();
-            let painter = ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                egui::Id::new("dnd_overlay"),
-            ));
-            painter.rect_filled(
-                screen,
-                Rounding::ZERO,
-                Color32::from_rgba_unmultiplied(7, 16, 40, 210),
-            );
-            painter.rect_stroke(
-                screen.shrink(24.0),
-                Rounding::same(16.0),
-                Stroke::new(2.5_f32, theme::RING_GOLD),
-            );
-            painter.text(
-                screen.center(),
-                egui::Align2::CENTER_CENTER,
-                i18n::t("app.drop"),
-                egui::FontId::proportional(24.0),
-                Color32::WHITE,
-            );
-        }
-
-        // Toast notification overlay
-        if let Some(ref toast) = self.toast {
-            if Instant::now() < toast.expires_at {
-                let border = if toast.is_error {
-                    theme::ERR_CRIMSON
-                } else {
-                    theme::EMERALD_OK
-                };
-                egui::Area::new(egui::Id::new("sonic4_toast"))
-                    .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-20.0, -20.0))
-                    .show(ctx, |ui| {
-                        theme::accent_card_frame(border).show(ui, |ui| {
-                            ui.label(
-                                RichText::new(&toast.text)
-                                    .size(13.5)
-                                    .color(theme::TEXT_PRIMARY),
-                            );
-                        });
-                    });
-                ctx.request_repaint_after(Duration::from_millis(250));
-            } else {
-                self.toast = None;
-            }
+        self.render_suggestion(ctx, mobile);
+        Self::render_drop_overlay(ctx);
+        self.render_toast(ctx, mobile);
+        #[cfg(switch)]
+        {
+            crate::ui::file_browser::show(ctx);
+            crate::ui::pad_nav::link_window(ctx);
+            crate::ui::pad_nav::mark(ctx);
         }
     }
 }
@@ -536,22 +764,4 @@ fn load_png_texture(ctx: &egui::Context, name: &str, path: &Path) -> Option<Text
     let size = [img.width() as usize, img.height() as usize];
     let color_image = ColorImage::from_rgba_unmultiplied(size, img.as_raw());
     Some(ctx.load_texture(name, color_image, egui::TextureOptions::LINEAR))
-}
-
-#[allow(dead_code)]
-fn _keep_pos(_: Pos2) {}
-
-#[cfg(target_os = "windows")]
-fn platform_version_string() -> String {
-    format!("v{} • Windows x64", env!("CARGO_PKG_VERSION"))
-}
-
-#[cfg(target_os = "linux")]
-fn platform_version_string() -> String {
-    format!("v{} • Linux", env!("CARGO_PKG_VERSION"))
-}
-
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-fn platform_version_string() -> String {
-    format!("v{} • {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS)
 }

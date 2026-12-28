@@ -1,7 +1,8 @@
+#[cfg(not(any(target_os = "android", switch)))]
 use libloading::Library;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 use std::ffi::{c_void, CStr};
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 use std::sync::Mutex;
 
 #[derive(Debug, Clone, Default)]
@@ -10,6 +11,9 @@ pub struct ControllerSnapshot {
     pub slot: u32,
     pub name: String,
     pub guid: String,
+    /// USB ids, 0 when the system does not tell.
+    pub vid: u16,
+    pub pid: u16,
     pub connected: bool,
     pub buttons: u16,
     pub left_trigger: u8,
@@ -26,35 +30,7 @@ pub struct ControllerSnapshot {
     pub poll_age_ms: f32,
 }
 
-impl ControllerSnapshot {
-    pub fn pressed_labels(&self) -> Vec<&'static str> {
-        let mut out = Vec::new();
-        let pairs: &[(u16, &str)] = &[
-            (0x0001, "D-Up"),
-            (0x0002, "D-Down"),
-            (0x0004, "D-Left"),
-            (0x0008, "D-Right"),
-            (0x0010, "Start"),
-            (0x0020, "Back/Select"),
-            (0x0040, "L3"),
-            (0x0080, "R3"),
-            (0x0100, "L1/LB"),
-            (0x0200, "R1/RB"),
-            (0x1000, "A / Cross"),
-            (0x2000, "B / Circle"),
-            (0x4000, "X / Square"),
-            (0x8000, "Y / Triangle"),
-        ];
-        for &(mask, name) in pairs {
-            if (self.buttons & mask) != 0 {
-                out.push(name);
-            }
-        }
-        out
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
 struct XInputGamepad {
@@ -67,7 +43,7 @@ struct XInputGamepad {
     s_thumb_ry: i16,
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
 struct XInputState {
@@ -75,26 +51,26 @@ struct XInputState {
     gamepad: XInputGamepad,
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 type FnXInputGetState = unsafe extern "system" fn(u32, *mut XInputState) -> u32;
 
 pub struct XInputPoller {
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     _lib: Option<Library>,
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     get_state: Option<FnXInputGetState>,
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(switch)))]
     linux_pads: Mutex<Option<SdlGamepads>>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct SdlJoystickGuid {
     data: [u8; 16],
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 struct SdlGamepads {
     _lib: Library,
     pump: unsafe extern "C" fn(),
@@ -118,7 +94,7 @@ struct SdlGamepads {
 
 impl XInputPoller {
     pub fn new() -> Self {
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
         unsafe {
             for dll in ["xinput1_4.dll", "xinput9_1_0.dll", "xinput1_3.dll"] {
                 if let Ok(lib) = Library::new(dll) {
@@ -133,15 +109,21 @@ impl XInputPoller {
             }
         }
         Self {
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(windows)]
             _lib: None,
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(windows)]
             get_state: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", not(switch)))]
             linux_pads: Mutex::new(None),
         }
     }
 
+    #[cfg(any(target_os = "android", switch))]
+    pub fn poll_all(&self) -> [ControllerSnapshot; 4] {
+        crate::platform::host::controllers()
+    }
+
+    #[cfg(not(any(target_os = "android", switch)))]
     pub fn poll_all(&self) -> [ControllerSnapshot; 4] {
         let mut out = [
             ControllerSnapshot {
@@ -161,16 +143,16 @@ impl XInputPoller {
                 ..Default::default()
             },
         ];
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", not(switch)))]
         {
             self.poll_linux(&mut out);
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
         let Some(func) = self.get_state else {
             return out;
         };
 
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
         for slot in 0..4u32 {
             let mut st = XInputState::default();
             let res = unsafe { func(slot, &mut st) };
@@ -178,6 +160,7 @@ impl XInputPoller {
                 out[slot as usize] = ControllerSnapshot {
                     slot,
                     name: "XInput".to_string(),
+                    vid: 0x045E, // whatever it is, it works as an Xbox controller
                     connected: true,
                     buttons: st.gamepad.w_buttons,
                     left_trigger: st.gamepad.b_left_trigger,
@@ -193,7 +176,7 @@ impl XInputPoller {
         out
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(switch)))]
     fn poll_linux(&self, out: &mut [ControllerSnapshot; 4]) {
         let Ok(mut slot) = self.linux_pads.lock() else {
             return;
@@ -266,7 +249,10 @@ impl XInputPoller {
             }
             // Tester UI uses the XInput convention: +X right, +Y up.
             // SDL GameController uses +Y down, so Y is reflected here only.
+            let (vid, pid) = crate::glyphs::ids_from_guid(&guid);
             out[index] = ControllerSnapshot {
+                vid,
+                pid,
                 slot: index as u32,
                 name,
                 guid,
@@ -296,7 +282,7 @@ impl XInputPoller {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 impl SdlGamepads {
     fn open() -> Option<Self> {
         unsafe {
@@ -409,7 +395,7 @@ impl SdlGamepads {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(switch)))]
 impl Drop for SdlGamepads {
     fn drop(&mut self) {
         for (pad, _, _) in self.pads.drain(..) {

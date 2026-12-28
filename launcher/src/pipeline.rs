@@ -3,6 +3,7 @@ use crate::game_format::zip_import::{self, ZipInspectionResult};
 use crate::game_format::{rap, sha256_file};
 use crate::logging::{AppLogger, LogCategory};
 use crate::paths::{AppPaths, DiscoveredToolchain};
+use crate::platform::{self, prepared};
 use chrono::Local;
 use sonic4_prep::keyvault;
 use sonic4_prep::prepare::{self, CpkPlacement, OutputLayout, Stage};
@@ -241,6 +242,86 @@ fn prep_err(e: sonic4_prep::PrepError) -> String {
     }
 }
 
+/// Copies the runtime executable and its libraries beside the prepared game. Android runs
+/// the library inside the installed APK instead.
+#[cfg(not(any(target_os = "android", switch)))]
+fn copy_runtime(runtime_src: &Path, staging_runtime_dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(staging_runtime_dir)
+        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
+    fs::copy(runtime_src, staging_runtime_dir.join(RUNTIME_NAME))
+        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
+    if let Some(src_parent) = runtime_src.parent() {
+        if let Ok(entries) = fs::read_dir(src_parent) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
+                let is_lib = ext.eq_ignore_ascii_case("dll") || ext.eq_ignore_ascii_case("so");
+                if is_lib {
+                    if let Some(name) = p.file_name() {
+                        let _ = fs::copy(&p, staging_runtime_dir.join(name));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+const RUNTIME_NAME: &str = "ps3-native-module.exe";
+#[cfg(not(any(target_os = "windows", target_os = "android", switch)))]
+const RUNTIME_NAME: &str = "ps3-native";
+
+/// Carries saves and trophies into the new installation, keeps the old one as a backup and
+/// swaps the folders.
+#[cfg(not(any(target_os = "android", switch)))]
+fn activate_desktop(
+    req: &PipelineRequest,
+    title_id: &str,
+    staging_dir: &Path,
+    final_prepared: &Path,
+) -> Result<(), String> {
+    let staging_state = staging_dir.join("state");
+    for sub in ["dev_hdd1", "dev_flash2", "dev_flash3"] {
+        fs::create_dir_all(staging_state.join(sub))
+            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
+    }
+
+    let existing_savedata = final_prepared
+        .join("state")
+        .join("dev_hdd0")
+        .join("home")
+        .join("00000001")
+        .join("savedata");
+    if existing_savedata.is_dir() {
+        let _ = copy_dir_recursive(
+            &existing_savedata,
+            &staging_state
+                .join("dev_hdd0")
+                .join("home")
+                .join("00000001")
+                .join("savedata"),
+        );
+    }
+    let existing_gamedata = final_prepared.join("state").join("gamedata");
+    if existing_gamedata.is_dir() {
+        let _ = copy_dir_recursive(&existing_gamedata, &staging_state.join("gamedata"));
+    }
+
+    if final_prepared.exists() {
+        let backup_dest = req.paths.backups_dir().join(format!(
+            "{}_backup_{}",
+            title_id,
+            Local::now().format("%Y%m%d_%H%M%S")
+        ));
+        fs::rename(final_prepared, &backup_dest)
+            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
+    }
+    fs::rename(staging_dir, final_prepared)
+        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
+    Ok(())
+}
+
 fn run_pipeline(
     req: &PipelineRequest,
     state: &Arc<Mutex<PipelineProgress>>,
@@ -257,7 +338,7 @@ fn run_pipeline(
     let keys = {
         let cache = req.paths.platform_cache_dir();
         let ini = req.paths.platform_runtime_ini();
-        let ks = keyvault::load_with_runtime_ini(&cache, &ini).map_err(|e| {
+        let ks = keyvault::load_with_runtime_ini(&cache, &ini, None).map_err(|e| {
             format!("{}: {}", crate::i18n::t("pipeline.keys_missing"), prep_err(e))
         })?;
         let missing = ks.missing_entries(None);
@@ -276,7 +357,7 @@ fn run_pipeline(
         } => (
             source_path.clone(),
             rap_path.clone(),
-            source_path.to_string_lossy().to_string(),
+            platform::display_path(source_path),
             "PKG".to_string(),
         ),
         PipelineInput::ZipArchive(zip_info) => {
@@ -327,7 +408,7 @@ fn run_pipeline(
             (
                 pkg_out,
                 rap_out,
-                zip_info.zip_path.to_string_lossy().to_string(),
+                platform::display_path(&zip_info.zip_path),
                 "ZIP".to_string(),
             )
         }
@@ -343,7 +424,9 @@ fn run_pipeline(
         crate::i18n::tf("pipeline.validating_pkg", &[("path", &display_source_path)]),
         None,
     );
-    let insp = prepare::inspect_pkg(&source_path, keys.as_ref()).map_err(prep_err)?;
+    let mut pkg_file = platform::open_source(&source_path)
+        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
+    let insp = prepare::inspect_pkg_file(&mut pkg_file, keys.as_ref()).map_err(prep_err)?;
     let spec = find_by_content_id(insp.spec.content_id)
         .ok_or_else(|| {
             crate::i18n::tf(
@@ -393,7 +476,7 @@ fn run_pipeline(
     if let Some(w) = &rap_info.warning {
         logger.warn(LogCategory::Import, w.clone());
     }
-    let rap_raw = fs::read(&rap_path)
+    let rap_raw = rap::read_source(&rap_path)
         .map_err(|e| crate::i18n::tf("pipeline.rap_read", &[("err", &e.to_string())]))?;
     let rap_bytes = sonic4_prep::rap::validate_structure(&rap_raw).map_err(prep_err)?;
 
@@ -413,16 +496,21 @@ fn run_pipeline(
     }
     cleanup.track(staging_dir.clone());
     let layout = OutputLayout {
-        ps3_game_dir: staging_dir.join("runtime_disc_root").join("PS3_GAME"),
-        elf_path: staging_dir.join("self").join("EU_Retail.ELF"),
-        hdd0_dir: staging_dir.join("state").join("dev_hdd0"),
-        cpk: CpkPlacement::HardLinkOrCopy,
+        ps3_game_dir: prepared::vfs_root(&staging_dir).join("PS3_GAME"),
+        elf_path: prepared::elf_path(&staging_dir),
+        hdd0_dir: prepared::state_dir(&staging_dir).join("dev_hdd0"),
+        // Android denies hard links, and a second copy of data.cpk wastes phone storage.
+        cpk: if platform::HANDHELD {
+            CpkPlacement::MoveAndSymlink
+        } else {
+            CpkPlacement::HardLinkOrCopy
+        },
     };
 
     let mut last_stage = None;
     let game = if keys.is_some() {
-        prepare::prepare_with_keys(
-            &source_path,
+        prepare::prepare_file(
+            &mut pkg_file,
             &rap_bytes,
             &rap_name,
             keys.as_ref(),
@@ -485,43 +573,28 @@ fn run_pipeline(
     let runtime_src = req.toolchain.promoted_runtime_exe.as_ref().ok_or_else(|| {
         #[cfg(target_os = "windows")]
         let name = "ps3-native-module.exe";
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", not(switch)))]
         let name = "ps3-native";
-        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        #[cfg(target_os = "android")]
+        let name = "libmain.so";
+        #[cfg(switch)]
+        let name = "sonic4-game.nro";
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android", switch)))]
         let name = "runtime";
         crate::i18n::tf("pipeline.runtime_missing", &[("name", name)])
     })?;
     let runtime_src_sha = sha256_file(runtime_src)?.to_ascii_uppercase();
-    let staging_runtime_dir = staging_dir.join("runtime");
-    fs::create_dir_all(&staging_runtime_dir)
-        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
-    #[cfg(target_os = "windows")]
-    let runtime_dest_name = "ps3-native-module.exe";
-    #[cfg(target_os = "linux")]
-    let runtime_dest_name = "ps3-native";
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    let runtime_dest_name = "ps3-native";
-    fs::copy(runtime_src, staging_runtime_dir.join(runtime_dest_name))
-        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
-    if let Some(src_parent) = runtime_src.parent() {
-        if let Ok(entries) = fs::read_dir(src_parent) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
-                let is_lib = ext.eq_ignore_ascii_case("dll") || ext.eq_ignore_ascii_case("so");
-                if is_lib {
-                    if let Some(name) = p.file_name() {
-                        let _ = fs::copy(&p, staging_runtime_dir.join(name));
-                    }
-                }
-            }
-        }
-    }
+    #[cfg(not(any(target_os = "android", switch)))]
+    copy_runtime(runtime_src, &staging_dir.join("runtime"))?;
     #[cfg(target_os = "windows")]
     let runtime_label = "Runtime Windows x64";
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(switch)))]
     let runtime_label = "Runtime Linux x64";
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(target_os = "android")]
+    let runtime_label = "Runtime Android ARM64";
+    #[cfg(switch)]
+    let runtime_label = "Runtime Nintendo Switch";
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android", switch)))]
     let runtime_label = "Runtime";
     push_step(
         state,
@@ -536,34 +609,7 @@ fn run_pipeline(
         Some(&import_log),
     );
 
-    let staging_state = staging_dir.join("state");
-    for sub in ["dev_hdd1", "dev_flash2", "dev_flash3"] {
-        fs::create_dir_all(staging_state.join(sub))
-            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
-    }
-
     let final_prepared = req.paths.game_prepared_dir(spec.title_id);
-    let existing_savedata = final_prepared
-        .join("state")
-        .join("dev_hdd0")
-        .join("home")
-        .join("00000001")
-        .join("savedata");
-    if existing_savedata.is_dir() {
-        let _ = copy_dir_recursive(
-            &existing_savedata,
-            &staging_state
-                .join("dev_hdd0")
-                .join("home")
-                .join("00000001")
-                .join("savedata"),
-        );
-    }
-    let existing_gamedata = final_prepared.join("state").join("gamedata");
-    if existing_gamedata.is_dir() {
-        let _ = copy_dir_recursive(&existing_gamedata, &staging_state.join("gamedata"));
-    }
-
     check_cancelled(cancel)?;
     push_step(
         state,
@@ -574,24 +620,21 @@ fn run_pipeline(
         crate::i18n::t("pipeline.activating"),
         Some(&import_log),
     );
-    if final_prepared.exists() {
-        let backup_dest = req.paths.backups_dir().join(format!(
-            "{}_backup_{}",
-            spec.title_id,
-            Local::now().format("%Y%m%d_%H%M%S")
-        ));
-        fs::rename(&final_prepared, &backup_dest)
+    #[cfg(any(target_os = "android", switch))]
+    {
+        let marker = serde_json::to_string_pretty(&game).unwrap_or_default();
+        prepared::activate_android(&staging_dir, &final_prepared, &marker)
             .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     }
-    fs::rename(&staging_dir, &final_prepared)
-        .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
+    #[cfg(not(any(target_os = "android", switch)))]
+    activate_desktop(req, spec.title_id, &staging_dir, &final_prepared)?;
     let zip_temp = req.paths.game_root(spec.title_id).join("_zip_staging");
     if zip_temp.exists() {
         let _ = fs::remove_dir_all(&zip_temp);
     }
     cleanup.disarm();
 
-    let final_ps3_game = final_prepared.join("runtime_disc_root").join("PS3_GAME");
+    let final_ps3_game = prepared::vfs_root(&final_prepared).join("PS3_GAME");
     let art = |name: &str| {
         let p = final_ps3_game.join(name);
         p.is_file().then(|| p.to_string_lossy().to_string())
@@ -619,30 +662,19 @@ fn run_pipeline(
         rap_filename: Some(spec.expected_rap_filename.to_string()),
         rap_valid: true,
         prepared_dir: final_prepared.to_string_lossy().to_string(),
-        elf_path: final_prepared
-            .join("self")
-            .join("EU_Retail.ELF")
-            .to_string_lossy()
-            .to_string(),
+        elf_path: prepared::elf_path(&final_prepared).to_string_lossy().to_string(),
         elf_sha256: game.elf_sha256.clone(),
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "android", switch))]
+        runtime_exe_path: runtime_src.to_string_lossy().to_string(),
+        #[cfg(not(any(target_os = "android", switch)))]
         runtime_exe_path: final_prepared
             .join("runtime")
-            .join("ps3-native-module.exe")
-            .to_string_lossy()
-            .to_string(),
-        #[cfg(target_os = "linux")]
-        runtime_exe_path: final_prepared
-            .join("runtime")
-            .join("ps3-native")
+            .join(RUNTIME_NAME)
             .to_string_lossy()
             .to_string(),
         runtime_exe_sha256: runtime_src_sha,
-        vfs_root: final_prepared
-            .join("runtime_disc_root")
-            .to_string_lossy()
-            .to_string(),
-        state_dir: final_prepared.join("state").to_string_lossy().to_string(),
+        vfs_root: prepared::vfs_root(&final_prepared).to_string_lossy().to_string(),
+        state_dir: prepared::state_dir(&final_prepared).to_string_lossy().to_string(),
         build_identity,
         prepared_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
         status: GameInstallStatus::PreparedReady,
@@ -665,6 +697,7 @@ fn run_pipeline(
     Ok(record)
 }
 
+#[cfg(not(any(target_os = "android", switch)))]
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     let rd = fs::read_dir(src).map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;

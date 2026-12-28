@@ -1,6 +1,6 @@
 [package]
 name = "sonic4-launcher"
-version = "0.9.0-beta.2"
+version = "1.0.0"
 edition = "2021"
 description = "Sonic the Hedgehog 4: Episode I (EU Retail / NPEB00153) — Native Recompilation Launcher (Windows/Linux)"
 authors = ["Sonic 4 Recomp contributors"]
@@ -8,14 +8,20 @@ license = "MIT"
 build = "build.rs"
 publish = false
 
+# The whole launcher (UI, state, settings, pipeline) lives in the library so the
+# desktop binary and the Android activity (android/launcher) run the same code.
+[lib]
+name = "sonic4_launcher"
+path = "src/lib.rs"
+
 [[bin]]
 name = "Sonic4RecompLauncher"
 path = "src/main.rs"
 
 [dependencies]
 sonic4-prep = { path = "../prep" }
-eframe = { version = "0.29", default-features = true }
-egui_extras = { version = "0.29", features = ["image"] }
+sonic4-online-client = { path = "../online-client" }
+sonic4-l10n = { path = "../l10n" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -23,12 +29,35 @@ toml = "0.8"
 sha2 = "0.10"
 hex = "0.4"
 chrono = { version = "0.4", features = ["serde"] }
-rfd = "0.15"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 dirs = "5.0"
 libloading = "0.8"
+png = "0.18"
 libc = "0.2"
 ureq = { version = "2.9", features = ["gzip", "brotli", "charset"] }
+
+# Bundles the symbols of the buttons and navigation, so they look the same on every platform.
+egui = { version = "0.38.1", default-features = false, features = ["monochrome_emoji_fonts"] }
+
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+
+[target.'cfg(not(any(target_os = "android", switch)))'.dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "system_fonts", "clipboard", "links", "x11", "wayland", "accesskit"] }
+rfd = "0.15"
+
+# Android draws with wgpu restricted to its Vulkan backend: no GLES/EGL code is compiled in.
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "android-native-activity", "wgpu_no_default_features"] }
+egui-wgpu = { version = "0.38.1", default-features = false }
+wgpu = { version = "30", default-features = false, features = ["vulkan", "wgsl", "std", "parking_lot"] }
+winit = { version = "0.30.13", default-features = false }
+jni = "0.21"
+
+# Nintendo Switch: `--cfg switch` on the Rust target for AArch64 Linux, linked with libnx by
+# scripts/build-switch-launcher.sh. winit has no backend for it, so a small crate stands in for eframe.
+[target.'cfg(switch)'.dependencies]
+nx-eframe = { path = "switch/eframe" }
+qrcodegen = "1.8"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
@@ -42,10 +71,16 @@ windows-sys = { version = "0.59", features = [
     "Win32_Networking_WinHttp",
     "Win32_Globalization",
     "Win32_System_Console",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
 ] }
 
 [build-dependencies]
+cc = "1"
 winresource = "0.1"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(switch)"] }
 
 [profile.release]
 opt-level = 3

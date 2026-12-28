@@ -18,13 +18,6 @@ use std::time::Duration;
 
 const BUILD_STAMP: &str = "recomp-build.json";
 
-pub fn hosted_by_recomplauncher() -> bool {
-    matches!(
-        std::env::var("RECOMPLAUNCHER").ok().as_deref(),
-        Some("1") | Some("true") | Some("TRUE")
-    )
-}
-
 /// Returns `Some(exit_code)` when the process should not open the GUI.
 pub fn try_run(args: &[String]) -> Option<i32> {
     if args.iter().any(|a| a == "--help" || a == "-h") && wants_cli(args) {
@@ -283,6 +276,12 @@ fn run_play(args: &[String]) -> i32 {
         return 6;
     }
 
+    // The messages above stay in English for the host. The game's trophy text
+    // follows the saved preference, then the system language, as in the GUI.
+    match config.language.as_deref() {
+        Some(lang) => crate::i18n::set_language(lang),
+        None => crate::i18n::set_language(&crate::i18n::detect_os_language()),
+    }
     let runtime = RuntimeController::new();
     if let Err(err) = runtime.launch_game(
         &record,
@@ -290,6 +289,7 @@ fn run_play(args: &[String]) -> i32 {
         &config.global_audio,
         &config.global_input,
         &config.linux_overlay,
+        &config.achievements,
         &paths,
         &DiscoveredToolchain::discover(),
         &logger,

@@ -11,6 +11,14 @@ pub struct AppPaths {
 
 impl AppPaths {
     pub fn default_data_root() -> PathBuf {
+        #[cfg(any(target_os = "android", switch))]
+        return crate::platform::host::files_dir();
+        #[cfg(not(any(target_os = "android", switch)))]
+        Self::desktop_data_root()
+    }
+
+    #[cfg(not(any(target_os = "android", switch)))]
+    fn desktop_data_root() -> PathBuf {
         if let Ok(hosted) = std::env::var("RECOMPLAUNCHER_DATA") {
             let trimmed = hosted.trim();
             if !trimmed.is_empty() {
@@ -40,6 +48,28 @@ impl AppPaths {
         self.config_dir().join("launcher_config.toml")
     }
 
+    /// Performance overlay settings, read by the runtime while the game runs. The Android
+    /// runtime looks in the files folder itself.
+    pub fn perf_overlay_file(&self) -> PathBuf {
+        if crate::platform::HANDHELD {
+            return self.data_root.join("perf_overlay.conf");
+        }
+        self.config_dir().join("perf_overlay.conf")
+    }
+
+    /// Icons of the buttons, read by the runtime while the game runs, from the same places.
+    pub fn glyphs_file(&self) -> PathBuf {
+        self.perf_overlay_file().with_file_name("glyphs.conf")
+    }
+
+    /// The options a running game takes; on Android the file it started from.
+    pub fn live_graphics_file(&self) -> PathBuf {
+        if crate::platform::HANDHELD {
+            return self.data_root.join("bench.env");
+        }
+        self.config_dir().join("graphics_live.conf")
+    }
+
     pub fn games_dir(&self) -> PathBuf {
         self.data_root.join("Games")
     }
@@ -57,6 +87,10 @@ impl AppPaths {
     }
 
     pub fn game_prepared_dir(&self, title_id: &str) -> PathBuf {
+        if crate::platform::HANDHELD {
+            // See platform::prepared: the native runtime reads the files folder itself.
+            return self.data_root.clone();
+        }
         self.game_root(title_id).join("Prepared")
     }
 
@@ -97,6 +131,9 @@ impl AppPaths {
 
     /// Application-generated INI consumed by the runtime EDAT reader.
     pub fn platform_runtime_ini(&self) -> PathBuf {
+        if crate::platform::HANDHELD {
+            return self.data_root.join("platform_runtime.ini");
+        }
         self.cache_root().join("platform_runtime.ini")
     }
 
@@ -109,7 +146,15 @@ impl AppPaths {
     }
 
     pub fn pipeline_cache_file(&self) -> PathBuf {
+        if crate::platform::HANDHELD {
+            return self.data_root.join(if crate::platform::IS_SWITCH { "pipeline.cache" } else { "ps3recomp_pipeline.cache" });
+        }
         self.shader_cache_dir().join("ps3recomp_pipeline.cache")
+    }
+
+    /// Shaders the runtime prepares before the game starts (rsx_prep.h).
+    pub fn prepared_shaders_dir(&self) -> PathBuf {
+        self.shader_cache_dir().join("prepared")
     }
 
     pub fn backups_dir(&self) -> PathBuf {
@@ -154,6 +199,17 @@ pub struct DiscoveredToolchain {
 
 impl DiscoveredToolchain {
     pub fn discover() -> Self {
+        #[cfg(any(target_os = "android", switch))]
+        return Self {
+            promoted_runtime_exe: crate::platform::host::runtime_library(),
+            bundled_mode: true,
+        };
+        #[cfg(not(any(target_os = "android", switch)))]
+        Self::discover_desktop()
+    }
+
+    #[cfg(not(any(target_os = "android", switch)))]
+    fn discover_desktop() -> Self {
         let exe_dir = std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(|d| d.to_path_buf()));
@@ -165,9 +221,9 @@ impl DiscoveredToolchain {
         if let Some(dir) = exe_dir {
             #[cfg(target_os = "windows")]
             let runtime_candidates = ["ps3-native-module.exe"];
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", not(switch)))]
             let runtime_candidates = ["ps3-native"];
-            #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+            #[cfg(any(switch, not(any(target_os = "windows", target_os = "linux"))))]
             let runtime_candidates = ["ps3-native"];
             for rt_dir_name in ["Runtime", "runtime"] {
                 for rt_name in runtime_candidates {

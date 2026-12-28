@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Validated metadata about a user-supplied `.RAP` license file.
@@ -15,9 +14,17 @@ pub struct RapValidation {
     pub warning: Option<String>,
 }
 
+/// A license is 16 bytes; anything longer is rejected by the size check below.
+pub fn read_source(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    crate::platform::open_source(path)?.take(4096).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// Validates a `.RAP` license file locally without exposing its raw bytes.
 pub fn validate_rap(path: &Path, expected_content_id: &str) -> Result<RapValidation, String> {
-    if !path.is_file() {
+    if !crate::platform::source_is_file(path) {
         return Err(crate::i18n::t("rap.missing"));
     }
 
@@ -37,7 +44,7 @@ pub fn validate_rap(path: &Path, expected_content_id: &str) -> Result<RapValidat
         return Err(crate::i18n::tf("rap.bad_ext", &[("name", &filename)]));
     }
 
-    let bytes = fs::read(path)
+    let bytes = read_source(path)
         .map_err(|e| crate::i18n::tf("rap.read_fail", &[("err", &e.to_string())]))?;
     let size_bytes = bytes.len() as u64;
 

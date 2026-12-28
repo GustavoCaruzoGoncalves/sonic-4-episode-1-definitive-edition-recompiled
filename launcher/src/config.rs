@@ -50,14 +50,39 @@ impl PresentModeSetting {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GraphicsBackendChoice {
+    /// The only renderer on Android. Names written by launchers that still offered
+    /// OpenGL ES are read as Vulkan there and saved back as `Vulkan`.
+    #[cfg_attr(any(target_os = "android", switch), serde(alias = "OpenGL", alias = "OpenGLES", alias = "Gles"))]
     Vulkan,
+    #[cfg(not(any(target_os = "android", switch)))]
     OpenGL,
+}
+
+/// Height of the 3D scene on Android. The display target (HUD, menus) has its own height.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SceneResolution {
+    /// Full resolution, or 720p on GPUs that must decode BC textures on the CPU.
+    #[default]
+    Auto,
+    Native,
+    P720,
+}
+
+impl SceneResolution {
+    pub fn label(self) -> String {
+        crate::i18n::t(match self {
+            Self::Auto => "scene.auto",
+            Self::Native => "scene.native",
+            Self::P720 => "scene.720",
+        })
+    }
 }
 
 impl GraphicsBackendChoice {
     pub fn label(self) -> String {
         match self {
             Self::Vulkan => crate::i18n::t("backend.vulkan"),
+            #[cfg(not(any(target_os = "android", switch)))]
             Self::OpenGL => crate::i18n::t("backend.opengl"),
         }
     }
@@ -65,6 +90,7 @@ impl GraphicsBackendChoice {
     pub fn env_value(self) -> &'static str {
         match self {
             Self::Vulkan => "vulkan",
+            #[cfg(not(any(target_os = "android", switch)))]
             Self::OpenGL => "opengl",
         }
     }
@@ -287,8 +313,9 @@ pub enum Rpcs3ShaderMode {
 }
 
 impl Default for Rpcs3ShaderMode {
+    /// Phones and the Switch keep every draw: async leaves out what is still being compiled.
     fn default() -> Self {
-        Self::AsyncMultiThreaded
+        if crate::platform::HANDHELD { Self::Sync } else { Self::AsyncMultiThreaded }
     }
 }
 
@@ -350,8 +377,14 @@ impl Rpcs3ShaderQuality {
     }
 }
 
-/// Real graphics settings connected directly to the Windows Vulkan runtime (`gfxfix` / `rsx_vulkan_backend.c`),
-/// plus RPCS3-style advanced toggles (clearly marked when not yet implemented in the renderer).
+pub const FPS_PRESETS: [u32; 6] = [60, 90, 120, 144, 165, 240];
+/// The range the runtime accepts (`frame_clock_parse_fps`).
+pub const FPS_CUSTOM_MIN: u32 = 30;
+pub const FPS_CUSTOM_MAX: u32 = 1000;
+/// The smallest picture `RSX_VK_TARGET_RES` accepts.
+pub const MOBILE_HEIGHT_MIN: u32 = 360;
+
+/// The graphics options of every platform. `graphics_options.rs` says how each reaches the runtime.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GraphicsConfig {
@@ -362,6 +395,7 @@ pub struct GraphicsConfig {
     pub width: u32,                        // PS3RECOMP_VK_WIDTH (offscreen + window)
     pub height: u32,                       // PS3RECOMP_VK_HEIGHT (offscreen + window)
     pub aspect_ratio: AspectRatioSetting,  // PS3RECOMP_ASPECT_RATIO=auto|16:9|4:3|stretch
+    pub ultrawide: bool,                   // see aspect_env_value()
     pub output_filter: OutputScalingFilter, // PS3RECOMP_VK_OUTPUT_FILTER=linear|nearest
     pub anisotropic_filter: u32,           // PS3RECOMP_VK_ANISO=0|2|4|8|16
     pub present_mode: PresentModeSetting,
@@ -373,10 +407,13 @@ pub struct GraphicsConfig {
     pub pipeline_cache_enabled: bool,   // PS3RECOMP_VK_PIPELINE_CACHE
     pub fps_logging: bool,              // PS3RECOMP_VK_FPS=1|0
     pub vulkan_device_override: String, // PS3RECOMP_VK_DEVICE (empty = Auto discrete GPU)
+    pub fps_limit: u32,                 // PS3RECOMP_FPS_LIMIT (presentation only; 0 = unlimited)
+    pub fps_custom: bool,               // fps_limit was typed instead of picked from FPS_PRESETS
     pub frame_wait_ms: u32,             // PS3_FRAME_WAIT (0 = native 59.94 Hz pacing)
-    // RPCS3-style extended options (not yet supported in backend, preserved in config)
+    pub scene_resolution: SceneResolution, // RSX_VK_OFFSCREEN_RES (Android and Switch)
     pub anti_aliasing: AntiAliasingSetting,
     pub shader_mode: Rpcs3ShaderMode,
+    pub shader_workers: u32, // PS3RECOMP_VK_SHADER_WORKERS (0 = by the number of CPU cores)
     pub shader_quality: Rpcs3ShaderQuality,
     pub write_color_buffers: bool,
     pub write_depth_buffer: bool,
@@ -385,6 +422,25 @@ pub struct GraphicsConfig {
     pub strict_rendering_mode: bool,
     pub multithreaded_rsx: bool,
     pub disable_zcull_occlusion: bool,
+    /// Automatic graphics (`auto_graphics.rs`; the Switch has its own fixed settings). Absent
+    /// from the file of an older version: the player's settings stay as they are.
+    #[cfg(not(switch))]
+    #[serde(default)]
+    pub auto_mode: crate::auto_graphics::AutoMode,
+    /// Options the player took back from it.
+    #[cfg(not(switch))]
+    pub auto_released: Vec<crate::auto_graphics::Param>,
+    /// Lines the scene is drawn with, as measured; 0 = not measured yet.
+    #[cfg(not(switch))]
+    pub auto_height: u32,
+    /// Limits for it; 0 = chosen for the screen.
+    #[cfg(not(switch))]
+    pub auto_min: u32,
+    #[cfg(not(switch))]
+    pub auto_max: u32,
+    /// Fewer lines during the game when it does not keep up.
+    #[cfg(not(switch))]
+    pub auto_dynamic: bool,
 }
 
 impl Default for GraphicsConfig {
@@ -395,8 +451,9 @@ impl Default for GraphicsConfig {
             display_mode: DisplayMode::Windowed,
             ps3_video_res: Ps3VideoResolution::Auto,
             width: 1920,
-            height: 1080,
+            height: if crate::platform::IS_SWITCH { 0 } else { 1080 },
             aspect_ratio: AspectRatioSetting::Auto,
+            ultrawide: true,
             output_filter: OutputScalingFilter::Bilinear,
             anisotropic_filter: 0,
             present_mode: PresentModeSetting::Mailbox,
@@ -406,11 +463,15 @@ impl Default for GraphicsConfig {
             direct_present: true,
             guest_shader_programs: true,
             pipeline_cache_enabled: true,
-            fps_logging: true,
+            fps_logging: !crate::platform::HANDHELD,
             vulkan_device_override: String::new(),
+            fps_limit: 60,
+            fps_custom: false,
             frame_wait_ms: 0,
+            scene_resolution: SceneResolution::Auto,
             anti_aliasing: AntiAliasingSetting::Disabled,
-            shader_mode: Rpcs3ShaderMode::AsyncMultiThreaded,
+            shader_mode: Rpcs3ShaderMode::default(),
+            shader_workers: 0,
             shader_quality: Rpcs3ShaderQuality::Auto,
             write_color_buffers: false,
             write_depth_buffer: false,
@@ -419,6 +480,18 @@ impl Default for GraphicsConfig {
             strict_rendering_mode: false,
             multithreaded_rsx: false,
             disable_zcull_occlusion: false,
+            #[cfg(not(switch))]
+            auto_mode: crate::auto_graphics::AutoMode::Auto,
+            #[cfg(not(switch))]
+            auto_released: Vec::new(),
+            #[cfg(not(switch))]
+            auto_height: 0,
+            #[cfg(not(switch))]
+            auto_min: 0,
+            #[cfg(not(switch))]
+            auto_max: 0,
+            #[cfg(not(switch))]
+            auto_dynamic: true,
         };
         cfg.clamp();
         cfg
@@ -426,6 +499,15 @@ impl Default for GraphicsConfig {
 }
 
 impl GraphicsConfig {
+    /// `PS3RECOMP_ASPECT_RATIO`. The runtime widens the view only for `auto`;
+    /// `16:9` is the original picture, so that is what "ultrawide off" selects.
+    pub fn aspect_env_value(&self) -> &'static str {
+        match self.aspect_ratio {
+            AspectRatioSetting::Auto if !self.ultrawide => AspectRatioSetting::Ratio16x9.env_value(),
+            other => other.env_value(),
+        }
+    }
+
     pub fn apply_preset(&mut self, preset: GraphicsPreset) {
         self.preset = preset;
         match preset {
@@ -495,13 +577,62 @@ impl GraphicsConfig {
             }
             GraphicsPreset::Custom => {}
         }
+        if crate::platform::HANDHELD {
+            self.apply_mobile_preset(preset);
+        }
         self.clamp();
     }
 
+    /// Every option as after an installation. The chosen graphics card stays.
+    pub fn restore_defaults(&mut self) {
+        *self = Self { vulkan_device_override: std::mem::take(&mut self.vulkan_device_override), ..Self::default() };
+        self.apply_preset(GraphicsPreset::Balanced);
+    }
+
+    /// The Switch in the hands or in its dock: the game follows it. Only there `height` is 0.
+    pub fn follows_dock(&self) -> bool {
+        crate::platform::IS_SWITCH && self.height == 0
+    }
+
+    /// Phones have one display size: presets choose how much of it is rendered.
+    fn apply_mobile_preset(&mut self, preset: GraphicsPreset) {
+        let (height, scene, aniso) = match preset {
+            GraphicsPreset::Performance => (720, SceneResolution::P720, 0),
+            GraphicsPreset::Balanced => (1080, SceneResolution::Auto, 0),
+            GraphicsPreset::Quality => (1080, SceneResolution::Native, 8),
+            GraphicsPreset::Ultra => (1080, SceneResolution::Native, 16),
+            GraphicsPreset::Custom => return,
+        };
+        self.height = if crate::platform::IS_SWITCH && height == 1080 { 0 } else { height };
+        self.scene_resolution = scene;
+        self.anisotropic_filter = aniso;
+        self.ps3_video_res = Ps3VideoResolution::Auto;
+    }
+
+    /// Values these devices cannot honour are reset instead of being saved as if active.
+    fn clamp_mobile(&mut self) {
+        self.backend = GraphicsBackendChoice::Vulkan;
+        self.display_mode = DisplayMode::BorderlessFullscreen;
+        if !self.follows_dock() {
+            // RSX_VK_TARGET_RES: from 360 lines to the 1080 the game draws.
+            self.height = self.height.clamp(MOBILE_HEIGHT_MIN, 1080);
+        }
+        self.width = self.height * 16 / 9;
+    }
+
     pub fn clamp(&mut self) {
-        self.width = self.width.clamp(320, 7680);
-        self.height = self.height.clamp(180, 4320);
+        if !self.follows_dock() {
+            self.width = self.width.clamp(320, 7680);
+            self.height = self.height.clamp(180, 4320);
+        }
         self.frame_wait_ms = self.frame_wait_ms.min(100);
+        self.shader_workers = self.shader_workers.min(crate::graphics_options::MAX_WORKERS);
+        if self.fps_limit == 0 {
+            self.fps_custom = false;
+        } else {
+            self.fps_limit = self.fps_limit.clamp(FPS_CUSTOM_MIN, FPS_CUSTOM_MAX);
+            self.fps_custom |= !FPS_PRESETS.contains(&self.fps_limit);
+        }
         self.anisotropic_filter = match self.anisotropic_filter {
             0 => 0,
             1..=2 => 2,
@@ -514,13 +645,34 @@ impl GraphicsConfig {
             self.anti_aliasing = AntiAliasingSetting::Disabled;
         }
         if !self.shader_mode.is_supported() {
-            self.shader_mode = Rpcs3ShaderMode::AsyncMultiThreaded;
+            self.shader_mode = Rpcs3ShaderMode::default();
+        }
+        // Measured on the Switch: both add threads its three cores have no room for, and a run
+        // of late frames where act 1's walls break. An older file that has them on is corrected.
+        if crate::platform::IS_SWITCH {
+            self.shader_mode = Rpcs3ShaderMode::Sync;
+            self.shader_workers = 0;
+            self.multithreaded_rsx = false;
         }
         // Renderer has no GPU ZCull occlusion queries — keep toggle off honestly
         self.disable_zcull_occlusion = false;
+        if crate::platform::HANDHELD {
+            self.clamp_mobile();
+        }
     }
 
     pub fn summary_line(&self) -> String {
+        if crate::platform::HANDHELD {
+            let height = if self.follows_dock() { "720/1080".to_string() } else { self.height.to_string() };
+            return crate::i18n::tf(
+                "config.summary_android",
+                &[
+                    ("h", &height),
+                    ("scene", &self.scene_resolution.label()),
+                    ("present", &self.present_mode.label_pt()),
+                ],
+            );
+        }
         let mut flags = Vec::new();
         if self.multithreaded_rsx {
             flags.push("MT-RSX");
@@ -576,7 +728,7 @@ impl GraphicsConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioConfig {
-    pub enabled: bool,           // false -> PS3_NO_AUDIO=1
+    pub enabled: bool,           // false -> PS3_MUTE=1 + SONIC4_AUDIO_OFF=1
     pub muted: bool,             // true -> PS3_MUTE=1
     pub buffer_ms: u32,          // PS3_AUDIO_BUF_MS (0 = auto)
     pub downmixer_enabled: bool, // PS3RECOMP_AUDIO_EXPERIMENTAL_DOWNMIXER1=1
@@ -600,6 +752,7 @@ pub struct InputConfig {
     pub keyboard_enabled: bool, // false -> PAD_NO_KEYBOARD=1
     pub enter_button: EnterButton,
     pub selected_controller_slot: u32, // 0..3 for test display
+    pub gameplay: crate::gameplay::GameplayConfig,
 }
 
 impl Default for InputConfig {
@@ -608,6 +761,7 @@ impl Default for InputConfig {
             keyboard_enabled: true,
             enter_button: EnterButton::Cross,
             selected_controller_slot: 0,
+            gameplay: Default::default(),
         }
     }
 }
@@ -650,12 +804,12 @@ fn default_true() -> bool {
 }
 
 /// Update-check preferences. Missing keys keep the safe defaults:
-/// automatic checks on, prereleases on while the public channel is Beta.
+/// automatic checks on, prereleases only when the player asks for them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateSettings {
     #[serde(default = "default_true")]
     pub automatic_checks: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub include_prereleases: bool,
     #[serde(default)]
     pub dismissed_tag: Option<String>,
@@ -684,7 +838,7 @@ impl Default for UpdateSettings {
     fn default() -> Self {
         Self {
             automatic_checks: true,
-            include_prereleases: true,
+            include_prereleases: false,
             dismissed_tag: None,
         }
     }
@@ -713,6 +867,47 @@ pub struct LauncherConfig {
     pub update: UpdateSettings,
     #[serde(default)]
     pub linux_overlay: LinuxOverlayConfig,
+    #[serde(default)]
+    pub achievements: AchievementConfig,
+}
+
+/// Local trophy notifications and RetroAchievements account state.
+/// Disabling notifications never stops unlock recording.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AchievementConfig {
+    pub notifications: bool,
+    pub duration_ms: u32,
+    pub sound: bool,
+    pub animations: bool,
+    pub show_during_gameplay: bool,
+    pub ra_auto_sync: bool,
+    pub ra_username: String,
+}
+
+impl Default for AchievementConfig {
+    fn default() -> Self {
+        Self {
+            notifications: true,
+            duration_ms: 4500,
+            sound: true,
+            animations: true,
+            show_during_gameplay: true,
+            ra_auto_sync: false,
+            ra_username: String::new(),
+        }
+    }
+}
+
+impl AchievementConfig {
+    pub fn clamp(&mut self) {
+        if self.duration_ms < 1500 {
+            self.duration_ms = 1500;
+        }
+        if self.duration_ms > 12000 {
+            self.duration_ms = 12000;
+        }
+    }
 }
 
 impl Default for LauncherConfig {
@@ -732,6 +927,7 @@ impl Default for LauncherConfig {
             language: None,
             update: UpdateSettings::default(),
             linux_overlay: LinuxOverlayConfig::default(),
+            achievements: AchievementConfig::default(),
         }
     }
 }
@@ -746,6 +942,7 @@ impl LauncherConfig {
                 Ok(mut cfg) => {
                     cfg.migrate();
                     cfg.global_graphics.clamp();
+                    cfg.achievements.clamp();
                     (cfg, None)
                 }
                 Err(err) => {
@@ -944,7 +1141,7 @@ selected_controller_slot = 0
             GraphicsBackendChoice::Vulkan
         );
         assert!(parsed.update.automatic_checks);
-        assert!(parsed.update.include_prereleases);
+        assert!(!parsed.update.include_prereleases);
         assert!(parsed.update.dismissed_tag.is_none());
     }
 

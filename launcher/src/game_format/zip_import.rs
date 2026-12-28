@@ -90,12 +90,10 @@ pub fn validate_zip_entry_path(raw_name: &str) -> Result<String, String> {
 
 /// Inspects a user-selected `.zip` archive safely without extracting large files to disk.
 pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> {
-    if !zip_path.is_file() {
+    if !crate::platform::source_is_file(zip_path) {
         return Err(crate::i18n::t("zip.missing"));
     }
-    let meta = fs::metadata(zip_path)
-        .map_err(|e| crate::i18n::tf("zip.meta_fail", &[("err", &e.to_string())]))?;
-    let zip_size_bytes = meta.len();
+    let zip_size_bytes = crate::platform::source_size(zip_path).unwrap_or(0);
     if zip_size_bytes == 0 {
         return Err(crate::i18n::t("zip.empty"));
     }
@@ -107,7 +105,7 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
     }
 
     let file =
-        File::open(zip_path).map_err(|e| crate::i18n::tf("zip.open_fail", &[("err", &e.to_string())]))?;
+        crate::platform::open_source(zip_path).map_err(|e| crate::i18n::tf("zip.open_fail", &[("err", &e.to_string())]))?;
     let mut archive =
         ZipArchive::new(file).map_err(|e| crate::i18n::tf("zip.invalid", &[("err", &e.to_string())]))?;
 
@@ -448,7 +446,7 @@ where
         }
     }
 
-    let file = File::open(&inspection.zip_path)
+    let file = crate::platform::open_source(&inspection.zip_path)
         .map_err(|e| crate::i18n::tf("zip.open_fail", &[("err", &e.to_string())]))?;
     let mut archive =
         ZipArchive::new(file).map_err(|e| crate::i18n::tf("zip.invalid", &[("err", &e.to_string())]))?;
@@ -556,7 +554,7 @@ fn available_disk_space_bytes(path: &Path) -> Option<u64> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 fn available_disk_space_bytes(path: &Path) -> Option<u64> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;

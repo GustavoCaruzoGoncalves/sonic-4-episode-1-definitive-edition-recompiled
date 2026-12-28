@@ -3,7 +3,6 @@ pub mod zip_import;
 
 use crate::catalog::{find_by_content_id, find_by_title_id, SupportedTitleSpec};
 use sha2::{Digest, Sha256};
-use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -31,10 +30,10 @@ pub fn inspect_game_source(
     path: &Path,
     keys: Option<&sonic4_prep::keys::KeyStore>,
 ) -> Result<DetectedGameSource, String> {
-    if !path.is_file() {
+    if !crate::platform::source_is_file(path) {
         return Err(crate::i18n::t("pkg.need_pkg"));
     }
-    let mut f = File::open(path).map_err(|e| {
+    let mut f = crate::platform::open_source(path).map_err(|e| {
         crate::i18n::tf(
             "pkg.open_fail",
             &[("path", &path.display().to_string()), ("err", &e.to_string())],
@@ -58,7 +57,7 @@ pub fn inspect_game_source(
     };
 
     if let (Some(ks), Some(_)) = (keys, spec) {
-        let insp = sonic4_prep::prepare::inspect_pkg(path, Some(ks)).map_err(String::from)?;
+        let insp = sonic4_prep::prepare::inspect_pkg_file(&mut f, Some(ks)).map_err(String::from)?;
         det.title = insp.title;
         det.app_version = insp.app_version;
         det.file_count = insp.contents.entries.len();
@@ -68,7 +67,7 @@ pub fn inspect_game_source(
 
 pub fn sha256_file(path: &Path) -> Result<String, String> {
     let mut file =
-        File::open(path).map_err(|e| {
+        crate::platform::open_source(path).map_err(|e| {
             crate::i18n::tf(
                 "pkg.open_fail",
                 &[("path", &path.display().to_string()), ("err", &e.to_string())],
