@@ -1,0 +1,243 @@
+--- a/external/ps3recomp/libs/video/rsx_alpha_proof.h	2026-12-27 14:03:06.352212044 -0300
++++ b/external/ps3recomp/libs/video/rsx_alpha_proof.h	2026-12-27 14:03:06.420322089 -0300
+@@ -24,6 +24,7 @@
+     int  known;                      /* 0: no choice of constants proves it */
+     int  one;                        /* alpha is 1, given `relies` and these constants */
+     u32  relies;                     /* fragment: texture units | RSX_ALPHA_COL0; vertex: attributes */
++    u32  nonzero;                    /* fragment: units whose alpha need only not be 0 */
+     u32  n_refs;                     /* constants it was worked out from: float index and value */
+     u16  ref[RSX_ALPHA_MAX_REFS];
+     float val[RSX_ALPHA_MAX_REFS];
+@@ -46,12 +47,13 @@
+ 
+ /* ---- shared by the two implementations ---------------------------------- */
+ #ifdef RSX_ALPHA_PROOF_IMPL
+-typedef struct { u8 known; u8 pending; u16 ref; float v; u32 relies; u64 refs; } ap_val;   /* pending: a constant not in the table yet */
++/* pending: a constant not in the table yet. scaled: a unit's alpha times v, whatever that alpha is. */
++typedef struct { u8 known; u8 pending; u16 ref; float v; u32 relies; u64 refs; u32 nonzero; u8 scaled; } ap_val;
+ typedef struct { u16 ref[64]; float val[64]; u32 n; } ap_table;
+ 
+-static inline ap_val ap_lit(float v) { ap_val a = { 1, 0, 0, v, 0, 0 }; return a; }
+-static inline ap_val ap_unknown(void) { ap_val a = { 0, 0, 0, 0.0f, 0, 0 }; return a; }
+-static inline ap_val ap_const(u32 index, float v) { ap_val a = { 1, 1, (u16)index, v, 0, 0 }; return a; }
++static inline ap_val ap_lit(float v) { ap_val a = { 1, 0, 0, v, 0, 0, 0, 0 }; return a; }
++static inline ap_val ap_unknown(void) { ap_val a = { 0, 0, 0, 0.0f, 0, 0, 0, 0 }; return a; }
++static inline ap_val ap_const(u32 index, float v) { ap_val a = { 1, 1, (u16)index, v, 0, 0, 0, 0 }; return a; }
+ static inline ap_val ap_settle(ap_table* t, ap_val a)
+ {
+     if (!a.known || !a.pending) return a;
+@@ -70,11 +72,26 @@
+     a = ap_settle(t, a); b = ap_settle(t, b);
+     if (!a.known || !b.known) return ap_unknown();
+     a.v = add ? a.v + b.v : a.v * b.v;
+-    a.relies |= b.relies; a.refs |= b.refs;
++    /* Still one alpha times a number: that alpha by something that relies on nothing. */
++    a.scaled = !add && ((a.scaled && !b.relies && !b.nonzero) || (b.scaled && !a.relies && !a.nonzero));
++    a.relies |= b.relies; a.refs |= b.refs; a.nonzero |= b.nonzero;
++    return a;
++}
++/* floor. Of a whole number, there is nothing for the GPU to round; an alpha
++ * above 0 and up to 1, times -1 to 0, is -1 whatever that alpha is. */
++static inline ap_val ap_floor(ap_table* t, ap_val a)
++{
++    a = ap_settle(t, a);
++    if (!a.known) return a;
++    if (a.scaled && a.v >= -1.0f && a.v <= -1.0f / 64.0f) {
++        a.nonzero |= a.relies; a.relies = 0; a.v = -1.0f;
++    } else if (!(a.v >= -1024.0f && a.v <= 1024.0f && a.v == (float)(int)a.v)) return ap_unknown();
++    a.scaled = 0;
+     return a;
+ }
+ static inline ap_val ap_clamp(ap_val a, float lo, float hi)
+ {
++    a.scaled = 0;
+     if (a.known) a.v = a.v < lo ? lo : a.v > hi ? hi : a.v;
+     return a;
+ }
+@@ -84,6 +101,7 @@
+     out->known = a.known;
+     out->one = a.known && a.v == 1.0f;
+     out->relies = a.relies;
++    out->nonzero = a.nonzero & ~a.relies;
+     out->n_refs = 0;
+     for (u32 i = 0; a.known && i < t->n; i++) {
+         if (!((a.refs >> i) & 1u)) continue;
+--- a/external/ps3recomp/libs/video/rsx_draw_engine.c	2026-12-27 14:03:06.352534022 -0300
++++ b/external/ps3recomp/libs/video/rsx_draw_engine.c	2026-12-27 14:03:06.422286326 -0300
+@@ -2804,7 +2804,8 @@
+ }
+ 
+ /* Is the draw's output alpha 1, given textures whose alpha is? Returns the
+- * units that has to hold for, or ENG_INVALID. `w_one`: eng_attrs_w_one. The
++ * units that has to hold for, and above them (<< 16) those whose alpha need only
++ * not be 0, or ENG_INVALID. `w_one`: eng_attrs_w_one. The
+  * proofs are redone only when a constant they used has changed. */
+ static u32 eng_opaque_units(u32 w_one)
+ {
+@@ -2826,7 +2827,8 @@
+         rsx_vp_alpha_proof(s_cur_prog.vp_uc, s_cur_prog.vp_instrs, s_cur_prog.attrs, vc, vp);
+     if (!fp->one) return ENG_INVALID;
+     if ((fp->relies & RSX_ALPHA_COL0) && (!vp->one || (vp->relies & ~w_one))) return ENG_INVALID;
+-    return fp->relies & 0xFFFFu;
++    if (fp->nonzero & 0x8000u) return ENG_INVALID;      /* so the result is never ENG_INVALID by chance */
++    return (fp->relies & 0xFFFFu) | fp->nonzero << 16;
+ }
+ 
+ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
+--- a/external/ps3recomp/libs/video/rsx_fp_decompiler.c	2026-12-27 14:03:06.353107018 -0300
++++ b/external/ps3recomp/libs/video/rsx_fp_decompiler.c	2026-12-27 14:03:06.421290572 -0300
+@@ -2161,9 +2161,10 @@
+         for (int c = 0; c < 4; c++) {
+             x[c] = ap_unknown();
+             if ((w1 & all) != all) continue;
+-            if (op == OP_MOV || op == OP_MUL || op == OP_ADD || op == OP_MAD) {
++            if (op == OP_MOV || op == OP_FLR || op == OP_MUL || op == OP_ADD || op == OP_MAD) {
+                 const ap_val A = fp_ap_src(&s[0], c, in, k, my_slot, reg);
+                 if (op == OP_MOV) x[c] = ap_settle(&t, A);
++                else if (op == OP_FLR) x[c] = ap_floor(&t, A);
+                 else {
+                     const ap_val B = fp_ap_src(&s[1], c, in, k, my_slot, reg);
+                     x[c] = ap_op(&t, A, B, op == OP_ADD);
+@@ -2171,7 +2172,7 @@
+                 }
+             } else if (c == 3 && (op == OP_TEX || op == OP_TXP || op == OP_TXB || op == OP_TXL) && !(w0 & (1u << 21))) {
+                 const u32 unit = (w0 & FP_TEX_UNIT_MASK) >> FP_TEX_UNIT_SHIFT;
+-                if (!((bad_units >> unit) & 1u)) { x[c] = ap_lit(1.0f); x[c].relies = 1u << unit; }
++                if (!((bad_units >> unit) & 1u)) { x[c] = ap_lit(1.0f); x[c].relies = 1u << unit; x[c].scaled = 1; }
+             }
+             if (x[c].known) x[c].v *= scale[(w2 >> 28) & 7u];
+             if (w0 & FP_OUT_SAT) x[c] = ap_clamp(x[c], 0.0f, 1.0f);
+--- a/external/ps3recomp/libs/video/rsx_vulkan_backend.c	2026-12-27 14:03:06.353818304 -0300
++++ b/external/ps3recomp/libs/video/rsx_vulkan_backend.c	2026-12-27 14:03:06.427593760 -0300
+@@ -3549,8 +3549,9 @@
+     float    clear_d;
+     u8       clear_s;
+     u32      mips;                   /* TEXTURE: levels the image was created with */
+-    u8       alpha_from;             /* TEXTURE: 1..4 = 1 + the texel byte its alpha comes from, 5 = always 1, 0 = unknown */
++    u8       alpha_from;             /* TEXTURE: 1..4 = 1 + the texel byte its alpha comes from, 5 = always 1, 6..8 = a BC1..BC3 block's, 0 = unknown */
+     u8       alpha_less;             /* TEXTURE: some texel's alpha was not 1 */
++    u8       alpha_zero;             /* TEXTURE: some texel's alpha was 0, or was not looked at */
+     u32      mips_up;                /* TEXTURE: levels uploaded */
+     u32      tm_block, tm_page, tm_pages;   /* TEXTURE: its memory (s_tm); tm_pages 0 = im.mem */
+     u8       was_read;               /* COLOR: content used since its last clear */
+@@ -5441,7 +5442,10 @@
+     o->bc_sw = bc_sw;
+     if (!cube && mips <= 32u) {
+         const VkComponentSwizzle a = vk_remap(remap, rsx_fmt).a;
+-        o->alpha_from = a == VK_COMPONENT_SWIZZLE_ONE ? 5u : vf != VK_FORMAT_R8G8B8A8_UNORM ? 0u
++        const u8 bc_a = a != VK_COMPONENT_SWIZZLE_A && a != VK_COMPONENT_SWIZZLE_IDENTITY ? 0u
++                      : vf == VK_FORMAT_BC1_RGBA_UNORM_BLOCK ? 6u : vf == VK_FORMAT_BC2_UNORM_BLOCK ? 7u
++                      : vf == VK_FORMAT_BC3_UNORM_BLOCK ? 8u : 0u;
++        o->alpha_from = a == VK_COMPONENT_SWIZZLE_ONE ? 5u : bc_a ? bc_a : vf != VK_FORMAT_R8G8B8A8_UNORM ? 0u
+                       : a == VK_COMPONENT_SWIZZLE_R ? 1u : a == VK_COMPONENT_SWIZZLE_G ? 2u
+                       : a == VK_COMPONENT_SWIZZLE_B ? 3u : a == VK_COMPONENT_SWIZZLE_ZERO ? 0u : 4u;
+     }
+@@ -5502,12 +5506,73 @@
+     return rc;
+ }
+ 
++/* Is the alpha 1 in the bw x bh texels at a block's corner? `bc`: 1..3. */
++static int vk_bc_block_opaque(u32 bc, const u8* b, u32 bw, u32 bh)
++{
++    u64 q;
++    memcpy(&q, b, 8);                                   /* little endian, as the block is */
++    if (bc == 1u) {
++        if ((q & 0xFFFFu) > ((q >> 16) & 0xFFFFu)) return 1;       /* four colours, none of them clear */
++        for (u32 y = 0; y < bh; y++) for (u32 x = 0; x < bw; x++)
++            if (((q >> (32u + 2u * (y * 4u + x))) & 3u) == 3u) return 0;
++        return 1;
++    }
++    if (bc == 2u) {
++        if (q == ~0ull) return 1;
++        for (u32 y = 0; y < bh; y++) for (u32 x = 0; x < bw; x++)
++            if (((q >> (4u * (y * 4u + x))) & 15u) != 15u) return 0;
++        return 1;
++    }
++    const u32 a0 = (u32)(q & 0xFFu), a1 = (u32)((q >> 8) & 0xFFu);
++    if (a0 == 255u && !(q >> 16)) return 1;
++    for (u32 y = 0; y < bh; y++) for (u32 x = 0; x < bw; x++) {
++        const u32 c = (u32)(q >> (16u + 3u * (y * 4u + x))) & 7u;
++        const int ok = c == 0u ? a0 == 255u : c == 1u ? a1 == 255u
++                     : a0 > a1 ? 0 : c == 7u ? 1 : c == 6u ? 0 : a0 == 255u;    /* a0 <= a1: both are 255 */
++        if (!ok) return 0;
++    }
++    return 1;
++}
++
++/* Is a BC3 block's alpha above 0 in all 16 texels? */
++static int vk_bc3_block_nonzero(const u8* b)
++{
++    u64 q;
++    memcpy(&q, b, 8);
++    const u32 a0 = (u32)(q & 0xFFu), a1 = (u32)((q >> 8) & 0xFFu);
++    if (a0 > 7u && a1 > 7u && a0 > a1) return 1;        /* and so is all that lies between */
++    for (u32 i = 0; i < 16u; i++) {
++        const u32 c = (u32)(q >> (16u + 3u * i)) & 7u;
++        if (c == 6u && a0 <= a1) return 0;
++        if (c == 7u && a0 <= a1) continue;
++        if (c == 0u ? !a0 : c == 1u ? !a1 : (a0 < 8u || a1 < 8u)) return 0;
++    }
++    return 1;
++}
++static void vk_eng_note_bc3_zero(vk_eng_obj* o, const u8* src, u32 w, u32 h, u32 row_bytes)
++{
++    for (u32 y = 0; y * 4u < h && !o->alpha_zero; y++)
++        for (u32 x = 0; x * 4u < w; x++)
++            if (!vk_bc3_block_nonzero(src + (size_t)y * row_bytes + (size_t)x * 16u)) { o->alpha_zero = 1; break; }
++}
++
+ /* Keep track of whether every texel uploaded samples with an alpha of 1. */
+ static void vk_eng_note_alpha(vk_eng_obj* o, u32 mip, const u8* src, u32 w, u32 rows, u32 row_bytes)
+ {
+-    if (!o->alpha_from || o->alpha_less) return;
++    if (!o->alpha_from) return;
+     o->mips_up |= 1u << mip;
++    if (o->alpha_from == 8u) vk_eng_note_bc3_zero(o, src, w, o->h >> mip ? o->h >> mip : 1u, row_bytes);
++    else if (!o->bc_sw && o->alpha_from != 5u) o->alpha_zero = 1;       /* only BC3 is looked at */
++    if (o->alpha_less) return;
+     if (o->alpha_from == 5u) return;
++    if (o->alpha_from >= 6u) {
++        const u32 bc = o->alpha_from - 5u, step = bc == 1u ? 8u : 16u, th = o->h >> mip ? o->h >> mip : 1u;
++        for (u32 y = 0; y < rows && y * 4u < th; y++)
++            for (u32 x = 0; x * 4u < w; x++)
++                if (!vk_bc_block_opaque(bc, src + (size_t)y * row_bytes + (size_t)x * step,
++                                        w - x * 4u < 4u ? w - x * 4u : 4u, th - y * 4u < 4u ? th - y * 4u : 4u)) { o->alpha_less = 1; return; }
++        return;
++    }
+     const u32 at = o->alpha_from - 1u;
+     for (u32 y = 0; y < rows; y++) {
+         const u8* p = src + (size_t)y * row_bytes + at;
+@@ -5584,14 +5649,16 @@
+     vk_eng_obj* o = vk_eng_get(texture, VK_ENG_TEXTURE);
+     if (!o || !src || !row_bytes || !rows || face >= (o->cube ? 6u : 1u) || mip >= o->mips) return;
+     if (o->bc_sw) {
++        if (o->alpha_from == 4u && o->bc_sw == 3u) vk_eng_note_bc3_zero(o, (const u8*)src, w, h, row_bytes);
++        else if (o->alpha_from != 5u) o->alpha_zero = 1;
+         s_bc_up.mode = o->bc_sw; s_bc_up.w = w; s_bc_up.h = h; s_bc_up.row_bytes = row_bytes; s_bc_up.src = (const u8*)src;
+         VkBufferImageCopy region = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, mip, face, 1 }, .imageExtent = { w, h, 1 } };
+         const int batched = vk_eb_upload_tex(o->im.img, &region, NULL, (size_t)w * 4u, h, w * 4u);
+         s_bc_up.mode = 0;
+         if (batched != -2) {
+-            if (o->alpha_from && !o->alpha_less) {
++            if (o->alpha_from) {
+                 o->mips_up |= 1u << mip;
+-                if (o->alpha_from != 5u && ((s_bc_up.all >> ((o->alpha_from - 1u) * 8u)) & 0xFFu) != 0xFFu) o->alpha_less = 1;
++                if (o->alpha_from != 5u && !o->alpha_less && ((s_bc_up.all >> ((o->alpha_from - 1u) * 8u)) & 0xFFu) != 0xFFu) o->alpha_less = 1;
+             }
+             return;
+         }
+@@ -8042,11 +8109,12 @@
+     s_opaque_why = 1;
+     if (units == 0xFFFFFFFFu) return 0;
+     s_opaque_why = 2;
+-    for (; units; units &= units - 1u) {
++    const u32 ones = units & 0xFFFFu;        /* the others' alpha need only not be 0 */
++    for (units = ones | units >> 16; units; units &= units - 1u) {
+         const u32 u = (u32)__builtin_ctz(units), hd = ((s_e2.tex_mask >> u) & 1u) ? s_e2.tex[u] : 0u;
+         if (!hd || hd >= VK_ENG_MAX_OBJ) return 0;
+         const vk_eng_obj* o = &s_eobj[hd];
+-        if (o->kind != VK_ENG_TEXTURE || !o->alpha_from || o->alpha_less ||
++        if (o->kind != VK_ENG_TEXTURE || !o->alpha_from || ((ones >> u) & 1u ? o->alpha_less : o->alpha_zero) ||
+             o->mips_up != (o->mips >= 32u ? 0xFFFFFFFFu : (1u << o->mips) - 1u)) return 0;
+         const rsx_be_sampler_desc* d = &s_e2.samp[u];
+         if (vk_gcm_wrap(d->wrap_s) == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||

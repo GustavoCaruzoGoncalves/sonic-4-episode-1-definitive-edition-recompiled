@@ -1,0 +1,130 @@
+--- a/runtime/syscalls/sys_timer.c
++++ b/runtime/syscalls/sys_timer.c
+@@ -1,5 +1,8 @@
+ #ifdef PS3_NATIVE_STRICT
+ #include "native_scheduler.h"
++#ifdef PS3_USLEEP_IS_GPU_WAIT
++#include <pthread.h>
++#endif
+ #else
+ #define ppu_scheduler_block_current() ((void)0)
+ #endif
+@@ -173,6 +176,48 @@
+  *
+  * r3 = microseconds
+  * -----------------------------------------------------------------------*/
++#ifdef PS3_USLEEP_IS_GPU_WAIT
++/* A title may wait for the RSX with { read the label; sys_timer_usleep(30); } and sleep that way and for
++ * no other reason. Every turn costs a system call, a scheduler update and two context
++ * switches, hundreds of times a frame. For such a title PS3_USLEEP_IS_GPU_WAIT is the length of
++ * that sleep, in microseconds: it lasts until the RSX has written a label or its
++ * reference, and at most GPU_WAIT_LIMIT_NS, for whatever does not announce itself.
++ * The count each thread saw last closes the gap between the title's read and this call: if the
++ * RSX wrote in between, the call returns at once and the title reads again. */
++#define GPU_WAIT_LIMIT_NS 1000000
++static pthread_mutex_t s_gpu_mutex = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t  s_gpu_cond = PTHREAD_COND_INITIALIZER;
++static unsigned s_gpu_writes, s_gpu_waiters;
++void ps3_gpu_wrote(void)
++{
++    __atomic_add_fetch(&s_gpu_writes, 1, __ATOMIC_SEQ_CST);
++    if (!__atomic_load_n(&s_gpu_waiters, __ATOMIC_SEQ_CST)) return;
++    pthread_mutex_lock(&s_gpu_mutex);
++    pthread_cond_broadcast(&s_gpu_cond);
++    pthread_mutex_unlock(&s_gpu_mutex);
++}
++static void gpu_wait(void)
++{
++    static __thread unsigned seen;
++    unsigned now = __atomic_load_n(&s_gpu_writes, __ATOMIC_SEQ_CST);
++    if (now != seen) { seen = now; return; }
++    ppu_scheduler_block_current();
++    struct timespec until;
++    clock_gettime(CLOCK_REALTIME, &until);
++    until.tv_nsec += GPU_WAIT_LIMIT_NS;
++    if (until.tv_nsec >= 1000000000) { until.tv_nsec -= 1000000000; until.tv_sec++; }
++    pthread_mutex_lock(&s_gpu_mutex);
++    __atomic_add_fetch(&s_gpu_waiters, 1, __ATOMIC_SEQ_CST);
++    while ((now = __atomic_load_n(&s_gpu_writes, __ATOMIC_SEQ_CST)) == seen)
++        if (pthread_cond_timedwait(&s_gpu_cond, &s_gpu_mutex, &until)) break;
++    __atomic_sub_fetch(&s_gpu_waiters, 1, __ATOMIC_SEQ_CST);
++    pthread_mutex_unlock(&s_gpu_mutex);
++    seen = now;
++}
++#else
++void ps3_gpu_wrote(void) { }
++#endif
++
+ int64_t sys_timer_usleep(ppu_context* ctx)
+ {
+     uint64_t usec = LV2_ARG_U64(ctx, 0);
+@@ -283,6 +328,9 @@
+         extern void ppu_log_host_chain(const char*);
+         ppu_log_host_chain("usleep1ms"); } }
+ 
++#ifdef PS3_USLEEP_IS_GPU_WAIT
++    if (usec == PS3_USLEEP_IS_GPU_WAIT) { gpu_wait(); return CELL_OK; }
++#endif
+     if (usec) ppu_scheduler_block_current();
+ #ifdef _WIN32
+     /* Use high-resolution sleep via waitable timer for better precision */
+--- a/libs/video/rsx_commands.c
++++ b/libs/video/rsx_commands.c
+@@ -21,6 +21,7 @@
+ #include <string.h>
+ #include "../../runtime/memory/vm.h"    /* VM_HLE_INJECT_BASE */
+ #include "ps3emu/log_first.h"
++void ps3_gpu_wrote(void);              /* sys_timer.c: wakes a title that waits for the RSX */
+ 
+ /* PS3RECOMP_RSX_RELEASE_LINE_WAKE=1 (opt-in): after an NV4097 semaphore
+  * release into main memory (context DMA 0xFEED0001), call this hook with the
+@@ -657,6 +658,7 @@
+                 : (data & 0xff00ff00u) | ((data >> 16) & 0xffu) | ((data & 0xffu) << 16);
+         if (ea) {
+             vm_write32(ea, val);
++            ps3_gpu_wrote();
+             if (g_rsx_main_release_hook && rsx_release_line_wake())
+                 g_rsx_main_release_hook(ea & ~127u);
+         }
+@@ -674,6 +676,7 @@
+         u32 val = (data & 0xff00ff00u) | ((data >> 16) & 0xffu) | ((data & 0xffu) << 16);
+         extern u32 cellGcm_semaphore_address(u32);
+         vm_write32(cellGcm_semaphore_address(s_sem_off), val);
++        ps3_gpu_wrote();
+         { static u32 seen[64]; static int ns = 0; int k = 0;   /* TEMP: distinct release offsets */
+           for (; k < ns; k++) if (seen[k] == s_sem_off) break;
+           if (k == ns && ns < 64) { seen[ns++] = s_sem_off;
+@@ -685,6 +688,7 @@
+         extern void vm_write32(uint32_t a, uint32_t v);
+         extern u32 cellGcm_semaphore_address(u32);
+         vm_write32(cellGcm_semaphore_address(s_sem_off), data);
++        ps3_gpu_wrote();
+         return 0;
+       } }
+     if ((method >= 0x200 && method <= 0x23C) ||
+--- a/libs/video/cellGcmSys.c
++++ b/libs/video/cellGcmSys.c
+@@ -2236,6 +2236,7 @@
+     }
+     atomic_thread_fence(memory_order_release);
+     vm_write32(GCM_CONTROL_GUEST_ADDR + 8, v);
++    { extern void ps3_gpu_wrote(void); ps3_gpu_wrote(); }
+     return;
+ #endif
+     { static int _d = -1; if (_d < 0) _d = getenv("GCM_REFLOG") ? 1 : 0;
+@@ -2270,6 +2271,7 @@
+     u32 h = s_ref_qhead;
+     if (h == s_ref_qtail) return;
+     vm_write32(GCM_CONTROL_GUEST_ADDR + 8, s_ref_q[h % GCM_REF_QLEN]);
++    { extern void ps3_gpu_wrote(void); ps3_gpu_wrote(); }
+     /* stderr, deliberately: [DRAIN] uses printf and stdout is block-buffered
+      * when redirected, so its interleaving with an stderr probe is not a
+      * timeline. Same stream = same ordering. */
+@@ -3405,6 +3407,7 @@
+                             vm_write32(GCM_CONTROL_GUEST_ADDR + 4, s_fifo_getoff + 4 + count * 4);
+                         atomic_thread_fence(memory_order_release);
+                         vm_write32(la, v);
++                        { extern void ps3_gpu_wrote(void); ps3_gpu_wrote(); }
+                         { static int rn = 0; if (s_sema_offset != 0x400u && PS3_LOG_FIRST(rn, 40))   /* TEMP */
+                             fprintf(stderr, "[SEMA-REL] get=0x%08X off=0x%X val=0x%08X\n", s_fifo_getoff, s_sema_offset, v); }
+                     }

@@ -1,0 +1,13 @@
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(D $ENV{DEVKITPRO})
+set(CMAKE_C_COMPILER ${D}/devkitA64/bin/aarch64-none-elf-gcc)
+set(CMAKE_CXX_COMPILER ${D}/devkitA64/bin/aarch64-none-elf-g++)
+set(CMAKE_AR ${D}/devkitA64/bin/aarch64-none-elf-gcc-ar CACHE FILEPATH "")
+set(CMAKE_RANLIB ${D}/devkitA64/bin/aarch64-none-elf-gcc-ranlib CACHE FILEPATH "")
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+# GCC loses the offset of a thread-local in -fPIC code with -mtp=soft: keep local-exec.
+set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
+set(F "-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE -ftls-model=local-exec -ffunction-sections -fdata-sections -D__SWITCH__ -D_GNU_SOURCE")
+set(CMAKE_C_FLAGS_INIT "${F}")
+set(CMAKE_CXX_FLAGS_INIT "${F}")

@@ -1,0 +1,70 @@
+--- a/gen/patched/cellGcmSys.c
++++ b/gen/patched/cellGcmSys.c
+@@ -130,6 +130,8 @@
+  * the ticker, which presents the accumulated batch BEFORE draining further --
+  * presenting on a raw flip-count change raced the drain and showed empty or
+  * mixed batches (wave: black flashes, layout flicker). */
++/* The walker's thread took a flip and is showing it: a pass follows at once. */
++static _Atomic int s_walker_presents;
+ static volatile int s_flip_pending = 0;
+ /* A flip _cellGcmSetFlipCommand queued in the FIFO: | bufferId, bit 8 = ours. */
+ #define GCM_FLIP_MARKER 0xFEAD0100u
+@@ -170,6 +172,7 @@
+     FLIP_LOCK();
+     int v = s_flip_pending;
+     s_flip_pending = 0;
++    if (v) atomic_store_explicit(&s_walker_presents, 1, memory_order_release);
+     FLIP_UNLOCK();
+     return v;
+ }
+@@ -2382,6 +2385,25 @@
+ {
+     void (*wake)(void) = __atomic_load_n(&s_gcm_walker_wake_fn, __ATOMIC_ACQUIRE);
+     if (wake) wake();
++#ifdef __ANDROID__
++    else android_kick_signal();      /* the high-resolution wait never makes the event; without this nothing woke it */
++#endif
++}
++
++/* A title that builds its frames in turn in two halves of a ring writes the end of one over the start of the next, and
++ * trusts the RSX to have left that place long ago: the RSX goes on by itself. Our walker sleeps between passes. So a
++ * thread that stores put while commands are waiting goes on when the walker has moved. Not behind a flip that
++ * is still to be shown, nor during the present: the title's frame counter for it is not written yet, and waiting for the
++ * screen here costs frames. PS3RECOMP_GCM_PUT_GUARD=0 turns this off. */
++static u32 gcm_walker_at(void);
++static void gcm_put_guard(void)
++{
++    static int on = -1;
++    if (on < 0) { const char* e = getenv("PS3RECOMP_GCM_PUT_GUARD"); on = !(e && *e == '0'); }
++    const u32 get = gcm_walker_at();
++    if (!on || get == vm_read32(GCM_CONTROL_GUEST_ADDR + 0)) return;
++    for (int turns = 0; turns < 200 && gcm_walker_at() == get && !s_flip_pending &&
++                        !atomic_load_explicit(&s_walker_presents, memory_order_acquire); turns++) usleep(100);
+ }
+ 
+ /* PS3RECOMP_GCM_PPU_PUT_KICK=1 (default off; read once): a PPU store to the
+@@ -2403,6 +2425,7 @@
+     if (!s_ppu_put_kick) return;
+     atomic_fetch_add_explicit(&s_ppu_put_kicks, 1ull, memory_order_relaxed);
+     gcm_walker_wake();
++    gcm_put_guard();
+ }
+ 
+ /* The present thread's idle wait. It used to be a flat Sleep(4), which meant
+@@ -2590,6 +2613,7 @@
+     AcquireSRWLockExclusive(&s_gcm_fifo_lock);
+     gcm_report_clock* rc = gcm_report_clock_get();
+     if (rc->scale < 1.0) gcm_report_clock_drain_begin(rc, get_timestamp_ns());
++    atomic_store_explicit(&s_walker_presents, 0, memory_order_release);
+     gcm_rsx_process_fifo_unlocked();
+     if (rc->scale < 1.0) gcm_report_clock_drain_end(rc, get_timestamp_ns());
+     ReleaseSRWLockExclusive(&s_gcm_fifo_lock);
+@@ -2856,6 +2880,8 @@
+            ((method >= 0x304u && last <= 0x30Cu) || (method >= 0x400u && last <= 0x41Cu));
+ }
+ 
++static u32 gcm_walker_at(void) { return *(volatile u32*)&s_fifo_getoff; }
++
+ static void gcm_rsx_process_fifo_unlocked(void)
+ {
+ #ifdef PS3_NATIVE_STRICT

@@ -1,0 +1,389 @@
+diff -u -r a/external/ps3recomp/libs/video/rsx_vp_decompiler.c b/external/ps3recomp/libs/video/rsx_vp_decompiler.c
+--- a/external/ps3recomp/libs/video/rsx_vp_decompiler.c	2026-12-24 00:05:01.940994775 -0300
++++ b/external/ps3recomp/libs/video/rsx_vp_decompiler.c	2026-12-27 12:58:34.291905357 -0300
+@@ -80,7 +80,16 @@
+ int rsx_vp_eval_position(const u8* ucode, u32 instrs, const float v[16][4],
+                          const float* consts, float pos[4])
+ {
+-    float r[32][4], o[16][4];
++    float o[16][4];
++    if (!rsx_vp_eval_outputs(ucode, instrs, v, consts, o)) return 0;
++    memcpy(pos, o[0], sizeof o[0]);
++    return 1;
++}
++
++int rsx_vp_eval_outputs(const u8* ucode, u32 instrs, const float v[16][4],
++                        const float* consts, float o[16][4])
++{
++    float r[32][4];
+     memset(r, 0, sizeof r);
+     for (int i = 0; i < 16; i++) { o[i][0] = o[i][1] = o[i][2] = 0.0f; o[i][3] = 1.0f; }
+     for (u32 k = 0; k < instrs; k++) {
+@@ -131,7 +140,7 @@
+                 if (sca_tmp != 0x3Fu) r[sca_tmp & 31u][c] = C[c];
+             }
+         }
+-        if (d3 & 1u) { memcpy(pos, o[0], sizeof o[0]); return 1; }
++        if (d3 & 1u) return 1;
+     }
+     return 0;
+ }
+diff -u -r a/external/ps3recomp/libs/video/rsx_vp_decompiler.h b/external/ps3recomp/libs/video/rsx_vp_decompiler.h
+--- a/external/ps3recomp/libs/video/rsx_vp_decompiler.h	2026-12-23 23:45:19.389767553 -0300
++++ b/external/ps3recomp/libs/video/rsx_vp_decompiler.h	2026-12-27 12:58:34.292219913 -0300
+@@ -115,6 +115,9 @@
+  *   consts: 512 vec4. */
+ int rsx_vp_eval_position(const u8* ucode, u32 instrs, const float v[16][4],
+                          const float* consts, float pos[4]);
++/* The same, all sixteen outputs (o0 position, o1 colour 0, o7 texture coordinate 0). */
++int rsx_vp_eval_outputs(const u8* ucode, u32 instrs, const float v[16][4],
++                        const float* consts, float o[16][4]);
+ 
+ /* Decompile an NV40 vertex program into an HLSL vertex shader.
+  *   ucode    : VP bytecode (little-endian words, as in RPCS3's shader cache).
+diff -u -r a/external/ps3recomp/libs/video/rsx_vulkan_backend.c b/external/ps3recomp/libs/video/rsx_vulkan_backend.c
+--- a/external/ps3recomp/libs/video/rsx_vulkan_backend.c	2026-12-27 12:57:54.450735244 -0300
++++ b/external/ps3recomp/libs/video/rsx_vulkan_backend.c	2026-12-27 12:58:34.301914953 -0300
+@@ -88,6 +88,7 @@
+ #include "graphics_settings.h"
+ #include <stddef.h>
+ #include <stdint.h>
++#include <math.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -3555,6 +3556,8 @@
+     u8       was_read;               /* COLOR: content used since its last clear */
+     int8_t   dead_runs;              /* COLOR: contents begun by a clear, in a row, that went unread */
+     u8       overwritten;            /* COLOR: a draw replaced what the last clear began */
++    u32      image_id;               /* COLOR: names `im` in the framebuffer cache; moves with it (copy swaps) */
++    u8       swap_hold;              /* COLOR: copies from it to make as asked, after a swap that did not pay */
+     /* COLOR/DEPTH with MSAA: what the draws go to (s_ms below). `im` stays the
+      * one-sample picture everything else reads. */
+     vk_image ms;
+@@ -3714,6 +3717,67 @@
+     if (keep) vk_dead_copy(cb, rt, rt->layout, 0);
+ }
+ 
++/* ---------------------------------------------------------------------------
++ * Copy swaps
++ *
++ * Sonic 4 copies its 1080p scene twice a frame by drawing it over another
++ * target: once to a texture that the effects drawn next into the scene read,
++ * once to the display buffer. A tiled GPU stores and loads whole targets for
++ * each. When a draw is proved to be an exact copy of S to D (vk_draw_copies),
++ * the two targets swap images instead: D holds the picture at once, and S
++ * owes itself a copy of D. What happens to S next decides:
++ *   it is cleared or replaced           nothing is ever copied;
++ *   it is drawn into, in the same batch the game's own copy draw becomes the
++ *                                       first of that pass, which then loads
++ *                                       nothing;
++ *   anything else, or D is written      the copy is made there and then.
++ * -------------------------------------------------------------------------*/
++static struct {
++    int      active;
++    u32      s, d;
++    u64      serial;                 /* the batch whose rings and sets the draw below uses */
++    VkPipeline pipe;
++    VkPipelineLayout layout;
++    VkDescriptorSet set;
++    VkBuffer vbuf, ibuf;
++    VkDeviceSize voff, ioff;
++    u32      vertices, indices;
++    VkViewport vp;
++    u64      n_swapped, n_unneeded, n_merged, n_copied;
++} s_swap;
++static int s_swap_switch = -1;
++static void vk_eng_transition(VkCommandBuffer cb, vk_eng_obj* o, VkImageLayout newL);
++
++/* The copy S is owed, recorded into `cb` outside a pass. */
++static void vk_swap_copy(VkCommandBuffer cb)
++{
++    vk_eng_obj *const s = &s_eobj[s_swap.s], *const d = &s_eobj[s_swap.d];
++    s_swap.active = 0;
++    s_swap.n_copied++;
++    s->swap_hold = 30;
++    const VkImageLayout back = d->layout;
++    const VkImageCopy r = { .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
++                            .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .extent = { s->w, s->h, 1 } };
++    vk_eng_transition(cb, d, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
++    vk_eng_transition(cb, s, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
++    pvkCmdCopyImage(cb, d->im.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                    s->im.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
++    vk_eng_transition(cb, d, back);
++}
++static void vk_swap_touch(VkCommandBuffer cb, const vk_eng_obj* o, VkImageLayout newL)
++{
++    if (!s_swap.active) return;
++    if (o == &s_eobj[s_swap.s] ||
++        (o == &s_eobj[s_swap.d] && newL != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL && newL != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL))
++        vk_swap_copy(cb);
++}
++/* S's contents are being replaced whole. */
++static void vk_swap_forget(const vk_eng_obj* o)
++{
++    if (s_swap.active && o == &s_eobj[s_swap.s]) { s_swap.active = 0; s_swap.n_unneeded++; }
++}
++static void vk_swap_settle(void);
++
+ static void vk_dead_touch(VkCommandBuffer cb, const vk_eng_obj* o)
+ {
+     if (!s_dead.active) return;
+@@ -3727,6 +3791,7 @@
+ {
+     if (!o || !o->im.img) return;
+     vk_dead_touch(cb, o);
++    vk_swap_touch(cb, o, newL);
+     if (newL == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL || newL == VK_IMAGE_LAYOUT_GENERAL) o->was_read = 1;
+     if (o->layout == newL) return;
+     const VkImageAspectFlags aspect = (o->kind == VK_ENG_DEPTH) ? s_vk.depth_aspect : VK_IMAGE_ASPECT_COLOR_BIT;
+@@ -4219,6 +4284,8 @@
+ {
+     (void)user;
+     if (!handle || handle >= VK_ENG_MAX_OBJ || s_eobj[handle].kind == VK_ENG_FREE) return;
++    if (s_swap.active && s_swap.s == handle) vk_swap_forget(&s_eobj[handle]);
++    if (s_swap.active && s_swap.d == handle) vk_swap_settle();
+     if (s_eobj[handle].kind == VK_ENG_COLOR)
+         for (u32 i = 1; i < VK_ENG_MAX_OBJ; i++)
+             if (s_eobj[i].kind == VK_ENG_VIEW && s_eobj[i].surface == handle) {
+@@ -4423,6 +4490,7 @@
+     }
+     o->kind = VK_ENG_COLOR; o->fmt = vf; o->bpp = bpp; o->w = rw; o->h = rh;
+     o->guest_w = gw; o->guest_h = gh;
++    o->image_id = hd;
+     o->layout = VK_IMAGE_LAYOUT_UNDEFINED;
+     {
+         const int batch = vk_eb_active();
+@@ -4558,6 +4626,7 @@
+                        (u32)(rgba[2] * 255.0f + 0.5f);
+     vk_eng_obj* o = vk_eng_get(surface, VK_ENG_COLOR);
+     if (!o) return;
++    vk_swap_forget(o);
+     if (vk_eb_active()) {
+         if (s_eb_pending) vk_eb_end_rp_why(RP_END_CLRC);
+         memcpy(o->clear_rgba, rgba, sizeof o->clear_rgba);
+@@ -5963,6 +6032,7 @@
+     /* A pipeline whose draws replace every pixel they touch keeps its short
+      * vertex program, to work out which pixels those are. */
+     u8                  replaces;        /* no blend, test, discard or masked channel */
++    u8                  modulates;       /* its colour is unit 0's texel at coordinate 0 times colour 0, nothing else */
+     u32                 pos_instrs;      /* 0: not such a pipeline */
+     s8                  pos_slot[16];
+     u8                  pos_uc[16 * 16];
+@@ -6496,6 +6566,22 @@
+     s_as.seconds = 0;
+ }
+ 
++/* The generated pixel program is exactly "texel of unit 0 at coordinate 0,
++ * times saturated colour 0" (rsx_fp_decompiler.c's text for it). */
++static int vk_modulates(const char* hlsl)
++{
++    static const char body[] =
++        "float4 main(PSInput input) : SV_TARGET {\n"
++        "    float4 r_0 = (float4)0;\n"
++        "    { float4 _v = (float4)(rsx_tex[0].Sample(rsx_samp[0], ((input.tc0).xyzw).xy)); r_0.xyzw = _v.xyzw; }\n"
++        "    { float4 _v = (float4)(((r_0).xyzw) * ((saturate(input.col0)).xyzw)); r_0.xyzw = _v.xyzw; }\n"
++        "    float4 _o = (float4)r_0;\n"
++        "    return (_o == _o) ? _o : (float4)0;\n"
++        "}";
++    const char* at = strstr(hlsl, "float4 main(");
++    return at && !strncmp(at, body, sizeof body - 1u) && strspn(at + sizeof body - 1u, " \r\n") == strlen(at + sizeof body - 1u);
++}
++
+ static u32 vk_eng_pipeline_create(void* user, const char* vs_hlsl, const char* ps_hlsl,
+                                   const rsx_be_render_state* rs, const rsx_vertex_layout_plan* layout,
+                                   u32 vertex_stride, rsx_be_format rt_fmt, u32 rt_count)
+@@ -6550,6 +6636,7 @@
+     P->replaces = rt_count == 1 && !rs->blend_enable && !P->uses_depth && !rs->depth_bounds_test && !rs->cull_enable &&
+                   (rs->color_mask & 0x01010101u) == 0x01010101u && vertex_stride == layout->count * 16u &&
+                   !strstr(ps_hlsl, "discard") && !strstr(ps_hlsl, "clip(");
++    P->modulates = P->replaces && vk_modulates(ps_hlsl);
+     for (u32 a = 0; a < 16u; a++) P->pos_slot[a] = layout->slot_by_attr[a];
+     P->used = 1;
+     if (later) vk_as_queue(slot);
+@@ -7043,7 +7130,7 @@
+                                         u32 dkey, u32 w, u32 h)
+ {
+     u32 key[RSX_BE_MAX_COLOR_TARGETS + 1] = { 0 };
+-    for (u32 i = 0; i < n; i++) key[i] = rt[i];
++    for (u32 i = 0; i < n; i++) key[i] = s_eobj[rt[i]].image_id;
+     key[RSX_BE_MAX_COLOR_TARGETS] = dkey;
+     for (u32 i = 0; i < s_e2.fb_count; i++)
+         if (!memcmp(s_e2.fb[i].key, key, sizeof key)) return s_e2.fb[i].fb;
+@@ -7265,7 +7352,7 @@
+     if (s_ab.on == 0) return;
+     if (s_ab.on < 0) {
+         const char* e = getenv("PS3RECOMP_VK_AB");
+-        s_ab.sw = !e ? NULL : !strcmp(e, "DEAD_PASS") ? &s_dead_switch : !strcmp(e, "COVER") ? &s_cover_switch
++        s_ab.sw = !e ? NULL : !strcmp(e, "COPY_SWAP") ? &s_swap_switch : !strcmp(e, "DEAD_PASS") ? &s_dead_switch : !strcmp(e, "COVER") ? &s_cover_switch
+                 : !strcmp(e, "OPAQUE") ? &s_opaque_switch
+                 : !strcmp(e, "CULL") ? &rsx_draw_engine_cull
+                 : !strcmp(e, "EARLY_SAMPLE") ? &s_early_sample
+@@ -7362,7 +7449,8 @@
+         vk_eng_obj* t = (o->kind == VK_ENG_VIEW && o->surface < VK_ENG_MAX_OBJ) ? &s_eobj[o->surface]
+                       : (o->kind == VK_ENG_COLOR) ? o : NULL;
+         if (t) t->was_read = 1;
+-        if (t && (t->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL || t->pending_clear))
++        if (t && (t->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL || t->pending_clear ||
++                  (s_swap.active && t == &s_eobj[s_swap.s])))
+             return 1;
+     }
+     return 0;
+@@ -7731,6 +7819,15 @@
+ 
+ /* Something the held pass refers to is about to be destroyed: run it now and
+  * wait until the GPU is done with it. Not for use while recording unbatched. */
++static void vk_swap_settle(void)
++{
++    if (!s_swap.active) return;
++    if (s_eb_pending) vk_eb_end_rp();
++    else if (vk_begin()) { s_swap.active = 0; return; }
++    vk_swap_copy(s_vk.cmd);
++    s_eb_pending++;
++    vk_eng_flush();
++}
+ static void vk_dead_settle(void)
+ {
+     if (s_dead.open) vk_eb_end_rp();
+@@ -8079,6 +8176,58 @@
+             ((corners[0] ^ 15u) == 2u && (corners[1] ^ 15u) == 4u) || ((corners[0] ^ 15u) == 4u && (corners[1] ^ 15u) == 2u));
+ }
+ 
++/* Is this draw an exact copy of a whole colour target into this one? Returns
++ * the source. Every pixel must read its own texel: the corners' coordinates
++ * are worked out as vk_draw_covers does, and a linear filter is given no
++ * weight to spread (a five-hundredth of a texel; the hardware keeps 1/256). */
++static u32 vk_draw_copies(const vk_eng_pipe* P, const float* verts, u32 vertex_count, const u32* idx,
++                          const vk_eng_obj* rt, float sx, float sy)
++{
++    if (!P->modulates || (s_e2.tex_mask & 1u) == 0) return 0;
++    const u32 hd = s_e2.tex[0];
++    if (!hd || hd >= VK_ENG_MAX_OBJ || s_eobj[hd].kind != VK_ENG_VIEW) return 0;
++    const VkComponentMapping m = vk_remap(s_eobj[hd].remap, s_eobj[hd].rsx_fmt);
++    if (m.r != VK_COMPONENT_SWIZZLE_R || m.g != VK_COMPONENT_SWIZZLE_G || m.b != VK_COMPONENT_SWIZZLE_B || m.a != VK_COMPONENT_SWIZZLE_A) return 0;
++    const vk_eng_obj* s = vk_eng_get(s_eobj[hd].surface, VK_ENG_COLOR);
++    if (!s || s == rt || s->snapshot || rt->snapshot || s->fmt != rt->fmt || s->w != rt->w || s->h != rt->h ||
++        s->guest_w != rt->guest_w || s->guest_h != rt->guest_h || s->pending_clear) return 0;
++    if (s_e2.have_vp && (fabsf(s_e2.vp[2] * sx - (float)rt->w) > 0.01f || fabsf(s_e2.vp[3] * sy - (float)rt->h) > 0.01f)) return 0;
++    const float* vs = (const float*)(s_e2.vs_src ? s_e2.vs_src : vk_eng_ucpu());
++    const float *scale = vs + RSX_MAX_VERTEX_CONSTANTS * 4u, *offs = scale + 4;
++    const float slack = (s_e2.samp[0].min_linear || s_e2.samp[0].mag_linear) ? 0.002f : 0.25f;
++    float w0 = 0.0f;                    /* y is up here: the vertex stage flips it */
++    for (u32 k = 0; k < 6u; k++) {
++        const float* src = verts + (size_t)(idx ? idx[k] : k) * (P->stride / 4u);
++        float v[16][4], o[16][4];
++        for (u32 a = 0; a < 16u; a++) {
++            v[a][0] = v[a][1] = v[a][2] = 0.0f; v[a][3] = 1.0f;
++            if (P->pos_slot[a] >= 0) memcpy(v[a], src + (u32)P->pos_slot[a] * 4u, 16u);
++        }
++        if (!rsx_vp_eval_outputs(P->pos_uc, P->pos_instrs, (const float (*)[4])v, vs, o)) return 0;
++        for (u32 c = 0; c < 4u; c++) if (!(o[1][c] >= 1.0f)) return 0;
++        if (!k) w0 = o[0][3]; else if (o[0][3] != w0) return 0;       /* no perspective */
++        const float x = (o[0][0] * scale[0] + w0 * offs[0]) / w0, y = (o[0][1] * scale[1] + w0 * offs[1]) / w0;
++        if (!(fabsf(o[7][0] - (x + 1.0f) * 0.5f) * (float)rt->w <= slack) ||
++            !(fabsf(o[7][1] - (1.0f - y) * 0.5f) * (float)rt->h <= slack)) return 0;
++    }
++    (void)vertex_count;
++    return s_eobj[hd].surface;
++}
++
++/* Swap the images of S and D. Views and framebuffers follow their images. */
++static void vk_swap_images(u32 s, u32 d)
++{
++    vk_eng_obj *const a = &s_eobj[s], *const b = &s_eobj[d];
++    const vk_image im = a->im; a->im = b->im; b->im = im;
++    const VkImageLayout l = a->layout; a->layout = b->layout; b->layout = l;
++    const u32 id = a->image_id; a->image_id = b->image_id; b->image_id = id;
++    for (u32 i = 1; i < VK_ENG_MAX_OBJ; i++)
++        if (s_eobj[i].kind == VK_ENG_VIEW) {
++            if (s_eobj[i].surface == s) s_eobj[i].surface = d;
++            else if (s_eobj[i].surface == d) s_eobj[i].surface = s;
++        }
++}
++
+ /* The held pass's colour is being replaced; from here only its depth can
+  * matter. Needs an image to save the new colour in should that happen. */
+ static int vk_dead_lose_colour(const vk_eng_obj* rt)
+@@ -8285,6 +8434,50 @@
+                                           vertex_count, cached ? (index_count ? (const u32*)(cached->cpu + cached->ioff) : NULL) : indices,
+                                           has_idx ? index_count : vertex_count, w, h, cx, cy);
+         int depth_later = 0;            /* the depth bound here is still to be drawn, by the held pass */
++        /* A clear waiting on this target does not matter to a copy over all of it. */
++        if (coalesce && n == 1 && P->modulates && !(rt0->pending_clear & ~1u) &&
++            !vk_ms_on() /* the samples are in a second image, which a swap would leave behind */ && !s_vk.strict && vk_switch_on("PS3RECOMP_VK_COPY_SWAP", &s_swap_switch)) {
++            const float* cv = cached ? (const float*)(cached->cpu + cached->voff) : (const float*)vertices;
++            const u32* ci = cached ? (index_count ? (const u32*)(cached->cpu + cached->ioff) : NULL) : indices;
++            const u32 cn = has_idx ? index_count : vertex_count, d = s_eng_bound.rt[0];
++            const u32 s = (covers || vk_draw_covers(P, topology, cv, vertex_count, ci, cn, w, h, cx, cy))
++                        ? vk_draw_copies(P, cv, vertex_count, ci, rt0, cx, cy) : 0u;
++            if (s && !((s_dead.active || s_dead.open) && (s_dead.rt == s || s_dead.rt == d))) {
++                vk_eng_obj* const so = &s_eobj[s];
++                if (so->swap_hold) so->swap_hold--;
++                else {
++                    vk_swap_forget(rt0);                                    /* it was owed what is replaced here */
++                    if (s_swap.active) vk_swap_copy(s_vk.cmd);
++                    vk_swap_images(s, d);
++                    rt0->pending_clear = 0;
++                    if (!rt0->overwritten) {
++                        if (rt0->was_read) { if (rt0->dead_runs > 0) rt0->dead_runs = 0; }
++                        else if (rt0->dead_runs < 100) rt0->dead_runs++;
++                    }
++                    rt0->overwritten = 1; rt0->was_read = 0;
++                    so->was_read = 1;
++                    s_swap.active = 1; s_swap.s = s; s_swap.d = d; s_swap.serial = s_ser.next;
++                    s_swap.pipe = pipe; s_swap.set = set;
++                    s_swap.layout = P->cube_mask ? s_e2.split_pipe_layout : s_g.pipe_layout;
++                    s_swap.vbuf = vbuf; s_swap.voff = voff; s_swap.ibuf = ibuf; s_swap.ioff = ioff;
++                    s_swap.vertices = vertex_count; s_swap.indices = has_idx ? index_count : 0;
++                    s_swap.vp = (VkViewport){ 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f };
++                    if (s_e2.have_vp) { s_swap.vp.width = s_e2.vp[2] * cx; s_swap.vp.height = s_e2.vp[3] * cy; }
++                    if ((++s_swap.n_swapped & 0x3FFu) == 1u)
++                        VK_LOG("copy swaps: %llu, of which never copied %llu, drawn in the next pass %llu, copied %llu\n",
++                               (unsigned long long)s_swap.n_swapped, (unsigned long long)s_swap.n_unneeded,
++                               (unsigned long long)s_swap.n_merged, (unsigned long long)s_swap.n_copied);
++                    s_eb.draws++;
++                    if (++s_eb_pending >= s_eb.max_draws) vk_eng_flush();
++                    return;
++                }
++            }
++        }
++        int owed = 0;                   /* the copy this target is owed is this pass's first draw */
++        if (s_swap.active && rt0 == &s_eobj[s_swap.s]) {
++            if (covers || (n == 1 && (rt0->pending_clear & 1u))) vk_swap_forget(rt0);
++            else if (coalesce && n == 1 && s_swap.serial == s_ser.next) { owed = 1; s_swap.active = 0; s_swap.n_merged++; cflags |= 16u; }
++        }
+         if (covers) {
+             cflags |= 16u;
+             if (!rt0->overwritten) {
+@@ -8309,6 +8502,7 @@
+                               !P->uses_depth && !zo->pending_clear;
+             }
+         }
++        if (owed) vk_eng_transition(s_vk.cmd, &s_eobj[s_swap.d], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+         vk_eb_transition_sampled_rts();
+         for (u32 i = 0; i < n; i++)
+             vk_eng_transition(s_vk.cmd, &s_eobj[s_eng_bound.rt[i]], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+@@ -8389,6 +8583,23 @@
+             if (coalesce) vk_ptm_begin(s_vk.cmd, s_eng_bound.rt[0], cflags);
+             pvkCmdBeginRenderPass(s_vk.cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+         }
++        if (owed) {
++            const VkRect2D all = { { 0, 0 }, { w, h } };
++            const float none[4] = { 0 };
++            pvkCmdBindPipeline(s_vk.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_swap.pipe);
++            pvkCmdSetViewport(s_vk.cmd, 0, 1, &s_swap.vp);
++            pvkCmdSetScissor(s_vk.cmd, 0, 1, &all);
++            pvkCmdSetStencilReference(s_vk.cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
++            pvkCmdSetBlendConstants(s_vk.cmd, none);
++            if (s_vk.depth_bounds_ok) pvkCmdSetDepthBounds(s_vk.cmd, 0.0f, 1.0f);
++            pvkCmdSetDepthBias(s_vk.cmd, 0.0f, 0.0f, 0.0f);
++            pvkCmdBindDescriptorSets(s_vk.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_swap.layout, 0, 1, &s_swap.set, 0, NULL);
++            pvkCmdBindVertexBuffers(s_vk.cmd, 0, 1, &s_swap.vbuf, &s_swap.voff);
++            if (s_swap.indices) {
++                pvkCmdBindIndexBuffer(s_vk.cmd, s_swap.ibuf, s_swap.ioff, VK_INDEX_TYPE_UINT32);
++                pvkCmdDrawIndexed(s_vk.cmd, s_swap.indices, 1, 0, 0, 0);
++            } else pvkCmdDraw(s_vk.cmd, s_swap.vertices, 1, 0, 0);
++        }
+         s_eb.rp_begins++;
+         s_eb_rp_begins++;
+         if (coalesce) {
