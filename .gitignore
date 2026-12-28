@@ -57,3 +57,40 @@ pad_*.rec
 # Python
 __pycache__/
 *.pyc
+
+# Private online service (only the client contracts are public)
+/server/*
+!/server/contracts/
+
+# Derived from the player's own game: the build makes empty stand-ins without them
+/launcher/assets/shader-seed.bin
+/launcher/assets/splash_hill*.m1v
+/android/app/src/main/assets/pipeline_seed.list
+/runtime/switch/spu_regions/
+*.rec
+**/ppu-hot/test-input/
+
+# Local work: backups, device evidence, laboratory notes
+/backups/
+/android/evidence/
+/android/screenshot_*.png
+/android/CONTINUIDADE_MODERNIZACAO.md
+/android/FASE1_RELATORIO.md
+/docs/CURSOR_CONTINUATION.md
+/docs/ARCHITECTURE_RESEARCH_EXTREME/
+/docs/trophy-i18n-audit/
+/docs/online-platform/DEPLOYMENT.md
+/docs/ONLINE_INTEGRATION/CURRENT_API_AUDIT.md
+/experiments/ppu-whole-program/
+/pack.sh
+/tmp.*/
+target-*/
+build-*/
+/docs/online-platform/
+/docs/ONLINE_INTEGRATION/
+/docs/ARCHITECTURE_REDESIGN*/
+/docs/ANDROID_MOTO_G52_BENCHMARK/
+/docs/FINAL_LINUX_I18N_AUDIT.md
+/assets/touch-icons/
+/tools/gen_trophy_translations.py
+/server/.env.example
