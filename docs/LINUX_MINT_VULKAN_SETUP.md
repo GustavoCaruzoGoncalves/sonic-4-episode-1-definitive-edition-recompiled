@@ -308,7 +308,7 @@ The following backends are **preserved and unmodified**:
 
 - **Vulkan on Windows** (D3D12-style RSX backend via Vulkan)
 - **OpenGL traditional** (desktop OpenGL 3.3)
-- **OpenGL ES** (mobile GLES)
+- ~~OpenGL ES (mobile)~~ — removed later; Android now uses only Vulkan
 - **D3D12 on Windows**
 - **Android builds** (unchanged)
 

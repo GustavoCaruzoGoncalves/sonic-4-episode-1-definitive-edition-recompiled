@@ -35,7 +35,7 @@ Android (Splash Hill photo) and the RecompLauncher Prepared tree (with `.rifkey`
 | Item | Value |
 |---|---|
 | Host | Linux Mint 22.3, kernel 7.0.0-44, RTX 5060, driver 620.73.04, Plasma X11 |
-| Project | `/home/gustavo/Documents/PS3RecompCodex/sonic4-integrated` |
+| Project | `~/Documents/PS3RecompCodex/sonic4-integrated` |
 | Linux runtime | `build/linux-runtime-aot/ps3-native` |
 | Test data | `/tmp/s4/p/` (`EU_Retail.ELF` + `runtime_disc_root`) |
 | Required graphics flag | `PS3RECOMP_VK_GUEST_PROGRAMS=1` |
@@ -53,7 +53,7 @@ Android (Splash Hill photo) and the RecompLauncher Prepared tree (with `.rifkey`
 |---|---|
 | `/mnt/HD-2TB/PS3RecompCodex/sonic4/` | Full Windows tree, `trueancestor_game_tests_20261201` builds, launcher dist, diagnostics |
 | `/mnt/HD-2TB/PS3RecompCodex/sonic4-recomp/build/dist/` | Android APKs and Windows alpha launchers |
-| `/home/gustavo/Games/Recomp Library/sonic-4-episode-1-definitive-edition-recompiled/` | Windows alpha.5 package |
+| `~/Games/Recomp Library/sonic-4-episode-1-definitive-edition-recompiled/` | Windows alpha.5 package |
 | `/mnt/Windows/S4EP1PS3Recomp/` | EU game ZIP |
 | Proton prefix | Prepared tree with ELF + `data.cpk` + `ps3-native-module.exe` |
 
@@ -84,7 +84,7 @@ This confirms that the pipeline (stage + HUD + input) already existed in this fa
 
 | Fact | Detail |
 |---|---|
-| mDNS discovery | `given_name=POCO F7`, `192.168.70.8:33123`, `_adb-tls-connect._tcp` |
+| mDNS discovery | the phone, a local address, `_adb-tls-connect._tcp` |
 | `adb connect` | Failed — TLS requires prior pairing |
 | Pairing port | Not advertised (`_adb-tls-pairing` missing; 5555 refused) |
 | Required action | On the phone: Wireless debugging → **Pair device**, then enter host:port + code |

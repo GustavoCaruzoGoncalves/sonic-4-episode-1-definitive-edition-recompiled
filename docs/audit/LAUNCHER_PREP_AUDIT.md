@@ -30,7 +30,7 @@ Every source file in `launcher/` (`Cargo.toml`, `build.rs`, `.cargo/config.toml`
 ### 1.1 Commit Message vs Actual Git Tree
 - **Claim**: Modified `runtime/linux/.../rsx_opengl_backend.c`, `runtime/linux/.../cellPad.c`, `runtime/linux/ps3-native/src/native_input.cpp`.
 - **Actual**: `git show --stat d02d7fa` contains **0 files** under `runtime/linux/` (`runtime/linux/` is untracked). In the untracked working tree, `rsx_opengl_backend.c:265-271, 546-550, 2062-2142` does load and call `pglGenSamplers`, `pglDeleteSamplers`, `pglSamplerParameteri/f/fv`, and `pglBindSampler` properly, though `GL_PROC_LIST` (`lines 234-238`) also redundantly lists them under `#ifndef __linux__` where `decl` would collide with `pgl*` naming convention on Windows if `rsx_opengl_backend.c` were shared back.
-- Also untracked: `prep/examples/mk_rifkey.rs:1-18` contains hardcoded developer paths (`/home/gustavo/Downloads/sonic4recomp.keys` and `/tmp/s4/...`) and must not be committed.
+- Also untracked: `prep/examples/mk_rifkey.rs:1-18` contains hardcoded developer paths (`~/Downloads/sonic4recomp.keys` and `/tmp/s4/...`) and must not be committed.
 
 ### 1.2 Optional Keys (`prep/src/prepare.rs`, `prep/src/pkg.rs`, `launcher/src/game_format/mod.rs`, `launcher/src/pipeline.rs`, `launcher/src/runtime.rs`)
 - **`prep/src/pkg.rs:15`**: Added `#[derive(Default)]` to `PkgHeader`. No bug in `pkg.rs` itself, except `prepare.rs:124-127` uses `PkgHeader { content_id, ..Default::default() }` when `keys.is_none()`, zeroing `revision`, `pkg_type`, `item_count`, `data_offset`, `data_size`, `iv` instead of preserving the already-read `header`!

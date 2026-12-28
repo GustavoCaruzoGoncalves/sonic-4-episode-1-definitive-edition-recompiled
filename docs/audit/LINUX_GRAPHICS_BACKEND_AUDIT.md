@@ -9,7 +9,7 @@ it does not claim game-scene parity or a Vulkan/OpenGL performance winner.
   pre-existing unstaged and untracked work described in the continuation
   notes. Nothing was reset or cleaned.
 - The checked-in `runtime/linux/ps3-native/build` cache points to the sibling
-  checkout `/home/gustavo/Documents/PS3RecompCodex/sonic4-recomp`. It was left
+  checkout `~/Documents/PS3RecompCodex/sonic4-recomp`. It was left
   untouched after Ninja repeatedly reconfigured that other checkout. A clean
   build was configured in `/tmp/sonic4-integrated-linux-gfx-build` instead.
 
