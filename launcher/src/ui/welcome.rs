@@ -1,159 +1,60 @@
+//! First launch: what is needed to play, and the way there.
+
 use crate::app::{LauncherApp, NavTab};
-use crate::i18n;
-use crate::ui::theme;
+use crate::i18n::{t, tf};
+use crate::ui::{layout, settings, theme};
 use eframe::egui::{self, RichText, Vec2};
 
 pub fn render_welcome(app: &mut LauncherApp, ui: &mut egui::Ui) {
-    let time = ui.input(|i| i.time);
-
-    // Hero banner
-    let (rect, _) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 190.0), egui::Sense::hover());
-    theme::paint_sonic_hero_backdrop(ui.painter(), rect, time);
-
-    let text_rect = rect.shrink2(Vec2::new(28.0, 24.0));
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(text_rect), |ui| {
-        theme::status_badge(ui, platform_badge(), theme::ELECTRIC_BLUE);
-        ui.add_space(10.0);
-        ui.label(
-            RichText::new(i18n::t("welcome.title"))
-                .size(28.0)
-                .strong()
-                .color(theme::TEXT_PRIMARY),
-        );
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(if cfg!(target_os = "linux") {
-                i18n::t("welcome.linux")
-            } else {
-                i18n::t("welcome.windows")
-            })
-            .size(14.0)
-            .color(theme::TEXT_SECONDARY),
-        );
-    });
-
-    ui.add_space(18.0);
-
-    ui.columns(3, |cols| {
-        theme::card_frame().show(&mut cols[0], |ui| {
-            theme::status_badge(
-                ui,
-                i18n::tf("welcome.step_n", &[("n", "1")]),
-                theme::ELECTRIC_BLUE,
-            );
-            ui.add_space(8.0);
-            ui.label(RichText::new(i18n::t("welcome.step1")).size(16.0).strong());
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(i18n::t("welcome.step1d"))
-                    .size(13.0)
-                    .color(theme::TEXT_SECONDARY),
-            );
-        });
-
-        theme::card_frame().show(&mut cols[1], |ui| {
-            theme::status_badge(
-                ui,
-                i18n::tf("welcome.step_n", &[("n", "2")]),
-                theme::RING_GOLD,
-            );
-            ui.add_space(8.0);
-            ui.label(RichText::new(i18n::t("welcome.step2")).size(16.0).strong());
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(i18n::t("welcome.step2d"))
-                    .size(13.0)
-                    .color(theme::TEXT_SECONDARY),
-            );
-        });
-
-        theme::card_frame().show(&mut cols[2], |ui| {
-            theme::status_badge(
-                ui,
-                i18n::tf("welcome.step_n", &[("n", "3")]),
-                theme::EMERALD_OK,
-            );
-            ui.add_space(8.0);
-            ui.label(RichText::new(i18n::t("welcome.step3")).size(16.0).strong());
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(i18n::t("welcome.step3d"))
-                    .size(13.0)
-                    .color(theme::TEXT_SECONDARY),
-            );
-        });
-    });
-
-    ui.add_space(18.0);
-
-    theme::card_frame().show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(
-                RichText::new(i18n::t("welcome.gpu"))
-                    .strong()
-                    .color(theme::TEXT_SECONDARY),
-            );
-            ui.label(RichText::new(app.hardware.primary_gpu_name()).strong());
-            ui.separator();
-            ui.label(
-                RichText::new(i18n::t("welcome.vulkan"))
-                    .strong()
-                    .color(theme::TEXT_SECONDARY),
-            );
-            if app.hardware.vulkan_available {
-                theme::status_badge(ui, i18n::t("welcome.ok"), theme::EMERALD_OK);
-            } else {
-                theme::status_badge(ui, i18n::t("welcome.unavailable"), theme::ERR_CRIMSON);
-            }
-            ui.separator();
-            ui.label(
-                RichText::new(i18n::t("welcome.monitor"))
-                    .strong()
-                    .color(theme::TEXT_SECONDARY),
-            );
-            ui.label(format!(
-                "{} @ {} Hz",
-                app.hardware.display_resolution, app.hardware.display_refresh_hz
-            ));
-        });
-    });
-
-    ui.add_space(18.0);
-
-    ui.horizontal(|ui| {
-        if ui
-            .add(theme::gold_button(
-                &i18n::t("home.import"),
-                Vec2::new(280.0, 44.0),
-            ))
-            .clicked()
-        {
-            app.config.first_launch_completed = true;
-            app.save_config();
-            app.active_tab = NavTab::ImportWizard;
-        }
+    let compact = layout::is_compact(ui);
+    let width = ui.available_width().min(560.0);
+    ui.vertical_centered(|ui| {
+        ui.add_space(if compact { 6.0 } else { (ui.available_height() - 640.0).max(0.0) * 0.4 });
+        theme::logo(ui, if compact { 150.0 } else { 190.0 });
+        ui.add(egui::Label::new(RichText::new(t("welcome.title")).size(if compact { 23.0 } else { 28.0 }).family(theme::display())).wrap());
         ui.add_space(8.0);
-        if ui
-            .add(theme::primary_button(
-                &i18n::t("welcome.goto_home"),
-                Vec2::new(200.0, 44.0),
-            ))
-            .clicked()
-        {
-            app.config.first_launch_completed = true;
-            app.save_config();
-            app.active_tab = NavTab::Home;
-        }
+        ui.allocate_ui_with_layout(Vec2::new(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_width(width);
+            steps(ui);
+            ui.add_space(6.0);
+            layout::field(ui, &t("lang.label"), None, 0.0, |ui, w| settings::language_choice(app, ui, w));
+            if !app.hardware.vulkan_available {
+                ui.label(RichText::new(format!("{} {}", t("welcome.vulkan"), t("welcome.unavailable"))).color(theme::ERR_CRIMSON));
+            }
+            ui.add_space(8.0);
+            layout::actions(ui, |ui| {
+                let label = t("home.import");
+                if ui.add(theme::gold_button(&label, layout::action_size(ui, Vec2::new(250.0, 48.0))).wrap()).clicked() {
+                    leave(app, NavTab::ImportWizard);
+                }
+                if theme::link(ui, &t("welcome.goto_home")).clicked() {
+                    leave(app, NavTab::Home);
+                }
+            });
+        });
     });
 }
 
-fn platform_badge() -> String {
-    if cfg!(target_os = "windows") {
-        i18n::t("welcome.badge_windows")
-    } else if cfg!(target_os = "linux") {
-        i18n::t("welcome.badge_linux")
-    } else {
-        "NATIVE RECOMPILATION".to_string()
+fn leave(app: &mut LauncherApp, tab: NavTab) {
+    app.config.first_launch_completed = true;
+    app.save_config();
+    app.go_to(tab);
+}
+
+fn steps(ui: &mut egui::Ui) {
+    for n in ["1", "2", "3"] {
+        ui.horizontal_top(|ui| {
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(32.0), egui::Sense::hover());
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, tf("welcome.step_n", &[("n", n)])));
+            ui.painter().circle_filled(rect.center(), 15.0, theme::BG_CARD_ALT);
+            let font = egui::FontId::new(14.0, theme::bold());
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, n, font, theme::RING_GOLD);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(theme::title(t(&format!("welcome.step{n}"))));
+                ui.label(RichText::new(t(&format!("welcome.step{n}d"))).size(13.0).color(theme::TEXT_SECONDARY));
+            });
+        });
+        ui.add_space(6.0);
     }
 }

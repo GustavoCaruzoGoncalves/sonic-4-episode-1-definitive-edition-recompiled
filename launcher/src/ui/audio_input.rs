@@ -1,137 +1,33 @@
 use crate::app::LauncherApp;
-use crate::config::EnterButton;
+use crate::config::{AudioConfig, EnterButton, InputConfig};
 use crate::i18n;
-use crate::ui::theme;
+use crate::ui::{layout, theme};
 use eframe::egui::{self, Pos2, RichText, Stroke, Vec2};
 
 pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
-    let title = i18n::t("audio.title");
-    let subtitle = i18n::t("audio.subtitle");
-    theme::section_heading(ui, &title, &subtitle);
-
+    theme::section_heading(ui, &i18n::t("audio.title"), "");
     let mut changed = false;
-
-    ui.columns(2, |cols| {
-        theme::card_frame().show(&mut cols[0], |ui| {
-            ui.label(RichText::new(i18n::t("audio.section")).size(16.0).strong());
-            ui.add_space(8.0);
-
-            if ui
-                .checkbox(
-                    &mut app.config.global_audio.enabled,
-                    i18n::t("audio.enable"),
-                )
-                .on_hover_text(i18n::t("audio.enable_hint"))
-                .changed()
-            {
-                changed = true;
-            }
-
-            ui.add_enabled_ui(app.config.global_audio.enabled, |ui| {
-                if ui
-                    .checkbox(&mut app.config.global_audio.muted, i18n::t("audio.mute"))
-                    .changed()
-                {
-                    changed = true;
-                }
-
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.label(i18n::t("audio.buffer"));
-                    if ui
-                        .add(
-                            egui::Slider::new(&mut app.config.global_audio.buffer_ms, 0..=120)
-                                .suffix(" ms"),
-                        )
-                        .on_hover_text(i18n::t("audio.buffer_hint"))
-                        .changed()
-                    {
-                        changed = true;
-                    }
-                });
-
-                if ui
-                    .checkbox(
-                        &mut app.config.global_audio.downmixer_enabled,
-                        i18n::t("audio.downmix"),
-                    )
-                    .on_hover_text(i18n::t("audio.downmix_hint"))
-                    .changed()
-                {
-                    changed = true;
-                }
-            });
-
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new(i18n::t("audio.note"))
-                    .size(11.5)
-                    .color(theme::TEXT_MUTED),
-            );
-        });
-
-        theme::card_frame().show(&mut cols[1], |ui| {
-            ui.label(
-                RichText::new(i18n::t("audio.input_section"))
-                    .size(16.0)
-                    .strong(),
-            );
-            ui.add_space(8.0);
-
-            if ui
-                .checkbox(
-                    &mut app.config.global_input.keyboard_enabled,
-                    i18n::t("audio.keyboard"),
-                )
-                .on_hover_text(i18n::t("audio.keyboard_hint"))
-                .changed()
-            {
-                changed = true;
-            }
-
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.label(i18n::t("audio.enter"));
-                egui::ComboBox::from_id_salt("enter_btn")
-                    .selected_text(app.config.global_input.enter_button.label_pt())
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_value(
-                                &mut app.config.global_input.enter_button,
-                                EnterButton::Cross,
-                                EnterButton::Cross.label_pt(),
-                            )
-                            .clicked()
-                        {
-                            changed = true;
-                        }
-                        if ui
-                            .selectable_value(
-                                &mut app.config.global_input.enter_button,
-                                EnterButton::Circle,
-                                EnterButton::Circle.label_pt(),
-                            )
-                            .clicked()
-                        {
-                            changed = true;
-                        }
-                    });
-            })
-            .response
-            .on_hover_text(i18n::t("audio.enter_hint"));
-
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new(i18n::t("audio.mapping_note"))
-                    .size(11.5)
-                    .color(theme::TEXT_MUTED),
-            );
-        });
-    });
-
-    ui.add_space(14.0);
-
+    theme::card(ui, |ui| changed |= audio_card(&mut app.config.global_audio, ui));
+    ui.add_space(8.0);
     let snapshots = app.xinput.poll_all();
+    let chosen = &snapshots[app.config.global_input.selected_controller_slot.min(3) as usize];
+    let pad = Some(chosen).filter(|s| s.connected).or_else(|| snapshots.iter().find(|s| s.connected));
+    theme::card(ui, |ui| {
+        changed |= input_card(&mut app.config.global_input, ui);
+        ui.add_space(10.0);
+        super::button_look::card(app, ui, pad);
+    });
+    ui.add_space(8.0);
+    #[cfg(switch)]
+    {
+        if super::touch_switch::section(ui) {
+            app.request_launch();
+        }
+        ui.add_space(8.0);
+        super::controls_switch::section(ui);
+        ui.add_space(8.0);
+    }
+
     let any_connected = snapshots.iter().any(|s| s.connected);
     if any_connected {
         ui.ctx()
@@ -141,9 +37,10 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
             .request_repaint_after(std::time::Duration::from_millis(500));
     }
 
-    theme::card_frame().show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(i18n::t("audio.live")).size(16.0).strong());
+    theme::card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(i18n::t("audio.live")).size(16.0).family(theme::bold()));
             let connected_count = snapshots.iter().filter(|s| s.connected).count();
             if connected_count > 0 {
                 theme::status_badge(
@@ -154,19 +51,14 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
             } else {
                 theme::status_badge(
                     ui,
-                    if cfg!(target_os = "linux") {
-                        i18n::t("audio.none_linux")
-                    } else {
-                        i18n::t("audio.none_win")
-                    },
+                    i18n::t("audio.none_android"),
                     theme::TEXT_MUTED,
                 );
             }
         });
 
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            for slot in 0..4u32 {
+        ui.horizontal_wrapped(|ui| {
+            for slot in (0..4u32).filter(|s| any_connected && snapshots[*s as usize].connected) {
                 let s = &snapshots[slot as usize];
                 let lbl = if s.connected {
                     let name = if s.name.is_empty() {
@@ -194,7 +86,7 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
         ui.add_space(10.0);
         let active = &snapshots[app.config.global_input.selected_controller_slot.min(3) as usize];
         if active.connected {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 draw_stick_pad(
                     ui,
                     &i18n::t("audio.left_stick"),
@@ -211,7 +103,7 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 ui.add_space(16.0);
 
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(i18n::t("audio.triggers")).strong());
+                    ui.label(RichText::new(i18n::t("audio.triggers")).family(theme::bold()));
                     ui.add(
                         egui::ProgressBar::new(active.left_trigger as f32 / 255.0)
                             .text(format!("LT / L2: {}", active.left_trigger))
@@ -223,40 +115,43 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
                             .desired_width(220.0),
                     );
                     ui.add_space(8.0);
-                    if !active.guid.is_empty() {
+                    ui.collapsing(i18n::t("settings.advanced"), |ui| {
+                        if !active.guid.is_empty() {
+                            ui.label(
+                                RichText::new(format!("GUID: {}", active.guid))
+                                    .size(12.0)
+                                    .color(theme::TEXT_MUTED),
+                            );
+                        }
                         ui.label(
-                            RichText::new(format!("GUID: {}", active.guid))
-                                .size(12.0)
-                                .color(theme::TEXT_MUTED),
+                            RichText::new(i18n::tf(
+                                "audio.raw_sdl",
+                                &[
+                                    ("lx", &format!("{:+6}", active.raw_lx)),
+                                    ("ly", &format!("{:+6}", active.raw_ly)),
+                                    ("rx", &format!("{:+6}", active.raw_rx)),
+                                    ("ry", &format!("{:+6}", active.raw_ry)),
+                                ],
+                            ))
+                            .size(12.0)
+                            .color(theme::TEXT_SECONDARY),
                         );
-                    }
-                    ui.label(
-                        RichText::new(i18n::tf(
-                            "audio.raw_sdl",
-                            &[
-                                ("lx", &format!("{:+6}", active.raw_lx)),
-                                ("ly", &format!("{:+6}", active.raw_ly)),
-                                ("rx", &format!("{:+6}", active.raw_rx)),
-                                ("ry", &format!("{:+6}", active.raw_ry)),
-                            ],
-                        ))
-                        .size(12.0)
-                        .color(theme::TEXT_SECONDARY),
-                    );
-                    ui.label(
-                        RichText::new(i18n::tf(
-                            "audio.events",
-                            &[
-                                ("hz", &format!("{:.0}", active.event_hz)),
-                                ("ms", &format!("{:.1}", active.poll_age_ms)),
-                            ],
-                        ))
-                        .size(12.0)
-                        .color(theme::TEXT_SECONDARY),
-                    );
+                        ui.label(
+                            RichText::new(i18n::tf(
+                                "audio.events",
+                                &[
+                                    ("hz", &format!("{:.0}", active.event_hz)),
+                                    ("ms", &format!("{:.1}", active.poll_age_ms)),
+                                ],
+                            ))
+                            .size(12.0)
+                            .color(theme::TEXT_SECONDARY),
+                        );
+                    });
                     ui.add_space(8.0);
-                    let pressed = active.pressed_labels();
-                    ui.label(RichText::new(i18n::t("audio.pressed")).strong());
+                    let pressed = crate::glyphs::held(active);
+                    let set = app.icons.set(&app.paths.glyphs_file(), Some(active));
+                    ui.label(RichText::new(i18n::t("audio.pressed")).family(theme::bold()));
                     if pressed.is_empty() {
                         ui.label(
                             RichText::new(i18n::t("audio.none_pressed")).color(theme::TEXT_MUTED),
@@ -264,7 +159,7 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     } else {
                         ui.horizontal_wrapped(|ui| {
                             for b in pressed {
-                                theme::status_badge(ui, b, theme::RING_GOLD);
+                                app.icons.show(ui, set, b, 40.0);
                             }
                         });
                     }
@@ -280,6 +175,67 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
     if changed {
         app.save_config();
     }
+}
+
+fn audio_card(a: &mut AudioConfig, ui: &mut egui::Ui) -> bool {
+    let mut changed = false;
+    ui.label(RichText::new(i18n::t("audio.section")).size(16.0).family(theme::bold()));
+    ui.add_space(8.0);
+    changed |= layout::toggle(
+        ui,
+        &mut a.enabled,
+        &i18n::t("audio.enable"),
+        None,
+    );
+    ui.add_enabled_ui(a.enabled, |ui| {
+        changed |= layout::toggle(ui, &mut a.muted, &i18n::t("audio.mute"), None);
+        ui.collapsing(i18n::t("settings.advanced"), |ui| {
+            let hint = i18n::t("audio.buffer_hint");
+            changed |= layout::field(ui, &i18n::t("audio.buffer"), Some(&hint), 100.0, |ui, w| {
+                layout::slider(ui, w, &mut a.buffer_ms, 0..=120, 0.0, 0, " ms").changed()
+            });
+            changed |= layout::needed_toggle(
+                ui,
+                &mut a.downmixer_enabled,
+                &i18n::t("audio.downmix"),
+                None,
+            );
+        });
+    });
+    changed
+}
+
+fn input_card(input: &mut InputConfig, ui: &mut egui::Ui) -> bool {
+    let mut changed = false;
+    ui.label(RichText::new(i18n::t("audio.input_section")).size(16.0).family(theme::bold()));
+    ui.add_space(8.0);
+    // The console's runtime reads controllers only.
+    ui.add_enabled_ui(!crate::platform::IS_SWITCH, |ui| {
+        changed |= layout::toggle(
+            ui,
+            &mut input.keyboard_enabled,
+            &i18n::t("audio.keyboard"),
+            None,
+        );
+    });
+    if crate::platform::IS_SWITCH {
+        ui.label(RichText::new(i18n::t("audio.keyboard_na")).size(12.5).color(theme::TEXT_SECONDARY));
+    }
+    ui.add_space(6.0);
+    changed |= layout::field(ui, &i18n::t("audio.enter"), None, 120.0, |ui, w| {
+        let current = input.enter_button.label_pt();
+        let options = [EnterButton::Cross, EnterButton::Circle].map(|b| (b, b.label_pt(), true));
+        layout::choice(ui, "enter_btn", w, &mut input.enter_button, current, options)
+    });
+    #[cfg(target_os = "android")]
+    if layout::button(ui, i18n::t("audio.touch_controls")).clicked() {
+        crate::platform::android::open_touch_controls();
+    }
+    #[cfg(switch)]
+    ui.label(RichText::new(i18n::t("audio.mapping_switch")).size(12.5).color(theme::TEXT_SECONDARY));
+    #[cfg(target_os = "android")]
+    ui.label(RichText::new(i18n::t("audio.mapping_android")).size(12.5).color(theme::TEXT_SECONDARY));
+    changed
 }
 
 fn draw_stick_pad(ui: &mut egui::Ui, label: &str, raw_x: i16, raw_y: i16) {

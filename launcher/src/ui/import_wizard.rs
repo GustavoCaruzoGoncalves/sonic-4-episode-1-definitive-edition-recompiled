@@ -7,8 +7,9 @@ use crate::logging::LogCategory;
 use crate::pipeline::{
     start_preparation_async, PipelineHandle, PipelineInput, PipelineRequest, PipelineStage,
 };
-use crate::ui::theme;
-use eframe::egui::{self, RichText, Vec2};
+use crate::platform::{self, PickKind};
+use crate::ui::{icons, layout, theme};
+use eframe::egui::{self, RichText, Ui, Vec2};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,87 +138,44 @@ pub fn render_import_wizard(app: &mut LauncherApp, ui: &mut egui::Ui) {
     let step = app.wizard.current_step();
 
     if step != WizardStep::RunningOrDone {
-        theme::card_frame().show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(i18n::t("import.mode")).strong());
-                if ui
-                    .selectable_label(
-                        app.wizard.mode == ImportMode::ZipBundle,
-                        i18n::t("import.mode_zip_full"),
-                    )
-                    .clicked()
-                {
-                    app.wizard.mode = ImportMode::ZipBundle;
-                    app.wizard.step = Some(WizardStep::SelectGame);
-                }
-                if ui
-                    .selectable_label(
-                        app.wizard.mode == ImportMode::Manual,
-                        i18n::t("import.mode_manual_full"),
-                    )
-                    .clicked()
-                {
-                    app.wizard.mode = ImportMode::Manual;
-                    app.wizard.step = Some(WizardStep::SelectGame);
-                }
-            });
-        });
+        let modes = [
+            (ImportMode::ZipBundle, i18n::t("import.mode_zip")),
+            (ImportMode::Manual, i18n::t("import.mode_manual")),
+        ];
+        let mut mode = app.wizard.mode;
+        if layout::segments(ui, &mut mode, &modes) {
+            app.wizard.mode = mode;
+            app.wizard.step = Some(WizardStep::SelectGame);
+        }
         ui.add_space(10.0);
     }
 
-    theme::card_frame().show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            if app.wizard.mode == ImportMode::ZipBundle {
-                step_pill(
-                    ui,
-                    &i18n::t("import.step_zip"),
-                    step == WizardStep::SelectGame,
-                    step != WizardStep::SelectGame,
-                );
-                ui.label(RichText::new("→").color(theme::TEXT_MUTED));
-                step_pill(
-                    ui,
-                    &i18n::t("import.step_review_zip"),
-                    step == WizardStep::ReviewAndRun,
-                    step == WizardStep::RunningOrDone,
-                );
-                ui.label(RichText::new("→").color(theme::TEXT_MUTED));
-                step_pill(
-                    ui,
-                    &i18n::t("import.step_prep_zip"),
-                    step == WizardStep::RunningOrDone,
-                    false,
-                );
-            } else {
-                step_pill(
-                    ui,
-                    &i18n::t("import.step_game"),
-                    step == WizardStep::SelectGame,
-                    step as u8 > 0,
-                );
-                ui.label(RichText::new("→").color(theme::TEXT_MUTED));
-                step_pill(
-                    ui,
-                    &i18n::t("import.step_rap"),
-                    step == WizardStep::SelectRap,
-                    step as u8 > 1,
-                );
-                ui.label(RichText::new("→").color(theme::TEXT_MUTED));
-                step_pill(
-                    ui,
-                    &i18n::t("import.step_review"),
-                    step == WizardStep::ReviewAndRun,
-                    step as u8 > 2,
-                );
-                ui.label(RichText::new("→").color(theme::TEXT_MUTED));
-                step_pill(
-                    ui,
-                    &i18n::t("import.step_prep"),
-                    step == WizardStep::RunningOrDone,
-                    false,
-                );
+    let steps: &[(WizardStep, &str)] = if app.wizard.mode == ImportMode::ZipBundle {
+        &[
+            (WizardStep::SelectGame, "import.step_zip"),
+            (WizardStep::ReviewAndRun, "import.step_review_zip"),
+            (WizardStep::RunningOrDone, "import.step_prep_zip"),
+        ]
+    } else {
+        &[
+            (WizardStep::SelectGame, "import.step_game"),
+            (WizardStep::SelectRap, "import.step_rap"),
+            (WizardStep::ReviewAndRun, "import.step_review"),
+            (WizardStep::RunningOrDone, "import.step_prep"),
+        ]
+    };
+    ui.horizontal_wrapped(|ui| {
+        for (i, (s, key)) in steps.iter().enumerate() {
+            if i > 0 {
+                icons::show(ui, icons::CHEVRON_RIGHT, 16.0, theme::TEXT_MUTED);
             }
-        });
+            let (font, color) = match (*s as u8).cmp(&(step as u8)) {
+                std::cmp::Ordering::Less => (egui::FontFamily::Proportional, theme::EMERALD_OK),
+                std::cmp::Ordering::Equal => (theme::bold(), theme::TEXT_PRIMARY),
+                std::cmp::Ordering::Greater => (egui::FontFamily::Proportional, theme::TEXT_MUTED),
+            };
+            ui.label(RichText::new(i18n::t(key)).family(font).color(color));
+        }
     });
 
     ui.add_space(12.0);
@@ -236,23 +194,12 @@ pub fn render_import_wizard(app: &mut LauncherApp, ui: &mut egui::Ui) {
     }
 }
 
-fn step_pill(ui: &mut egui::Ui, label: &str, active: bool, completed: bool) {
-    let color = if active {
-        theme::ELECTRIC_BLUE
-    } else if completed {
-        theme::EMERALD_OK
-    } else {
-        theme::TEXT_MUTED
-    };
-    theme::status_badge(ui, label, color);
-}
-
 fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
-    theme::card_frame().show(ui, |ui| {
+    theme::card(ui, |ui| {
         ui.label(
             RichText::new(i18n::t("import.zip_title"))
                 .size(16.0)
-                .strong(),
+                .family(theme::bold()),
         );
         ui.label(
             RichText::new(i18n::t("import.zip_help"))
@@ -261,19 +208,18 @@ fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
         );
 
         ui.add_space(12.0);
-        ui.horizontal(|ui| {
+        layout::actions(ui, |ui| {
             let btn = i18n::t("import.select_zip");
+            let size = layout::action_size(ui, Vec2::new(280.0, 42.0));
             if ui
-                .add(theme::gold_button(&btn, Vec2::new(280.0, 42.0)))
+                .add(if app.wizard.zip_inspection.is_some() {
+                    egui::Button::new(btn.as_str()).min_size(size)
+                } else {
+                    theme::gold_button(&btn, size)
+                })
                 .clicked()
             {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Game Archive (*.zip)", &["zip"])
-                    .set_title(i18n::t("import.zip_dialog"))
-                    .pick_file()
-                {
-                    app.wizard.set_zip(path);
-                }
+                platform::pick(PickKind::GameZip);
             }
         });
 
@@ -282,7 +228,7 @@ fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
             ui.label(
                 RichText::new(i18n::tf(
                     "common.selected",
-                    &[("path", &p.display().to_string())],
+                    &[("path", &platform::display_path(p))],
                 ))
                 .size(12.5)
                 .color(theme::TEXT_SECONDARY),
@@ -291,7 +237,7 @@ fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
         if let Some(ref err) = app.wizard.zip_error {
             ui.add_space(10.0);
-            theme::accent_card_frame(theme::ERR_CRIMSON).show(ui, |ui| {
+            theme::accent_card(ui, theme::ERR_CRIMSON, |ui| {
                 theme::status_badge(ui, i18n::t("import.zip_rejected"), theme::ERR_CRIMSON);
                 ui.add_space(4.0);
                 ui.label(RichText::new(err).color(theme::TEXT_PRIMARY));
@@ -306,7 +252,7 @@ fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
             } else {
                 theme::ERR_CRIMSON
             };
-            theme::accent_card_frame(accent).show(ui, |ui| {
+            theme::accent_card(ui, accent, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     theme::status_badge(
                         ui,
@@ -339,7 +285,7 @@ fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
                             "import.title_label",
                             &[("title", spec.display_title)],
                         ))
-                        .strong(),
+                        .family(theme::bold()),
                     );
                     let region = spec.region.display_name();
                     ui.label(i18n::tf(
@@ -397,24 +343,22 @@ fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
             .as_ref()
             .map(|z| z.is_ready_to_import())
             .unwrap_or(false);
-        ui.add_enabled_ui(can_next, |ui| {
+        if can_next {
             let next = i18n::t("import.next_confirm");
-            if ui
-                .add(theme::gold_button(&next, Vec2::new(260.0, 42.0)))
-                .clicked()
-            {
+            let size = layout::action_size(ui, Vec2::new(260.0, 42.0));
+            if layout::main_button(ui, theme::gold_button(&next, size)).clicked() {
                 app.wizard.step = Some(WizardStep::ReviewAndRun);
             }
-        });
+        }
     });
 }
 
 fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
-    theme::card_frame().show(ui, |ui| {
+    theme::card(ui, |ui| {
         ui.label(
             RichText::new(i18n::t("import.pkg_title"))
                 .size(16.0)
-                .strong(),
+                .family(theme::bold()),
         );
         ui.label(
             RichText::new(i18n::t("import.pkg_help"))
@@ -423,19 +367,13 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
         );
 
         ui.add_space(12.0);
-        ui.horizontal(|ui| {
+        layout::actions(ui, |ui| {
             let btn = i18n::t("import.select_pkg");
             if ui
-                .add(theme::primary_button(&btn, Vec2::new(220.0, 38.0)))
+                .add(theme::primary_button(&btn, layout::action_size(ui, Vec2::new(220.0, 38.0))))
                 .clicked()
             {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("PS3 Package (*.pkg)", &["pkg"])
-                    .set_title(i18n::t("import.pkg_dialog"))
-                    .pick_file()
-                {
-                    app.wizard.set_source(path);
-                }
+                platform::pick(PickKind::GamePkg);
             }
         });
 
@@ -444,7 +382,7 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
             ui.label(
                 RichText::new(i18n::tf(
                     "common.selected",
-                    &[("path", &p.display().to_string())],
+                    &[("path", &platform::display_path(p))],
                 ))
                 .size(12.5)
                 .color(theme::TEXT_SECONDARY),
@@ -453,7 +391,7 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
         if let Some(ref err) = app.wizard.source_error {
             ui.add_space(10.0);
-            theme::accent_card_frame(theme::ERR_CRIMSON).show(ui, |ui| {
+            theme::accent_card(ui, theme::ERR_CRIMSON, |ui| {
                 theme::status_badge(ui, i18n::t("import.invalid_input"), theme::ERR_CRIMSON);
                 ui.add_space(4.0);
                 ui.label(RichText::new(err).color(theme::TEXT_PRIMARY));
@@ -468,8 +406,8 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
             } else {
                 theme::ERR_CRIMSON
             };
-            theme::accent_card_frame(accent).show(ui, |ui| {
-                ui.horizontal(|ui| {
+            theme::accent_card(ui, accent, |ui| {
+                ui.horizontal_wrapped(|ui| {
                     if is_ok {
                         theme::status_badge(ui, i18n::t("import.supported_ok"), theme::EMERALD_OK);
                     } else if det.supported_spec.is_none() {
@@ -483,7 +421,7 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 ui.add_space(8.0);
                 ui.label(
                     RichText::new(i18n::tf("import.detected_title", &[("title", &det.title)]))
-                        .strong(),
+                        .family(theme::bold()),
                 );
                 ui.label(i18n::tf("import.title_id", &[("id", &det.title_id)]));
                 ui.label(i18n::tf("import.content_id", &[("id", &det.content_id)]));
@@ -534,9 +472,8 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
             .unwrap_or(false);
         ui.add_enabled_ui(can_next, |ui| {
             let next = i18n::t("import.next_rap");
-            if ui
-                .add(theme::gold_button(&next, Vec2::new(220.0, 40.0)))
-                .clicked()
+            let size = layout::action_size(ui, Vec2::new(220.0, 40.0));
+                if layout::main_button(ui, theme::gold_button(&next, size)).clicked()
             {
                 app.wizard.step = Some(WizardStep::SelectRap);
             }
@@ -546,11 +483,11 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
 fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
     let expected_rap = default_title().expected_rap_filename;
-    theme::card_frame().show(ui, |ui| {
+    theme::card(ui, |ui| {
         ui.label(
             RichText::new(i18n::t("import.rap_title"))
                 .size(16.0)
-                .strong(),
+                .family(theme::bold()),
         );
         ui.label(
             RichText::new(i18n::tf("import.rap_help", &[("name", expected_rap)]))
@@ -559,29 +496,23 @@ fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
         );
 
         ui.add_space(12.0);
-        ui.horizontal(|ui| {
+        layout::actions(ui, |ui| {
             let btn_label = if app.wizard.selected_rap_path.is_some() {
                 i18n::t("import.replace_rap")
             } else {
                 i18n::t("import.select_rap")
             };
             if ui
-                .add(theme::primary_button(&btn_label, Vec2::new(230.0, 38.0)))
+                .add(theme::primary_button(&btn_label, layout::action_size(ui, Vec2::new(230.0, 38.0))))
                 .clicked()
             {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("PS3 License (*.rap)", &["rap"])
-                    .set_title(i18n::t("import.rap_dialog"))
-                    .pick_file()
-                {
-                    app.wizard.set_rap(path);
-                }
+                platform::pick(PickKind::RapLicense);
             }
         });
 
         if let Some(ref err) = app.wizard.rap_error {
             ui.add_space(10.0);
-            theme::accent_card_frame(theme::ERR_CRIMSON).show(ui, |ui| {
+            theme::accent_card(ui, theme::ERR_CRIMSON, |ui| {
                 theme::status_badge(ui, i18n::t("import.rap_invalid"), theme::ERR_CRIMSON);
                 ui.add_space(4.0);
                 ui.label(RichText::new(err).color(theme::TEXT_PRIMARY));
@@ -592,7 +523,7 @@ fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
             ui.add_space(12.0);
             let ok = val.is_valid_structure && val.matches_content_id;
             let accent = if ok { theme::EMERALD_OK } else { theme::WARN_AMBER };
-            theme::accent_card_frame(accent).show(ui, |ui| {
+            theme::accent_card(ui, accent, |ui| {
                 theme::status_badge(
                     ui,
                     if ok {
@@ -617,11 +548,11 @@ fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
         }
 
         ui.add_space(16.0);
-        ui.horizontal(|ui| {
-            if ui.button(i18n::t("import.back")).clicked() {
+        layout::actions(ui, |ui| {
+            if layout::button(ui, i18n::t("import.back")).clicked() {
                 app.wizard.step = Some(WizardStep::SelectGame);
             }
-            ui.add_space(8.0);
+            layout::gap(ui);
             let can_next = app
                 .wizard
                 .rap_validation
@@ -630,9 +561,8 @@ fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 .unwrap_or(false);
             ui.add_enabled_ui(can_next, |ui| {
                 let next = i18n::t("import.next_review");
-                if ui
-                    .add(theme::gold_button(&next, Vec2::new(200.0, 40.0)))
-                    .clicked()
+                let size = layout::action_size(ui, Vec2::new(200.0, 40.0));
+                    if layout::main_button(ui, theme::gold_button(&next, size)).clicked()
                 {
                     app.wizard.step = Some(WizardStep::ReviewAndRun);
                 }
@@ -642,11 +572,11 @@ fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
 }
 
 fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
-    theme::card_frame().show(ui, |ui| {
+    theme::card(ui, |ui| {
         ui.label(
             RichText::new(i18n::t("import.review_title"))
                 .size(16.5)
-                .strong(),
+                .family(theme::bold()),
         );
         ui.add_space(8.0);
 
@@ -658,7 +588,7 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
                             "import.game_label",
                             &[("title", spec.display_title)],
                         ))
-                        .strong(),
+                        .family(theme::bold()),
                     );
                     let region = spec.region.display_name();
                     ui.label(i18n::tf(
@@ -673,7 +603,7 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 ));
                 ui.label(i18n::tf(
                     "import.zip_file",
-                    &[("path", &info.zip_path.display().to_string())],
+                    &[("path", &platform::display_path(&info.zip_path))],
                 ));
                 ui.label(i18n::tf(
                     "import.inner_pkg",
@@ -693,7 +623,7 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 ));
                 ui.label(i18n::tf(
                     "import.origin",
-                    &[("path", &det.path.display().to_string())],
+                    &[("path", &platform::display_path(&det.path))],
                 ));
             }
             if let Some(ref rap) = app.wizard.rap_validation {
@@ -701,6 +631,7 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
             }
         }
 
+        if !platform::HANDHELD {
         ui.label(i18n::tf(
             "import.dest",
             &[(
@@ -708,6 +639,7 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 &app.paths.game_prepared_dir("NPEB00153").display().to_string(),
             )],
         ));
+        }
 
         ui.add_space(10.0);
         if app.toolchain.promoted_runtime_exe.is_none() {
@@ -717,19 +649,21 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
         }
 
         ui.add_space(14.0);
-        ui.horizontal(|ui| {
-            if ui.button(i18n::t("import.back")).clicked() {
+        layout::actions(ui, |ui| {
+            if layout::button(ui, i18n::t("import.back")).clicked() {
                 app.wizard.step = Some(if app.wizard.mode == ImportMode::ZipBundle {
                     WizardStep::SelectGame
                 } else {
                     WizardStep::SelectRap
                 });
             }
-            ui.add_space(8.0);
+            layout::gap(ui);
             let can_run = app.toolchain.promoted_runtime_exe.is_some();
             let confirm = i18n::t("import.confirm");
+            let width = layout::action_size(ui, Vec2::new(260.0, 44.0)).x;
+            layout::fit(ui, width);
             if ui
-                .add_enabled(can_run, theme::gold_button(&confirm, Vec2::new(260.0, 44.0)))
+                .add_enabled(can_run, theme::gold_button(&confirm, layout::action_size(ui, Vec2::new(260.0, 44.0))))
                 .clicked()
             {
                 let input_opt = if app.wizard.mode == ImportMode::ZipBundle {
@@ -798,41 +732,41 @@ fn render_step_running(app: &mut LauncherApp, ui: &mut egui::Ui) {
         }
     }
 
-    theme::card_frame().show(ui, |ui| {
+    theme::card(ui, |ui| {
         let color = match snap.stage {
             PipelineStage::Completed => theme::EMERALD_OK,
             PipelineStage::Cancelled => theme::WARN_AMBER,
             PipelineStage::Failed => theme::ERR_CRIMSON,
             _ => theme::ELECTRIC_BLUE,
         };
-        ui.horizontal(|ui| {
+        let compact = layout::is_compact(ui);
+        layout::actions(ui, |ui| {
             theme::status_badge(ui, snap.stage.label_pt(), color);
             ui.label(
                 RichText::new(format!("{:.0}%", snap.progress * 100.0))
-                    .strong()
+                    .family(theme::bold())
                     .color(color),
             );
-            if snap.running {
+            if snap.running && !compact {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let cancel = i18n::t("common.cancel");
-                    if ui
-                        .add(theme::danger_button(&cancel, Vec2::new(110.0, 30.0)))
-                        .clicked()
-                    {
-                        if let Some(ref h) = app.wizard.handle {
-                            h.request_cancel();
-                        }
-                    }
+                    cancel_button(app, ui, Vec2::new(110.0, 30.0));
                 });
             }
         });
         ui.add_space(10.0);
 
-        ui.add(
-            egui::ProgressBar::new(snap.progress)
-                .text(&snap.detail)
-                .animate(snap.running),
-        );
+        let bar = egui::ProgressBar::new(snap.progress).animate(snap.running);
+        if compact {
+            // The detail line is longer than the bar on a phone.
+            ui.add(bar.desired_height(14.0));
+            ui.label(RichText::new(&snap.detail).size(13.0).color(theme::TEXT_PRIMARY));
+            if snap.running {
+                ui.add_space(6.0);
+                cancel_button(app, ui, Vec2::new(ui.available_width(), 44.0));
+            }
+        } else {
+            ui.add(bar.text(&snap.detail));
+        }
 
         if let Some(ref err) = snap.error {
             ui.add_space(10.0);
@@ -841,14 +775,14 @@ fn render_step_running(app: &mut LauncherApp, ui: &mut egui::Ui) {
             } else {
                 theme::ERR_CRIMSON
             };
-            theme::accent_card_frame(box_col).show(ui, |ui| {
+            theme::accent_card(ui, box_col, |ui| {
                 ui.label(
                     RichText::new(if snap.stage == PipelineStage::Cancelled {
                         i18n::t("import.cancelled_title")
                     } else {
                         i18n::t("import.failed_title")
                     })
-                    .strong()
+                    .family(theme::bold())
                     .color(box_col),
                 );
                 ui.label(err);
@@ -863,10 +797,10 @@ fn render_step_running(app: &mut LauncherApp, ui: &mut egui::Ui) {
         ui.add_space(12.0);
         ui.label(
             RichText::new(i18n::t("import.prep_log"))
-                .strong()
+                .family(theme::bold())
                 .color(theme::TEXT_SECONDARY),
         );
-        egui::ScrollArea::vertical()
+        crate::ui::layout::scroll_area()
             .max_height(210.0)
             .stick_to_bottom(true)
             .show(ui, |ui| {
@@ -882,27 +816,27 @@ fn render_step_running(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
         ui.add_space(14.0);
         if !snap.running {
-            ui.horizontal(|ui| {
+            layout::actions(ui, |ui| {
                 if snap.stage == PipelineStage::Completed {
                     let play = i18n::t("import.goto_play");
                     if ui
-                        .add(theme::gold_button(&play, Vec2::new(260.0, 42.0)))
+                        .add(theme::gold_button(&play, layout::action_size(ui, Vec2::new(260.0, 42.0))))
                         .clicked()
                     {
                         app.active_tab = NavTab::Home;
                     }
-                    if ui.button(i18n::t("import.cfg_graphics")).clicked() {
+                    if layout::button(ui, i18n::t("import.cfg_graphics")).clicked() {
                         app.active_tab = NavTab::Graphics;
                     }
                 } else {
                     let retry = i18n::t("import.retry");
                     if ui
-                        .add(theme::primary_button(&retry, Vec2::new(190.0, 40.0)))
+                        .add(theme::primary_button(&retry, layout::action_size(ui, Vec2::new(190.0, 40.0))))
                         .clicked()
                     {
                         app.wizard.reset_for_retry();
                     }
-                    if ui.button(i18n::t("import.other_files")).clicked() {
+                    if layout::button(ui, i18n::t("import.other_files")).clicked() {
                         app.wizard.handle = None;
                         app.wizard.step = Some(WizardStep::SelectGame);
                     }
@@ -910,4 +844,13 @@ fn render_step_running(app: &mut LauncherApp, ui: &mut egui::Ui) {
             });
         }
     });
+}
+
+fn cancel_button(app: &LauncherApp, ui: &mut Ui, size: Vec2) {
+    let cancel = i18n::t("common.cancel");
+    if layout::main_button(ui, theme::danger_button(&cancel, size)).clicked() {
+        if let Some(ref h) = app.wizard.handle {
+            h.request_cancel();
+        }
+    }
 }

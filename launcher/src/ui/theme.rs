@@ -1,255 +1,255 @@
-use eframe::egui::{self, Color32, Margin, Pos2, Rect, Rounding, Stroke, Vec2};
+//! Colours, type and the basic pieces every screen is made of.
+//!
+//! Rules: gold marks the one main action of a screen, blue marks selection and links. Surfaces
+//! are told apart by tone, not by outlines.
 
-// Sonic the Hedgehog 4 Inspired Design System
-pub const BG_DEEP: Color32 = Color32::from_rgb(7, 13, 31);
-pub const BG_SIDEBAR: Color32 = Color32::from_rgb(10, 18, 42);
-pub const BG_CARD: Color32 = Color32::from_rgb(16, 28, 60);
-pub const BG_CARD_ALT: Color32 = Color32::from_rgb(20, 35, 74);
-pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(38, 66, 128);
-#[allow(dead_code)]
-pub const BORDER_ELECTRIC: Color32 = Color32::from_rgb(30, 200, 255);
+use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Margin, Rect, RichText, Stroke, TextureHandle, Ui, Vec2};
 
-pub const SONIC_BLUE: Color32 = Color32::from_rgb(0, 92, 230);
-#[allow(dead_code)]
-pub const SONIC_BLUE_HOVER: Color32 = Color32::from_rgb(18, 120, 255);
-pub const ELECTRIC_BLUE: Color32 = Color32::from_rgb(30, 200, 255);
-pub const RING_GOLD: Color32 = Color32::from_rgb(255, 199, 44);
-pub const RING_GOLD_DARK: Color32 = Color32::from_rgb(184, 124, 12);
+pub const BG_DEEP: Color32 = Color32::from_rgb(9, 13, 26);
+pub const BG_BAR: Color32 = Color32::from_rgb(12, 17, 33);
+pub const BG_CARD: Color32 = Color32::from_rgb(18, 25, 46);
+pub const BG_CARD_ALT: Color32 = Color32::from_rgb(28, 37, 65);
+pub const BG_HOVER: Color32 = Color32::from_rgb(37, 48, 82);
+pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(34, 44, 74);
 
-pub const EMERALD_OK: Color32 = Color32::from_rgb(34, 211, 124);
-pub const WARN_AMBER: Color32 = Color32::from_rgb(245, 166, 35);
-pub const ERR_CRIMSON: Color32 = Color32::from_rgb(235, 77, 87);
+pub const SONIC_BLUE: Color32 = Color32::from_rgb(28, 92, 236);
+pub const ELECTRIC_BLUE: Color32 = Color32::from_rgb(120, 174, 255);
+pub const RING_GOLD: Color32 = Color32::from_rgb(255, 200, 52);
 
-pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(244, 248, 255);
-pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(159, 181, 218);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(106, 131, 174);
+pub const EMERALD_OK: Color32 = Color32::from_rgb(72, 209, 143);
+pub const WARN_AMBER: Color32 = Color32::from_rgb(244, 178, 74);
+pub const ERR_CRIMSON: Color32 = Color32::from_rgb(255, 112, 118);
+
+pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(241, 244, 252);
+pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(171, 183, 212);
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(131, 145, 180);
+pub const ON_GOLD: Color32 = Color32::from_rgb(31, 21, 0);
+
+pub const RADIUS: u8 = 10;
+
+/// Heavier cut of the interface font, for headings and buttons.
+pub fn bold() -> FontFamily {
+    FontFamily::Name("semibold".into())
+}
+/// The cut used only for screen titles.
+pub fn display() -> FontFamily {
+    FontFamily::Name("display".into())
+}
+
+/// The interface font, followed by egui's own fonts and the system's for other scripts.
+pub fn fonts() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    let base = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    let cuts: [(&str, FontFamily, &'static [u8]); 3] = [
+        ("inter", FontFamily::Proportional, include_bytes!("../../assets/fonts/Inter-Regular.ttf")),
+        ("inter_semibold", bold(), include_bytes!("../../assets/fonts/Inter-SemiBold.ttf")),
+        ("inter_display", display(), include_bytes!("../../assets/fonts/InterDisplay-ExtraBold.ttf")),
+    ];
+    for (name, family, bytes) in cuts {
+        fonts.font_data.insert(name.to_owned(), egui::FontData::from_static(bytes).into());
+        let mut list = vec![name.to_owned()];
+        list.extend(base.iter().cloned());
+        fonts.families.insert(family, list);
+    }
+    fonts
+}
 
 pub fn apply_sonic_theme(ctx: &egui::Context) {
-    let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = Vec2::new(10.0, 10.0);
+    ctx.set_theme(egui::Theme::Dark);
+    let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
+    style.spacing.item_spacing = Vec2::new(10.0, 8.0);
     style.spacing.button_padding = Vec2::new(14.0, 8.0);
-    style.spacing.window_margin = Margin::same(16.0);
+    style.spacing.window_margin = Margin::same(20);
+    style.spacing.interact_size = Vec2::new(40.0, 34.0);
+    style.spacing.combo_width = 120.0;
+    style.spacing.scroll = egui::style::ScrollStyle::floating();
+    style.animation_time = 0.14;
+    use egui::TextStyle::{Body, Button, Heading, Small};
+    style.text_styles.insert(Body, FontId::proportional(14.0));
+    style.text_styles.insert(Small, FontId::proportional(12.0));
+    style.text_styles.insert(Button, FontId::new(13.5, bold()));
+    style.text_styles.insert(Heading, FontId::new(18.0, bold()));
 
     let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = BG_DEEP;
+    visuals.window_fill = BG_CARD;
+    visuals.window_stroke = Stroke::new(1.0_f32, BORDER_SUBTLE);
+    visuals.window_corner_radius = CornerRadius::same(14);
+    visuals.menu_corner_radius = CornerRadius::same(RADIUS);
     visuals.panel_fill = BG_DEEP;
     visuals.faint_bg_color = BG_CARD;
-    visuals.extreme_bg_color = Color32::from_rgb(5, 10, 24);
+    visuals.extreme_bg_color = Color32::from_rgb(11, 16, 31);
     visuals.override_text_color = Some(TEXT_PRIMARY);
+    visuals.hyperlink_color = ELECTRIC_BLUE;
     visuals.selection.bg_fill = SONIC_BLUE;
-    visuals.selection.stroke = Stroke::new(1.0_f32, ELECTRIC_BLUE);
-
-    visuals.widgets.noninteractive.bg_fill = BG_CARD;
+    visuals.selection.stroke = Stroke::new(1.5_f32, ELECTRIC_BLUE);
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER_SUBTLE);
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT_PRIMARY);
-    visuals.widgets.noninteractive.rounding = Rounding::same(8.0);
-
-    visuals.widgets.inactive.bg_fill = BG_CARD_ALT;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER_SUBTLE);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT_PRIMARY);
-    visuals.widgets.inactive.rounding = Rounding::same(8.0);
-
-    visuals.widgets.hovered.bg_fill = Color32::from_rgb(26, 48, 102);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.2_f32, ELECTRIC_BLUE);
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
-    visuals.widgets.hovered.rounding = Rounding::same(8.0);
-
-    visuals.widgets.active.bg_fill = SONIC_BLUE;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, RING_GOLD);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
-    visuals.widgets.active.rounding = Rounding::same(8.0);
-
+    for (widget, fill, stroke) in [
+        (&mut visuals.widgets.inactive, BG_CARD_ALT, Stroke::NONE),
+        (&mut visuals.widgets.hovered, BG_HOVER, Stroke::NONE),
+        // Also the keyboard focus, which must be easy to see.
+        (&mut visuals.widgets.active, BG_HOVER, Stroke::new(2.0_f32, ELECTRIC_BLUE)),
+        (&mut visuals.widgets.open, BG_HOVER, Stroke::NONE),
+    ] {
+        widget.bg_fill = fill;
+        widget.weak_bg_fill = fill;
+        widget.bg_stroke = stroke;
+        widget.fg_stroke = Stroke::new(1.5_f32, TEXT_PRIMARY);
+        widget.corner_radius = CornerRadius::same(8);
+        widget.expansion = 0.0;
+    }
     style.visuals = visuals;
-    ctx.set_style(style);
+    if crate::platform::HANDHELD {
+        // Finger-sized targets; colours, radii and type scale stay the desktop's.
+        style.spacing.interact_size = Vec2::new(44.0, 44.0);
+        style.spacing.button_padding = Vec2::new(16.0, 12.0);
+        style.spacing.icon_width = 22.0;
+        style.spacing.icon_width_inner = 13.0;
+        style.spacing.combo_height = 340.0;
+        style.interaction.selectable_labels = false;
+    }
+    ctx.set_style_of(egui::Theme::Dark, style.clone());
+    ctx.set_style_of(egui::Theme::Light, style);
 }
+
+// ---- pictures ----
+
+/// A picture compiled into the launcher, decoded once.
+pub fn picture(ui: &Ui, name: &'static str, bytes: &'static [u8]) -> Option<TextureHandle> {
+    let id = egui::Id::unique(("picture", name));
+    if let Some(texture) = ui.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return Some(texture);
+    }
+    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let size = [image.width() as usize, image.height() as usize];
+    let image = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
+    let options = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
+    let texture = ui.ctx().load_texture(name, image, options);
+    ui.data_mut(|d| d.insert_temp(id, texture.clone()));
+    Some(texture)
+}
+
+/// The project's official logo (assets/branding, made by scripts/gen_branding.py).
+pub fn logo(ui: &mut Ui, size: f32) -> egui::Response {
+    let texture = if size * ui.ctx().pixels_per_point() <= 128.0 {
+        picture(ui, "emblem_small", include_bytes!("../../assets/branding/emblem-small.png"))
+    } else {
+        picture(ui, "emblem", include_bytes!("../../assets/branding/emblem.png"))
+    };
+    // A picture for the controller: L and R already lead where a click on it does.
+    let sense = if crate::platform::IS_SWITCH { egui::Sense::CLICK } else { egui::Sense::click() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
+    if let Some(texture) = texture {
+        let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+        ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
+    }
+    response
+}
+
+/// Fills `rect` with a two-colour gradient, downwards or to the right.
+pub fn gradient(painter: &egui::Painter, rect: Rect, from: Color32, to: Color32, rightwards: bool) {
+    let mut mesh = egui::Mesh::default();
+    let (top_right, bottom_left) = if rightwards { (to, from) } else { (from, to) };
+    mesh.colored_vertex(rect.left_top(), from);
+    mesh.colored_vertex(rect.right_top(), top_right);
+    mesh.colored_vertex(rect.right_bottom(), to);
+    mesh.colored_vertex(rect.left_bottom(), bottom_left);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(mesh);
+}
+
+// ---- surfaces ----
 
 pub fn card_frame() -> egui::Frame {
-    egui::Frame::none()
-        .fill(BG_CARD)
-        .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
-        .rounding(Rounding::same(12.0))
-        .inner_margin(Margin::same(16.0))
+    egui::Frame::NONE.fill(BG_CARD).corner_radius(CornerRadius::same(RADIUS)).inner_margin(Margin::same(18))
 }
 
-pub fn accent_card_frame(accent: Color32) -> egui::Frame {
-    egui::Frame::none()
-        .fill(BG_CARD_ALT)
-        .stroke(Stroke::new(1.2_f32, accent))
-        .rounding(Rounding::same(12.0))
-        .inner_margin(Margin::same(16.0))
+/// Standard surface. It always fills its column, so edges line up.
+pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+    card_frame().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add(ui)
+    })
 }
 
-/// Paints a Sonic 4-inspired hero backdrop with deep cobalt gradient, subtle Green Hill
-/// checkerboard accents, electric speed lines, and a glowing golden ring.
-pub fn paint_sonic_hero_backdrop(painter: &egui::Painter, rect: Rect, time: f64) {
-    // Base deep Sonic blue card
-    painter.rect_filled(rect, Rounding::same(14.0), Color32::from_rgb(11, 29, 78));
+/// A surface that asks for attention: same tone, with a coloured edge on the left.
+pub fn accent_card<R>(ui: &mut Ui, accent: Color32, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+    let out = card(ui, add);
+    let rect = out.response.rect;
+    let edge = CornerRadius { nw: RADIUS, sw: RADIUS, ne: 0, se: 0 };
+    ui.painter().with_clip_rect(rect.with_max_x(rect.left() + 4.0)).rect_filled(rect.with_max_x(rect.left() + 20.0), edge, accent);
+    out
+}
 
-    // Layered gradient bands
-    let bands = 12;
-    let bh = rect.height() / bands as f32;
-    for i in 0..bands {
-        let t = i as f32 / (bands - 1) as f32;
-        let r = (8.0 + (1.0 - t) * 14.0) as u8;
-        let g = (24.0 + (1.0 - t) * 58.0) as u8;
-        let b = (68.0 + (1.0 - t) * 128.0) as u8;
-        let band_rect = Rect::from_min_max(
-            Pos2::new(rect.left(), rect.top() + i as f32 * bh),
-            Pos2::new(rect.right(), rect.top() + (i + 1) as f32 * bh + 1.0),
-        );
-        painter.rect_filled(band_rect, Rounding::ZERO, Color32::from_rgb(r, g, b));
+// ---- text ----
+
+pub fn title(text: impl Into<String>) -> RichText {
+    RichText::new(text).size(15.5).family(bold()).color(TEXT_PRIMARY)
+}
+
+/// Name of a page and what it is for. On a phone the bar above already has the name.
+pub fn section_heading(ui: &mut Ui, title: &str, subtitle: &str) {
+    let compact = crate::ui::layout::is_compact(ui);
+    if compact && subtitle.is_empty() {
+        return;
     }
-
-    // Subtle Green Hill-inspired checkerboard strip along bottom-right
-    let tile = 14.0;
-    let rows = 3;
-    let cols = ((rect.width() * 0.45) / tile) as i32;
-    let start_x = rect.right() - cols as f32 * tile;
-    let start_y = rect.bottom() - rows as f32 * tile;
-    for r in 0..rows {
-        for c in 0..cols {
-            if (r + c) % 2 == 0 {
-                let fade = ((c as f32) / cols.max(1) as f32).powf(1.4);
-                let alpha = (fade * 28.0) as u8;
-                let cell = Rect::from_min_size(
-                    Pos2::new(start_x + c as f32 * tile, start_y + r as f32 * tile),
-                    Vec2::splat(tile),
-                );
-                painter.rect_filled(
-                    cell,
-                    Rounding::ZERO,
-                    Color32::from_rgba_unmultiplied(255, 199, 44, alpha),
-                );
-            }
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        if !compact {
+            ui.label(RichText::new(title).size(24.0).family(display()).color(TEXT_PRIMARY));
         }
-    }
-
-    // Subtle dynamic electric speed lines
-    let phase = (time * 32.0) as f32;
-    for i in 0..6 {
-        let y = rect.top() + 22.0 + i as f32 * (rect.height() / 6.5);
-        let offset = (phase + i as f32 * 90.0) % (rect.width() + 260.0);
-        let x1 = rect.left() + offset - 180.0;
-        let x2 = x1 + 140.0 + (i % 3) as f32 * 45.0;
-        let a = Pos2::new(x1.clamp(rect.left(), rect.right()), y);
-        let b = Pos2::new(x2.clamp(rect.left(), rect.right()), y - 8.0);
-        painter.line_segment(
-            [a, b],
-            Stroke::new(1.5_f32, Color32::from_rgba_unmultiplied(30, 200, 255, 42)),
-        );
-    }
-
-    // Decorative Golden Ring on the right side
-    let ring_center = Pos2::new(rect.right() - 78.0, rect.center().y - 4.0);
-    let pulse = ((time * 2.2).sin() as f32) * 0.5 + 0.5;
-    paint_golden_ring(painter, ring_center, 44.0, 9.5, pulse);
-
-    // Outer electric border
-    painter.rect_stroke(
-        rect,
-        Rounding::same(14.0),
-        Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(30, 200, 255, 130)),
-    );
+        if !subtitle.is_empty() {
+            ui.label(RichText::new(subtitle).size(13.5).color(TEXT_SECONDARY));
+        }
+    });
+    ui.add_space(10.0);
 }
 
-pub fn paint_golden_ring(
-    painter: &egui::Painter,
-    center: Pos2,
-    radius: f32,
-    thickness: f32,
-    shimmer: f32,
-) {
-    // Soft outer halo
-    painter.circle_stroke(
-        center,
-        radius + 3.0,
-        Stroke::new(
-            thickness + 6.0,
-            Color32::from_rgba_unmultiplied(255, 199, 44, (22.0 + shimmer * 18.0) as u8),
-        ),
-    );
-    // Outer rim dark gold
-    painter.circle_stroke(center, radius, Stroke::new(thickness, RING_GOLD_DARK));
-    // Main ring body
-    painter.circle_stroke(center, radius, Stroke::new(thickness * 0.72, RING_GOLD));
-    // Specular highlight arc approximation
-    let hl_pos = Pos2::new(center.x - radius * 0.65, center.y - radius * 0.65);
-    painter.circle_filled(
-        hl_pos,
-        (thickness * 0.38).max(2.0),
-        Color32::from_rgba_unmultiplied(255, 250, 210, (160.0 + shimmer * 90.0) as u8),
-    );
+/// A short state in its colour. It is one widget, so a wrapping row moves it as a whole.
+pub fn status_badge(ui: &mut Ui, label: impl AsRef<str>, color: Color32) {
+    let pad = Vec2::new(8.0, 3.0);
+    let room = (ui.max_rect().width() - 2.0 * pad.x).max(40.0);
+    let text = RichText::new(label.as_ref()).color(color).size(12.0).family(bold());
+    let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Wrap), room, egui::TextStyle::Body);
+    let (rect, response) = ui.allocate_exact_size(galley.size() + 2.0 * pad, egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label.as_ref()));
+    let fill = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 28);
+    ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
+    ui.painter().galley(rect.min + pad, galley, color);
 }
 
-pub fn status_badge(ui: &mut egui::Ui, label: impl AsRef<str>, color: Color32) {
-    let fill = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 34);
-    egui::Frame::none()
+// ---- buttons ----
+
+fn solid(text: &str, size: f32, color: Color32, fill: Color32, min_size: Vec2) -> egui::Button<'_> {
+    egui::Button::new(RichText::new(text).size(size).family(bold()).color(color))
         .fill(fill)
-        .stroke(Stroke::new(1.0_f32, color))
-        .rounding(Rounding::same(99.0))
-        .inner_margin(Margin::symmetric(10.0, 4.0))
-        .show(ui, |ui| {
-            ui.label(
-                egui::RichText::new(label.as_ref())
-                    .color(color)
-                    .size(12.5)
-                    .strong(),
-            );
-        });
-}
-
-pub fn section_heading(ui: &mut egui::Ui, title: &str, subtitle: &str) {
-    ui.label(
-        egui::RichText::new(title)
-            .size(22.0)
-            .strong()
-            .color(TEXT_PRIMARY),
-    );
-    if !subtitle.is_empty() {
-        ui.label(
-            egui::RichText::new(subtitle)
-                .size(13.0)
-                .color(TEXT_SECONDARY),
-        );
-    }
-    ui.add_space(6.0);
+        .corner_radius(CornerRadius::same(9))
+        .min_size(min_size)
 }
 
 pub fn primary_button(text: &str, min_size: Vec2) -> egui::Button<'_> {
-    egui::Button::new(
-        egui::RichText::new(text)
-            .size(15.0)
-            .strong()
-            .color(Color32::WHITE),
-    )
-    .fill(SONIC_BLUE)
-    .stroke(Stroke::new(1.2_f32, ELECTRIC_BLUE))
-    .rounding(Rounding::same(10.0))
-    .min_size(min_size)
+    solid(text, 14.0, Color32::WHITE, SONIC_BLUE, min_size)
 }
-
+/// The main action of a screen.
 pub fn gold_button(text: &str, min_size: Vec2) -> egui::Button<'_> {
-    egui::Button::new(
-        egui::RichText::new(text)
-            .size(15.5)
-            .strong()
-            .color(Color32::from_rgb(16, 20, 34)),
-    )
-    .fill(RING_GOLD)
-    .stroke(Stroke::new(1.2_f32, Color32::from_rgb(255, 238, 155)))
-    .rounding(Rounding::same(10.0))
-    .min_size(min_size)
+    solid(text, 14.5, ON_GOLD, RING_GOLD, min_size)
+}
+/// Cannot be undone, or stops something. Quiet until it is needed.
+pub fn danger_button(text: &str, min_size: Vec2) -> egui::Button<'_> {
+    solid(text, 13.5, ERR_CRIMSON, Color32::from_rgb(58, 29, 44), min_size)
 }
 
-pub fn danger_button(text: &str, min_size: Vec2) -> egui::Button<'_> {
-    egui::Button::new(
-        egui::RichText::new(text)
-            .size(14.0)
-            .strong()
-            .color(Color32::WHITE),
-    )
-    .fill(ERR_CRIMSON)
-    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(255, 138, 145)))
-    .rounding(Rounding::same(10.0))
-    .min_size(min_size)
+/// Text that acts: no surface until the pointer is over it.
+pub fn link(ui: &mut Ui, text: &str) -> egui::Response {
+    // In a wrapping row, a link that does not fit in what is left goes whole to the next row:
+    // egui would otherwise break it letter by letter at the edge of the screen.
+    crate::ui::layout::fit_text(ui, text, egui::FontId::new(13.5, bold()), 3.0);
+    let text = RichText::new(text).size(13.5).family(bold()).color(ELECTRIC_BLUE);
+    ui.scope(|ui| {
+        // Aligned with the text around it.
+        ui.spacing_mut().button_padding.x = 2.0;
+        ui.add(egui::Button::new(text).frame_when_inactive(false)).on_hover_cursor(egui::CursorIcon::PointingHand)
+    })
+    .inner
 }
