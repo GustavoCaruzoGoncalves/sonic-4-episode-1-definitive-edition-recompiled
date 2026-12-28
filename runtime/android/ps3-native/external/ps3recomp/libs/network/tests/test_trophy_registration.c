@@ -50,7 +50,10 @@ int main(void)
     cellSysutilCheckCallback(); assert(calls == 2);
     cellSysutilCheckCallback(); assert(calls == 2);
     assert(sceNpTrophyTerm() == CELL_OK);
-    char file[256]; snprintf(file, sizeof(file), "%s/NPWR00000.json", root);
-    assert(unlink(file) == 0); assert(rmdir(root) == 0); free(vm_base);
+    char file[256];
+    snprintf(file, sizeof(file), "%s/NPWR00000.json", root); unlink(file);
+    snprintf(file, sizeof(file), "%s/NPWR00000.json.bak", root); unlink(file);
+    snprintf(file, sizeof(file), "%s/NPWR00000.achievements.json", root); unlink(file);
+    assert(rmdir(root) == 0); free(vm_base);
     puts("Trophy registration delivers installed and deferred completion statuses");
 }

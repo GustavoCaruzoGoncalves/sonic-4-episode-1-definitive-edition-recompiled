@@ -6,6 +6,7 @@
  */
 
 #include "cellNetCtl.h"
+#include "np_ranking.h"
 #include "cellSysutil.h"   /* cellSysutilQueueEvent, CELL_SYSUTIL_MAX_CALLBACKS */
 #include "../../runtime/ppu/ppu_memory.h"   /* vm_base, vm_write32 (guest mem) */
 #include "ps3emu/endian.h" /* ps3_bswap32 -- CellNetCtlInfo/NatInfo integer fields are guest big-endian */
@@ -370,7 +371,7 @@ s32 cellNetCtlNetStartDialogUnloadAsync(CellNetCtlNetStartDialogResult* result)
      * there is no network sent inFAMOUS 2 on to a PSN terms-of-service check
      * that never answers, behind an endless "Please wait...". A cancelled
      * connection is a path every title handles. PS3_NET_ONLINE=1: connected. */
-    const u32 res = netctl_online() ? 0u : (u32)CELL_NET_CTL_ERROR_DIALOG_CANCELED;
+    const u32 res = netctl_online() || np_ranking_active() ? 0u : (u32)CELL_NET_CTL_ERROR_DIALOG_CANCELED;
     if (result) {
         result = GUEST_PTR(result, CellNetCtlNetStartDialogResult*);
         result->result = (s32)ps3_bswap32(res);   /* guest big-endian */
