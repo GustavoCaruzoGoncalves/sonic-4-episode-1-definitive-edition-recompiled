@@ -1,43 +1,61 @@
 # Changelog
 
-## 0.9.0-beta.2 — Beta
+## 1.0.0
 
-RecompLauncher integration for the existing PKG + RAP flow.
+The first stable release. Everything below is compared with `0.9.0-beta.2`, the last version that was
+published; `0.9.0-beta.3` existed only in the source and was never released.
 
-### Added
+### New
 
-- RecompLauncher support: `recomplauncher.json`, headless `--recomplauncher-prepare` and `--recomplauncher-play`, hosted data under `RECOMPLAUNCHER_DATA`, launcher settings, save backup paths, and the Android save door.
-- When RecompLauncher starts the game, the built-in updater stays off.
-- Windows, Linux and AppImage packages ship `recomplauncher.json`.
+- **Nintendo Switch** (homebrew), a new platform: the game with Vulkan through NVK, and the same launcher.
+  720p in the hands and 1080p in the dock, touch controls, rumble, Joy-Con and Pro Controller settings.
+- **The game in 16 languages.** The original has 6. Menus, messages, tutorials, results and achievements now
+  also exist in Portuguese (Brazil and Portugal), Russian, Ukrainian, Polish, Dutch, Turkish, Korean and
+  Chinese (simplified and traditional), and Japanese lost its leftovers in English. The language follows the launcher.
+- **Automatic graphics.** The launcher identifies the hardware, measures it with a short benchmark and chooses
+  resolution and effects. While playing, the resolution can go down in heavy scenes and come back
+  (Windows, Linux and Android).
+- **Online account, optional.** Profile, progress sync between devices, achievements, reviews, comments and
+  reports. The game's own **Leaderboards** menu works again, on a server run by the project. The *Contender*
+  achievement, which needs leaderboards, can be earned.
+- **Drop Dash, Peel Out and Super Sonic music** (PC). Drop Dash as in Sonic Mania, Peel Out as in Sonic CD, and a choice to
+  keep the stage music while Super Sonic. The *Original Game* mode turns all of them off. Results made with the
+  new moves do not enter the leaderboards.
+- **Settings menu inside the game** (PC): graphics, sound and gameplay without going back to the launcher.
+- **Performance overlay**: FPS, frame time, CPU, GPU, memory and temperatures. Shift+F3 on PC, two-finger double tap
+  on Android and Switch.
+- **Ultrawide**, from 16:9 to 32:9, showing more of the stage instead of stretching it.
+- **Frame limits** from 30 to 240, custom or none.
+- **Button icons of your controller** in the game: Xbox, PlayStation, Nintendo, keyboard and others, detected or chosen
+  among 11 styles.
+- **Five designs of touch buttons** on Android.
 
-## 0.9.0-beta.1 — Beta
+### Launcher
 
-First public Beta distribution. The project has left the Alpha phase.
+- New look, with the official logo and a Splash Hill Zone scene behind the first page.
+- Fewer options in sight; the technical ones moved to Advanced. Changes are saved by themselves.
+- Pages for gameplay, online, performance overlay and controls, with real previews.
+- Can be used entirely with a controller.
+- Prepares the game's shaders before the first run.
+- Updates: stable releases only by default; experimental ones are an option.
 
-### Added
+### Android
 
-- Beta identification in the launcher, Android app, packages and documentation.
-- Import with PKG + RAP only (ZIP or two separate files). No `.keys` file is requested, searched for or required.
-- Linux: portable build, AppImage, `.deb` and `.rpm`, with an application-menu entry.
-- Windows: portable ZIP and per-user installer.
-- Android: ARM64 APK with update checks, checksum and signature verification.
-- The integrated updater selects the artifact for the installed format, verifies SHA-256 and preserves user data.
-- All platforms are published in a single GitHub release.
+- The Java launcher was replaced by the same Rust launcher as the PC. It fits phones, tablets, camera cutouts and
+  both orientations.
+- Vulkan only. The OpenGL ES path was removed.
+- The same graphics options as the PC.
+- Faster game code, sound and presentation. Measured on real devices in Splash Hill 1: Moto G52 59.9 FPS at 660p and
+  Moto G9 Play 59.7 FPS at 600p with automatic settings.
+
+### Game speed and performance
+
+- The game always advances 59.94 steps per second. Low or high frame rates no longer change its speed.
+- First-time stutter in Splash Hill Zone went from 668 ms to 33 ms on the test PC, by preparing shaders in advance.
 
 ### Fixed
 
-- The launcher no longer depends on a user-selected keys file.
-- Personal data (settings, library, saves, cache and language) stays outside the install directory.
-
-### Known issues
-
-- This is a Beta and is still in development.
-- Only the EU edition (`NPEB00153`) is supported.
-- Online / PSN features do not work.
-- The first import needs a network connection to fetch the public RPCS3 `key_vault` sources.
-- `.deb` / `.rpm` updates ask for package-manager authorization.
-- On Android, an APK signed with a different key cannot update the existing install; the app does not uninstall the previous version.
-
-## 0.1.0-alpha.5 and earlier
-
-Alpha development builds. See the older GitHub releases.
+- Transparent parts of objects drawn as solid, or missing, in several stages (alpha test on the wrong draw).
+  It costs 3 to 5% more GPU time on PC.
+- Android: 3 of the 83 materials of the game failed to compile, and what used them was not drawn.
+- Windows and Android: turning audio off in the settings closed the game at start.
