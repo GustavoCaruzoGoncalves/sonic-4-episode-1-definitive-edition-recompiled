@@ -27,8 +27,8 @@ not to put game files in the tree at all).
 
 | Tool | Tested version | Used for |
 |---|---|---|
-| Rust (stable, MSVC host) | 1.99.1 | launcher, `prep`, Android `prepffi` |
-| `rustup target add aarch64-linux-android` | | Android `prepffi` |
+| Rust (stable, MSVC host) | 1.99.1 | launcher (desktop and Android), `prep` |
+| `rustup target add aarch64-linux-android` | | Android launcher (`android/launcher`) |
 | Python | 3.13.15 (3.11+) | PPU/SPU AOT generation |
 | LLVM / clang-cl, lld-link | 21.1.0 | Windows runtime |
 | Visual Studio 2022 Build Tools (MSVC libraries + Windows SDK) | 17.x | Windows runtime, launcher |
@@ -89,12 +89,51 @@ For development you can point the launcher at any runtime with
 
 Steps: AOT (reuses `build_runtime.ps1 -AotOnly`; pass `-AotJson build\win-runtime\aot.json`
 to reuse an earlier run), SDL2 and glslang for `arm64-v8a`, `libmain.so` from
-`runtime/android/ps3-native`, `libsonic4prep.so` from `android/prepffi`, then
-`gradlew assembleRelease`. Output: `build/dist/Sonic4Recomp_Android_ARM64_v<version>.apk`.
+`runtime/android/ps3-native`, `libsonic4launcher.so` from `android/launcher` (the same
+Rust crate as the desktop launcher), then `gradlew assembleRelease`.
+Vulkan is the only graphics API: SDL2 is built with `SDL_OPENGLES=OFF` and the Linux script
+stops if any library links OpenGL ES.
+On Linux use `scripts/build-android.sh`. Output: `build/dist/Sonic4-Recompiled-Android-ARM64-v<version>.apk`.
 
 Signing: set `SONIC4_KEYSTORE`, `SONIC4_KEYSTORE_PASSWORD`, `SONIC4_KEY_ALIAS` and
 `SONIC4_KEY_PASSWORD`. Without them the APK is unsigned (`-unsigned.apk`) and must be
 signed with `apksigner` before installing. Never commit a keystore.
+
+## On Linux, for every platform
+
+The scripts read the executable from `--elf`, or from the game prepared by the launcher.
+
+| Result | Command |
+|---|---|
+| Linux runtime and launcher | `scripts/build-linux.sh --with-launcher` |
+| Linux packages | `scripts/package-linux.sh` |
+| Windows runtime | `scripts/build-windows-runtime.sh` (clang, lld-link and a folder with the MSVC libraries, Windows SDK and Vulkan SDK) |
+| Windows ZIP and installer | `scripts/package-windows.sh` |
+| Android APK | `scripts/build-android.sh` |
+| Nintendo Switch | `scripts/build-switch-release.sh`, then `scripts/package-switch.sh`; see below |
+| Checksums of a release | `scripts/write-release-sums.sh` |
+
+`SONIC4_ONLINE_API` holds the address of the online server and is fixed at compile time in the launcher.
+Without it everything else works and the Online page says it is not available in this build.
+
+Two optional files come from the game and are not in the repository: the video of the first page
+(`scripts/gen_stage_video.py`) and the list of shaders to prepare (`scripts/make-shader-seed.py`). Without them the build
+prints a warning, the page shows a still background and shaders are prepared as they appear.
+
+## Nintendo Switch
+
+Homebrew tools only: devkitA64, libnx, and NVK built from source. Versions and steps are in
+[docs/nintendo-switch/ENVIRONMENT.md](docs/nintendo-switch/ENVIRONMENT.md) and
+[docs/nintendo-switch/NVK_BUILD.md](docs/nintendo-switch/NVK_BUILD.md).
+
+```bash
+export DEVKITPRO=... CLANG=.../clang++ NX_APP_ROOT=/switch/Sonic4Recompiled
+scripts/build-switch-release.sh
+scripts/package-switch.sh
+```
+
+The Switch build patches a copy of the Android runtime. Release 1.0.0 was built from a copy frozen on 2026-12-26;
+a build from the current tree (`--refresh`) was not tested on the console.
 
 ## Preparation library and CLI
 
