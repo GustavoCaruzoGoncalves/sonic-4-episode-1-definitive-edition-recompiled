@@ -54,10 +54,12 @@ fn build_overlay_panel() {
 fn build_glyphs() {
     let dir = PathBuf::from("../runtime/common/glyphs");
     println!("cargo:rerun-if-changed={}", dir.display());
+    // Microsoft's compiler does not know the GNU name, and without a standard it has no C11.
+    let std = if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") { "c11" } else { "gnu11" };
     cc::Build::new()
         .file(dir.join("glyphs.c"))
         .file(dir.join("glyph_prompts.c"))
-        .std("gnu11")
+        .std(std)
         .opt_level(2)
         .warnings(false)
         .compile("sonic4_glyphs");
