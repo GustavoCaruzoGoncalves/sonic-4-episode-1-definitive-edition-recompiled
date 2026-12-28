@@ -3,6 +3,25 @@ if(NOT lifted OR NOT EXISTS "${PS3_NATIVE_RECOMP_DIR}/ppu_recomp.h")
     message(FATAL_ERROR "Local AOT output is missing")
 endif()
 
+# Aspect-ratio adaptation: hooked functions are compiled from rewritten copies.
+sonic4_ultrawide_sources("${PS3_NATIVE_RECOMP_DIR}" lifted)
+if(ANDROID)
+    # Cheaper primitives for the lifted code (src/android_aot_fast.h).
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/cmake/android_aot_fast.py"
+        "${PROJECT_SOURCE_DIR}/cmake/android_aot_cr.py" "${PROJECT_SOURCE_DIR}/cmake/android_aot_mem.py")
+    option(PS3_NATIVE_AOT_CR_VERIFY "Check every condition register test against the original code (slow)" OFF)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/cmake/android_aot_fast.py"
+            --out "${CMAKE_CURRENT_BINARY_DIR}/fast-aot" ${lifted}
+        OUTPUT_VARIABLE lifted RESULT_VARIABLE fast_rc OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT fast_rc EQUAL 0)
+        message(FATAL_ERROR "The lifted sources could not be prepared")
+    endif()
+    string(REPLACE "\n" ";" lifted "${lifted}")
+    set_source_files_properties(${lifted} PROPERTIES
+        COMPILE_OPTIONS "-include;${PROJECT_SOURCE_DIR}/src/android_aot_fast.h;-mtune=cortex-a53;-fno-stack-protector;-Os$<$<BOOL:${PS3_NATIVE_AOT_CR_VERIFY}>:;-DPPU_CR_VERIFY>"
+        OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/src/android_aot_fast.h")
+endif()
+list(APPEND lifted "${SONIC4_ULTRAWIDE_HOOKS}")
 set_source_files_properties(${lifted} PROPERTIES LANGUAGE CXX)
 set(nids "${CMAKE_CURRENT_BINARY_DIR}/module/ppu_hle_nids.cpp")
 file(GLOB_RECURSE hle_sources CONFIGURE_DEPENDS "${PS3RECOMP_DIR}/libs/*.c")
@@ -15,7 +34,9 @@ set(PS3_NATIVE_MODULE_SOURCES ${lifted} "${nids}" src/native_guard.cpp src/modul
     "${PS3RECOMP_DIR}/runtime/ppu/ppu_loader.cpp" "${PS3RECOMP_DIR}/runtime/ppu/ppu_hle.cpp"
     "${PS3RECOMP_DIR}/runtime/ppu/ppu_fs.cpp" "${PS3RECOMP_DIR}/runtime/ppu/ppu_sysprx.cpp")
 if(ANDROID)
-    list(APPEND PS3_NATIVE_MODULE_SOURCES src/android_sdl_main.cpp)
+    list(APPEND PS3_NATIVE_MODULE_SOURCES src/android_sdl_main.cpp src/android_aot_fast.cpp)
+    set_property(SOURCE src/android_aot_fast.cpp APPEND PROPERTY
+        COMPILE_DEFINITIONS "$<$<BOOL:${PS3_NATIVE_AOT_CR_VERIFY}>:PPU_CR_VERIFY>")
     add_library(ps3-native-module SHARED ${PS3_NATIVE_MODULE_SOURCES})
     set_target_properties(ps3-native-module PROPERTIES OUTPUT_NAME "main")
 else()
@@ -122,7 +143,18 @@ if(PS3_NATIVE_SPU_DIR)
         string(JSON status GET "${spu_inventory}" programs ${i} status)
         if(status STREQUAL "registered")
             string(JSON name GET "${spu_inventory}" programs ${i} name)
-            target_sources(ps3-native-module PRIVATE "${PS3_NATIVE_SPU_DIR}/${name}/spu_recomp.c")
+            set(spu_source "${PS3_NATIVE_SPU_DIR}/${name}/spu_recomp.c")
+            if(ANDROID)
+                execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/cmake/android_aot_spu.py"
+                    "${spu_source}" --out "${CMAKE_CURRENT_BINARY_DIR}/aot-spu/${name}"
+                    RESULT_VARIABLE spu_region_rc OUTPUT_VARIABLE spu_source OUTPUT_STRIP_TRAILING_WHITESPACE)
+                if(NOT spu_region_rc EQUAL 0)
+                    message(FATAL_ERROR "SPU region generation failed")
+                endif()
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/cmake/android_aot_spu.py")
+                target_include_directories(ps3-native-module PRIVATE "${PS3_NATIVE_SPU_DIR}/${name}")
+            endif()
+            target_sources(ps3-native-module PRIVATE "${spu_source}")
         endif()
     endforeach()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PS3_NATIVE_SPU_DIR}/inventory.json")
