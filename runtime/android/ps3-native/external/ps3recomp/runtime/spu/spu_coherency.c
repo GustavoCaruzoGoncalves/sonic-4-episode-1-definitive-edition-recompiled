@@ -141,6 +141,12 @@ static unsigned char s_coh_bitmap[SPU_COH_BITMAP_SZ];
  * read unlocked, where a stale NULL costs at most one missed event on the very
  * first reservation of the run. */
 
+#ifdef __ANDROID__
+/* The lifted code takes the bitmap's address once per function
+ * (android_aot_fast.h), so it is published before any guest code runs. */
+__attribute__((constructor)) static void spu_coh_publish(void) { g_spu_coh_bits = s_coh_bitmap; }
+#endif
+
 /* Every live virtual context may retain a reservation between scheduling
  * quanta; physical SPU count is not a bound on this set. All access is under
  * the lock-line lock. Entries are removed before their context's lifetime ends.

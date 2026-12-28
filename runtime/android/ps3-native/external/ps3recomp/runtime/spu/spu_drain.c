@@ -8,6 +8,8 @@
 #include "spu_context.h"
 #include "spu_lockstep.h"
 #include <setjmp.h>
+#include <pthread.h>
+#include <string.h>
 /* setjmp/longjmp also save and restore the signal mask on POSIX: one
  * sigprocmask system call per halt, stack reset or task resume. These frames
  * never cross a signal handler, so the mask is the same at both ends. */
@@ -115,6 +117,30 @@ SPU_DRAIN_INLINE void spu_task_launch_check_inline(spu_context* ctx, void* fn,
  * SPU_PCHIST, SPU_NO_LS0_END, SPU_EXITTRACE, SPU_STEPTRACE, SPU_JOBDRAIN and
  * SPURS_PM_FLOW. */
 volatile int g_spu_direct = -1;
+/* Whole routines at a time (spu_region.h) on top of the direct transfers, so
+ * whatever turns those off turns these off. PS3_SPU_REGIONS=0 = always blocks.
+ * PS3_SPU_REGION_CAPTURE=<file> records the state at the 1st, 50th and 1000th
+ * entry of every region for tests/spu_region_diff.c. */
+int g_spu_regions;
+static const char* s_region_capture;
+void spu_region_capture(const spu_context* ctx, uint32_t entry, uint32_t number)
+{
+    static uint32_t seen[1024];
+    static FILE* out;
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    const uint32_t n = __atomic_add_fetch(&seen[number & 1023u], 1, __ATOMIC_RELAXED);
+    if (n != 1 && n != 50 && n != 1000) return;
+    pthread_mutex_lock(&lock);
+    if (!out) out = fopen(s_region_capture, "wb");
+    if (out) {
+        const uint32_t head[4] = {0x52475053u, entry, number, n};
+        fwrite(head, sizeof head, 1, out);
+        fwrite(ctx->gpr, sizeof ctx->gpr, 1, out);
+        fwrite(ctx->ls, SPU_LS_SIZE, 1, out);
+        fflush(out);
+    }
+    pthread_mutex_unlock(&lock);
+}
 void spu_direct_init(void)
 {
     if (g_spu_direct >= 0) return;
@@ -133,6 +159,9 @@ void spu_direct_init(void)
     on = 0; why = "no musttail in this compiler";
 #endif
     if (!on) fprintf(stderr, "[spu] direct tail calls off (%s)\n", why);
+    const char* r = getenv("PS3_SPU_REGIONS");
+    s_region_capture = getenv("PS3_SPU_REGION_CAPTURE");
+    g_spu_regions = !on || (r && !strcmp(r, "0")) ? 0 : s_region_capture && *s_region_capture ? 2 : 1;
     g_spu_direct = on;
 }
 

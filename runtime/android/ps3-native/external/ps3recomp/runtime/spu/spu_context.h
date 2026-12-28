@@ -317,9 +317,15 @@ typedef struct spu_context {
     int32_t active_code_delta;
     uint32_t code_watch_hi; /* upper bound of active/resident code LS range; 0 = unknown */
     uint8_t active_code_clean; /* 1 when active_code was verified and untouched */
-    uint8_t verified_code_count;
-    const spu_overlay_code_segment* verified_code[1024];
-    int32_t verified_delta[1024];
+    /* Blocks whose bytes were compared since the last residency change. One entry holds
+     * all a block entry has to read, and the segments of one image sit side by side in
+     * memory, so indexing by address keeps neighbouring blocks on one cache line and
+     * gives an image of up to 4096 blocks no conflicts. An entry of another
+     * generation is empty; code is never NULL in a filled one. */
+    uint32_t verified_generation;
+    struct { const spu_overlay_code_segment* code; int32_t delta; uint32_t generation; } verified[4096];
+    /* The same for whole routines (spu_region.h), by region number. */
+    struct { const void* blocks; uint32_t generation; } region_ok[1024];
 
     /* Dispatch cache (spu_lifted_lookup, spu_channels.c). dcache_id names this
      * context's current lifetime: 0 after spu_context_init (or a zeroed

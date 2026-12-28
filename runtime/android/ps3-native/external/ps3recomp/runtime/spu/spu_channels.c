@@ -700,7 +700,11 @@ static int spu_mfc_atomic(spu_context* ctx, uint32_t cmd)
       if (s_ae < 0) { const char* e = getenv("SPU_ATOM_EA");
         s_aea = e ? (uint32_t)strtoul(e, 0, 16) & ~127u : 0; s_ae = s_aea ? 1 : 0;
         if (s_ae == 1) { extern uint32_t g_barrier_sync_watch;
-            g_barrier_sync_watch = s_aea; } /* arm PUTLLC OK/FAIL verdict log */ }
+            g_barrier_sync_watch = s_aea; /* arm PUTLLC OK/FAIL verdict log */
+#if defined(__ANDROID__) && defined(PS3_NATIVE_STRICT)
+            { extern void ppu_fx_store_watch(void); ppu_fx_store_watch(); }
+#endif
+        } }
       if (s_ae == 1 && ((uint32_t)ea & ~127u) == s_aea) {
           static int _n = 0, s_cap = -1;
           /* SPU_ATOM_EA_MAX=<n>: lines to print (default 48, 0 = unlimited). */
@@ -1891,7 +1895,7 @@ static int spu_dcache_mode(void)   /* 0 off, 1 on, 2 shadow */
     }
     return m;
 }
-static void spu_dcache_residency_changed(spu_context* ctx) { ctx->dcache_residency++; ctx->code_watch_hi = 0; ctx->active_code_clean = 0; ctx->verified_code_count = 0; memset(ctx->verified_code, 0, sizeof(ctx->verified_code)); }
+static void spu_dcache_residency_changed(spu_context* ctx) { ctx->dcache_residency++; ctx->code_watch_hi = 0; ctx->active_code_clean = 0; if (!++ctx->verified_generation) memset(ctx->verified, 0, sizeof(ctx->verified)); }
 static void spu_dcache_shadow_stats(void)
 {
     const unsigned long long n = __atomic_load_n(&s_dcache_hits, __ATOMIC_RELAXED) +
@@ -2205,6 +2209,8 @@ __attribute__((noinline, cold))
 #endif
 static void spu_code_enter_slow(spu_context* ctx, const spu_overlay_code_segment* code, int32_t delta, uint32_t slot)
 {
+    if (!code || !code->bytes || !code->size)
+        spu_code_changed_stop(ctx, ctx->image_id, ctx->pc);
     int64_t address = (int64_t)code->lsa + delta;
     if (address < 0 || address >= SPU_LS_SIZE || code->size > SPU_LS_SIZE - address ||
         memcmp(ctx->ls + address, code->bytes, code->size))
@@ -2212,8 +2218,9 @@ static void spu_code_enter_slow(spu_context* ctx, const spu_overlay_code_segment
     ctx->active_code = code;
     ctx->active_code_delta = delta;
     ctx->active_code_clean = 1;
-    ctx->verified_code[slot] = code;
-    ctx->verified_delta[slot] = delta;
+    ctx->verified[slot].code = code;
+    ctx->verified[slot].delta = delta;
+    ctx->verified[slot].generation = ctx->verified_generation;
     const int64_t end = address + code->size;
     if (!ctx->code_watch_hi) spu_code_update_watch_hi(ctx);
     if (end > (int64_t)ctx->code_watch_hi)
@@ -2224,12 +2231,12 @@ static void spu_code_enter_slow(spu_context* ctx, const spu_overlay_code_segment
 void spu_code_enter(spu_context* ctx, const spu_overlay_code_segment* code, int32_t delta)
 {
 #ifdef PS3_NATIVE_STRICT
-    if (__builtin_expect(!code || !code->bytes || !code->size, 0))
-        spu_code_changed_stop(ctx, ctx->image_id, ctx->pc);
-    if (__builtin_expect(ctx->active_code == code && ctx->active_code_delta == delta && ctx->active_code_clean, 1))
+    /* A hit was checked by the slow path, so the segment itself is not read here. */
+    if (__builtin_expect(code && ctx->active_code == code && ctx->active_code_delta == delta && ctx->active_code_clean, 1))
         return;
-    const uint32_t slot = (uint32_t)(((uintptr_t)code * 2654435761u) >> 22) & 1023u;
-    if (__builtin_expect(ctx->verified_code[slot] == code && ctx->verified_delta[slot] == delta, 1)) {
+    const uint32_t slot = (uint32_t)((uintptr_t)code >> 4) & 4095u;
+    if (__builtin_expect(code && ctx->verified[slot].code == code && ctx->verified[slot].delta == delta &&
+                         ctx->verified[slot].generation == ctx->verified_generation, 1)) {
         ctx->active_code = code;
         ctx->active_code_delta = delta;
         ctx->active_code_clean = 1;
