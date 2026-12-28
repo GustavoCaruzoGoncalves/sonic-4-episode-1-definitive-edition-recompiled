@@ -2,6 +2,7 @@
  * ps3recomp - the connection to a psnr server. See np_psnr.h.
  */
 #include "np_psnr.h"
+#include "np_ranking.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,8 +101,12 @@ int np_psnr_enabled(void)
     return getenv("PS3_NET_ONLINE") && getenv("PSNR_SERVER");
 }
 
+const np_ranking_service* np_ranking;
+void (*np_ranking_startup)(void);
+
 const char* np_psnr_online_id(void)
 {
+    if (np_ranking_active()) return np_ranking->online_id();
     const char* id = np_psnr_identity();
     return id ? id : np_fake_username();
 }

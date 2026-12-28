@@ -18,6 +18,9 @@ with tempfile.TemporaryDirectory(prefix='trophy-registration-') as tmp:
     subprocess.run([os.environ.get('CC', 'cc'), '-std=gnu17', '-O1', '-UNDEBUG',
                     '-ffunction-sections', '-fdata-sections', '-I' + str(root / 'include'),
                     str(root / 'libs/network/tests/test_trophy_registration.c'),
+                    str(root / 'libs/network/trophy_pack.c'),
+                    str(root / 'libs/network/trophy_overlay.c'),
+                    str(root / 'libs/network/tests/stb_image_impl.c'),
                     str(root / 'libs/system/cellSysutil.c'), *linker,
                     '-o', str(binary)], check=True)
     result = subprocess.run([str(binary)], timeout=30, capture_output=True, text=True)
