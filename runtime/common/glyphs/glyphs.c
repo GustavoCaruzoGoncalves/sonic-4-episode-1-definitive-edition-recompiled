@@ -4,6 +4,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#if defined(_MSC_VER) && !defined(__clang__)   /* the launcher built with Microsoft's compiler */
+#include <intrin.h>
+#define __ATOMIC_RELAXED 0
+#define __ATOMIC_ACQUIRE 2
+#define __ATOMIC_RELEASE 3
+#define __atomic_test_and_set(p, order) _InterlockedExchange8((volatile char*)(p), 1)
+#define __atomic_clear(p, order)        ((void)_InterlockedExchange8((volatile char*)(p), 0))
+/* x64 keeps the order of aligned accesses by itself; only the compiler has to be told. */
+#define __atomic_load_n(p, order)       (_ReadWriteBarrier(), *(p))
+#define __atomic_store_n(p, v, order)   (_ReadWriteBarrier(), (void)(*(p) = (v)), _ReadWriteBarrier())
+#endif
 
 static const char* const style_names[GSTYLE_COUNT] = {
     "auto", "switch", "xbox360", "xboxone", "xboxseries", "xbox", "ps3", "ps4", "ps5", "playstation", "generic", "letters",
