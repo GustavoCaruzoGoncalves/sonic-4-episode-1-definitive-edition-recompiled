@@ -26,6 +26,11 @@ file(GLOB RECOMP_SOURCES CONFIGURE_DEPENDS
     "${PS3_NATIVE_RECOMP_DIR}/*.c"
     "${PS3_NATIVE_RECOMP_DIR}/*.cpp"
 )
+# Aspect-ratio adaptation: hooked functions are compiled from rewritten copies.
+if(RECOMP_SOURCES)
+    sonic4_ultrawide_sources("${PS3_NATIVE_RECOMP_DIR}" RECOMP_SOURCES)
+    target_sources(ps3-native PRIVATE ${SONIC4_ULTRAWIDE_HOOKS})
+endif()
 
 if(RECOMP_SOURCES)
     list(LENGTH RECOMP_SOURCES RECOMP_SOURCE_COUNT)

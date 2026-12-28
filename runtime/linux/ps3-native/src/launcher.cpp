@@ -13,6 +13,8 @@
  * Run:   ./ps3-native /path/to/boot.elf
  */
 
+#include "../frame_timing/frame_clock.h"
+#include "../graphics_settings/graphics_settings.h"
 #include "launcher_config.h"
 
 /* The lifter's generated header -- ppu_context, PPU_FENCE, vm_* accessors. */
@@ -282,20 +284,9 @@ static void frame_clock_body(void)
     /* Parse PS3_FRAME_WAIT:
      *   - unset / "0" : high-resolution 59.94 Hz event-driven wait
      *   - "coarse"    : 4 ms coarse wait (Windows parity diagnostic)
-     *   - "<1..33>"   : extra frame wait in milliseconds from Launcher slider */
-    int frame_wait_coarse = 0;
-    uint64_t extra_wait_ns = 0;
-    if (const char* fw = getenv("PS3_FRAME_WAIT")) {
-        if (strcmp(fw, "coarse") == 0) {
-            frame_wait_coarse = 1;
-        } else if (*fw) {
-            char* endp = nullptr;
-            unsigned long ms = strtoul(fw, &endp, 10);
-            if (endp != fw && ms > 0 && ms <= 100) {
-                extra_wait_ns = (uint64_t)ms * 1000000ull;
-            }
-        }
-    }
+     *   - "<1..100>"  : extra milliseconds between presents; the vblank and the
+     *                   simulation keep their speed (frame_clock_present_period) */
+    int frame_wait_coarse = gfx_live(GFX_FRAME_WAIT) < 0;
 
     int thread_where_log = 0;
     if (const char* tw = getenv("PS3_THREAD_WHERE")) {
@@ -313,16 +304,32 @@ static void frame_clock_body(void)
      * One vblank, one flip completion and one FIFO drain per edge. */
     fprintf(stderr, "[video] frame wait %s (59.94 Hz, extra_wait_ms=%llu)\n",
             frame_wait_coarse ? "coarse" : "high-resolution",
-            (unsigned long long)(extra_wait_ns / 1000000ull));
-    const uint64_t period_ns = (1000000000ull * 1001ull / 60000ull) + extra_wait_ns;
+            (unsigned long long)(gfx_live(GFX_FRAME_WAIT) > 0 ? gfx_live(GFX_FRAME_WAIT) : 0));
+    const uint64_t period_ns = 1000000000ull * 1001ull / 60000ull;
     uint64_t epoch = mono_ns();
     uint64_t ordinal = 0;
     unsigned fired_total = 0;
     bool shutting_down = false;
+    /* PS3RECOMP_FPS_LIMIT other than 60: flips complete on a clock of their
+     * own, or as soon as they are drawn when unlimited (the edge below is then
+     * only a fallback). The vblank stays at 59.94 Hz and the simulation has its
+     * own clock (runtime/common/frame_timing), so neither changes speed. */
+    unsigned present_fps = frame_clock_present_fps();
+    uint64_t present_ns = frame_clock_present_period(present_fps, gfx_live(GFX_FRAME_WAIT));
+    bool unlimited = !present_ns && present_fps == FRAME_CLOCK_UNLIMITED;
+    uint64_t next_present = 0;
 
     for (;;) {
+        /* Both can change while the game runs (graphics_settings.h). */
+        gfx_live_poll();
+        present_fps = frame_clock_present_fps();
+        const uint64_t period_now = frame_clock_present_period(present_fps, gfx_live(GFX_FRAME_WAIT));
+        if (period_now != present_ns) { present_ns = period_now; next_present = 0; }
+        unlimited = !present_ns && present_fps == FRAME_CLOCK_UNLIMITED;
         const uint64_t now = mono_ns();
-        const uint64_t next_edge = epoch + (ordinal + 1ull) * period_ns;
+        uint64_t next_edge = epoch + (ordinal + 1ull) * period_ns;
+        if (present_ns && next_present && next_present < next_edge) next_edge = next_present;
+        if (unlimited && cellGcm_has_flip_pending()) next_edge = now;
         int kicked = 0;
         if (now < next_edge) {
             HANDLE kick = (!cellGcm_has_flip_pending())
@@ -360,12 +367,24 @@ static void frame_clock_body(void)
             pending_kick_us += (mono_ns() - kick_t0) / 1000ull;
         }
 
+        if ((rsx_ok || shutting_down) && (unlimited ? cellGcm_has_flip_pending() != 0
+                : present_ns && frame_clock_present_due(&next_present, mono_ns(), present_ns))) {
+            if (cellGcm_take_flip_pending() && rsx_ok) {
+                present_guest_frame();
+                g_last_flip_count = cellGcm_flip_request_count();
+            }
+            cellGcmTickFlip();
+            cellGcm_rsx_process_fifo();
+        }
+
         if (mono_ns() >= epoch + (ordinal + 1ull) * period_ns) {
             const uint64_t edge_ns = mono_ns();
             cellGcmTickVBlank();
             const uint64_t present_begin = mono_ns();
             int presented = 0;
-            if (rsx_ok && cellGcm_take_flip_pending()) {
+            if (present_ns) {
+                /* Handled by the present clock above. */
+            } else if (rsx_ok && cellGcm_take_flip_pending()) {
                 present_guest_frame();
                 presented = 1;
                 g_last_flip_count = cellGcm_flip_request_count();
@@ -373,8 +392,10 @@ static void frame_clock_body(void)
                 (void)cellGcm_take_flip_pending();
             }
             const uint64_t present_end = mono_ns();
-            cellGcmTickFlip();
-            if (rsx_ok || shutting_down) cellGcm_rsx_process_fifo();
+            if (!present_ns) {
+                cellGcmTickFlip();
+                if (rsx_ok || shutting_down) cellGcm_rsx_process_fifo();
+            }
             const uint64_t drain_end = mono_ns();
             static uint64_t prev_edge_ns = 0;
             static uint64_t pending_pump_us = 0;
@@ -433,8 +454,10 @@ static void frame_clock_body(void)
 
             const uint64_t after = mono_ns();
             const uint64_t due = epoch + ordinal * period_ns;
+            /* Skip whole periods only: the edges keep their phase, which the
+             * simulation clock follows. */
             if (after > due + period_ns)
-                epoch += after - due;
+                epoch += (after - due) / period_ns * period_ns;
 
             static int gap_on = -1;
             if (gap_on < 0) {

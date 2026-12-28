@@ -31,6 +31,12 @@ endif()
 # ---------------------------------------------------------------------------
 # ps3recomp library (RSX backend, HLE, syscalls, etc.)
 # ---------------------------------------------------------------------------
+set(PS3RECOMP_RSX_VULKAN ON CACHE BOOL "Enable Vulkan RSX backend" FORCE)
+set(PS3RECOMP_RSX_OPENGL ON CACHE BOOL "Enable OpenGL RSX backend" FORCE)
+set(PS3RECOMP_ATRAC_LGPL OFF CACHE BOOL "Stub cellAtrac (LGPL)" FORCE)
+set(PS3RECOMP_FIBER_BACKEND "ucontext" CACHE STRING "Fiber backend" FORCE)
+set(PS3RECOMP_BUILD_TESTS ON CACHE BOOL "Build tests" FORCE)
+
 add_subdirectory(external/ps3recomp EXCLUDE_FROM_ALL)
 
 target_compile_definitions(ps3recomp_runtime PRIVATE PS3_NATIVE_STRICT)
@@ -76,15 +82,40 @@ target_sources(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ppu_re
 target_sources(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ps3native/port_extension.cpp")
 target_include_directories(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ps3native")
 
+# Aspect-ratio adaptation shared with Windows and Android.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/ultrawide/Ultrawide.cmake")
+target_sources(ps3recomp_runtime PRIVATE ${SONIC4_ULTRAWIDE_CORE})
+target_include_directories(ps3recomp_runtime PUBLIC "${SONIC4_ULTRAWIDE_DIR}")
+sonic4_ultrawide_tests()
+# Performance overlay, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/perf_overlay/PerfOverlay.cmake")
+sonic4_perf_overlay(ps3recomp_runtime)
+# Graphics options, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/graphics_settings/GraphicsSettings.cmake")
+sonic4_graphics_settings(ps3recomp_runtime)
+sonic4_graphics_settings_tests()
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/settings_menu/SettingsMenu.cmake")
+sonic4_settings_menu(ps3recomp_runtime)
+sonic4_settings_menu_tests()
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/auto_graphics/AutoGraphics.cmake")
+sonic4_auto_graphics(ps3recomp_runtime)
+sonic4_auto_graphics_tests()
+# Controller icons, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/glyphs/Glyphs.cmake")
+sonic4_glyphs(ps3recomp_runtime)
+# Drop Dash, Peel Out and the Super Sonic music option (PC only).
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/abilities/Abilities.cmake")
+sonic4_abilities(ps3recomp_runtime)
+sonic4_abilities_tests()
+# Results and rankings on the project's server, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/online/Online.cmake")
+sonic4_online(ps3recomp_runtime)
+sonic4_online_tests()
+sonic4_perf_overlay_tests()
+
 # ---------------------------------------------------------------------------
 # Build configuration
 # ---------------------------------------------------------------------------
-set(PS3RECOMP_RSX_VULKAN ON CACHE BOOL "Enable Vulkan RSX backend" FORCE)
-set(PS3RECOMP_RSX_OPENGL ON CACHE BOOL "Enable OpenGL RSX backend" FORCE)
-set(PS3RECOMP_ATRAC_LGPL OFF CACHE BOOL "Stub cellAtrac (LGPL)" FORCE)
-set(PS3RECOMP_FIBER_BACKEND "ucontext" CACHE STRING "Fiber backend" FORCE)
-set(PS3RECOMP_BUILD_TESTS OFF CACHE BOOL "Build tests" FORCE)
-
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/deps.lock.json")
 
 # ---------------------------------------------------------------------------
