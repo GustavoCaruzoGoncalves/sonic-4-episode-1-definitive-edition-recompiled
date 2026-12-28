@@ -27,8 +27,8 @@ Compared with the upstream commit:
   SDATA, so the game needs none of them at run time.
 * `libs/input/cellPad.c` polls the host keyboard in strict-AOT builds too
   (`PAD_NO_KEYBOARD=1` disables it). Windows tree only.
-* The performance overlay (`libs/video/perf_overlay.c`) is off by default and its
-  F10 hotkey only works with `PS3RECOMP_OVERLAY_HOTKEY=1`.
+* The performance overlay (`libs/video/perf_overlay.*`) was removed; the backends use
+  `runtime/common/perf_overlay` instead. See `docs/PERFORMANCE_OVERLAY.md`.
 
 Files that differ from upstream:
 
@@ -42,6 +42,11 @@ Files that differ from upstream:
 - `libs/network/sceNp.c`
 - `libs/network/sceNpTrophy.c`
 - `libs/network/sceNpTrophy.h`
+- `libs/network/trophy_overlay.c`
+- `libs/network/trophy_overlay.h`
+- `libs/network/trophy_pack.c`
+- `libs/network/trophy_pack.h`
+- `libs/network/trophy_text.h`
 - `libs/spurs/cellSpurs.c`
 - `libs/spurs/cellSpurs.h`
 - `libs/system/cellGame.c`
@@ -56,8 +61,8 @@ Files that differ from upstream:
 - `libs/video/cellResc.h`
 - `libs/video/cellVideoOut.c`
 - `libs/video/cellVideoOut.h`
-- `libs/video/perf_overlay.c`
-- `libs/video/perf_overlay.h`
+- `libs/video/perf_overlay.c` (removed)
+- `libs/video/perf_overlay.h` (removed)
 - `libs/video/rsx_commands.c`
 - `libs/video/rsx_commands.h`
 - `libs/video/rsx_d3d12_backend.c`
@@ -82,6 +87,7 @@ Files that differ from upstream:
 - `runtime/memory/vm.h`
 - `runtime/platform/win32_dirent.h`
 - `runtime/ppu/ppu_fs.cpp`
+- `runtime/ppu/s4_l10n_overlay.h`
 - `runtime/ppu/ppu_hle.cpp`
 - `runtime/ppu/ppu_loader.cpp`
 - `runtime/ppu/ppu_sysprx.cpp`

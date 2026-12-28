@@ -3,6 +3,9 @@ if(NOT lifted OR NOT EXISTS "${PS3_NATIVE_RECOMP_DIR}/ppu_recomp.h")
     message(FATAL_ERROR "Local AOT output is missing")
 endif()
 
+# Aspect-ratio adaptation: hooked functions are compiled from rewritten copies.
+sonic4_ultrawide_sources("${PS3_NATIVE_RECOMP_DIR}" lifted)
+list(APPEND lifted "${SONIC4_ULTRAWIDE_HOOKS}")
 set_source_files_properties(${lifted} PROPERTIES LANGUAGE CXX)
 set(nids "${CMAKE_CURRENT_BINARY_DIR}/module/ppu_hle_nids.cpp")
 file(GLOB_RECURSE hle_sources CONFIGURE_DEPENDS "${PS3RECOMP_DIR}/libs/*.c")

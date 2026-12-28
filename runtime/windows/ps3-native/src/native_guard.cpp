@@ -12,6 +12,7 @@
 #include "ps3emu/guest_call.h"
 #include "native_lle.h"
 #include "guest_process.h"
+#include "graphics_settings.h"
 extern "C" ps3_guest_caller_fn g_ps3_guest_caller;
 extern "C" int ps3_native_context_ready(uint32_t);
 extern "C" int ps3_hle_has(uint32_t);
@@ -300,6 +301,15 @@ extern "C" void ps3_native_hle_gate(uint32_t nid, ppu_context* ctx) {
                                     "sceNpTrophyGetTrophyInfo", "sceNpTrophyUnlockTrophy",
                                     "sceNpTrophyGetTrophyUnlockState", "sceNpTrophyGetGameInfo",
                                     "sceNpTrophyGetGameProgress",
+                                    // The Leaderboards menu; without the ranking service each request ends with "no server".
+                                    "sceNpManagerGetContentRatingFlag", "sceNpManagerGetNpId",
+                                    "sceNpUtilCmpNpId", "sceNpBasicGetFriendListEntryCount",
+                                    "sceNpBasicGetFriendListEntry", "sceNpScoreInit",
+                                    "sceNpScoreTerm", "sceNpScoreCreateTitleCtx",
+                                    "sceNpScoreDestroyTitleCtx", "sceNpScoreCreateTransactionCtx",
+                                    "sceNpScoreDestroyTransactionCtx", "sceNpScoreAbortTransaction",
+                                    "sceNpScorePollAsync", "sceNpScoreRecordScoreAsync",
+                                    "sceNpScoreGetRankingByRangeAsync", "sceNpScoreGetRankingByNpIdAsync",
                                     "cellSyncMutexInitialize",
                                     "cellAudioOutGetConfiguration", "cellAudioSetNotifyEventQueue", "cellAudioGetPortBlockTag", "cellAudioOutGetState",
                                     "cellAudioPortOpen", "cellAudioGetPortConfig",
@@ -430,7 +440,7 @@ extern "C" void ps3_native_hle_gate(uint32_t nid, ppu_context* ctx) {
 ");
         std::fflush(stderr); ps3_native_stop();
     }
-    if (nid == cached_nid("cellVideoOutGetResolution") && ctx->gpr[3] != 2) {
+    if (nid == cached_nid("cellVideoOutGetResolution") && ctx->gpr[3] != (gfx_video_1080() ? 1u : 2u)) {
         std::fprintf(stderr, "[native-blocked] unaudited video resolution id=%llu\n", (unsigned long long)ctx->gpr[3]);
         std::fflush(stderr); ps3_native_stop();
     }

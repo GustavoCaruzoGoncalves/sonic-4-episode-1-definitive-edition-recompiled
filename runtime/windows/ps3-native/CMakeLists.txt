@@ -45,6 +45,33 @@ target_include_directories(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR
 target_sources(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/native_config.cpp")
 target_sources(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/native_input.cpp")
 target_sources(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/native_gpu_memory.cpp")
+# Aspect-ratio adaptation shared by the three runtimes.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/ultrawide/Ultrawide.cmake")
+target_sources(ps3recomp_runtime PRIVATE ${SONIC4_ULTRAWIDE_CORE})
+target_include_directories(ps3recomp_runtime PUBLIC "${SONIC4_ULTRAWIDE_DIR}")
+# Performance overlay, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/perf_overlay/PerfOverlay.cmake")
+sonic4_perf_overlay(ps3recomp_runtime)
+# Graphics options, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/graphics_settings/GraphicsSettings.cmake")
+sonic4_graphics_settings(ps3recomp_runtime)
+sonic4_graphics_settings_tests()
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/settings_menu/SettingsMenu.cmake")
+sonic4_settings_menu(ps3recomp_runtime)
+sonic4_settings_menu_tests()
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/auto_graphics/AutoGraphics.cmake")
+sonic4_auto_graphics(ps3recomp_runtime)
+sonic4_auto_graphics_tests()
+# Controller icons, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/glyphs/Glyphs.cmake")
+sonic4_glyphs(ps3recomp_runtime)
+# Drop Dash, Peel Out and the Super Sonic music option (PC only).
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/abilities/Abilities.cmake")
+sonic4_abilities(ps3recomp_runtime)
+sonic4_abilities_tests()
+# Results and rankings on the project's server, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/online/Online.cmake")
+sonic4_online(ps3recomp_runtime)
 if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     target_compile_options(ps3recomp_runtime PRIVATE /clang:-ffp-contract=off)
 endif()

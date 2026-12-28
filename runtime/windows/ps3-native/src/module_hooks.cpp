@@ -8,6 +8,7 @@
 #include "cellGame.h"
 #include "cellGcmSys.h"
 #include "cellVideoOut.h"
+#include "graphics_settings.h"
 #include <filesystem>
 #include <cstdlib>
 #include <thread>
@@ -571,8 +572,8 @@ void video_available(ppu_context* ctx) {
         (u32)ctx->gpr[5], (u32)ctx->gpr[6]);
 }
 void video_configure(ppu_context* ctx) {
-    if (ctx->gpr[4] && (vm_read8(ctx->gpr[4]) != 2 || vm_read8(ctx->gpr[4] + 1) != 0)) {
-        std::fprintf(stderr, "[native-blocked] video mode differs from the native 720p RGB output\n");
+    if (ctx->gpr[4] && (vm_read8(ctx->gpr[4]) != (gfx_video_1080() ? 1 : 2) || vm_read8(ctx->gpr[4] + 1) != 0)) {
+        std::fprintf(stderr, "[native-blocked] video mode differs from the configured RGB output\n");
         std::fflush(stderr); ps3_native_stop();
     }
     ctx->gpr[3] = (uint64_t)(int64_t)cellVideoOutConfigure((u32)ctx->gpr[3], (CellVideoOutConfiguration*)(uintptr_t)(u32)ctx->gpr[4],
