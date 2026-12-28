@@ -67,6 +67,8 @@ fn build_glyphs() {
 /// launcher has a plain first page and shaders are built while playing.
 fn game_assets() {
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    // The folder too: a file put back with its old date would not be noticed.
+    println!("cargo:rerun-if-changed=assets");
     for name in ["splash_hill.m1v", "splash_hill_mobile.m1v", "shader-seed.bin"] {
         let source = PathBuf::from("assets").join(name);
         println!("cargo:rerun-if-changed={}", source.display());
