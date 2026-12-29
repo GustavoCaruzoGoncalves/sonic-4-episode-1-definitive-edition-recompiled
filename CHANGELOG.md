@@ -17,6 +17,10 @@ Fixes for 1.0.0. Saves, settings and the imported game stay.
 - **Automatic graphics were turned off by changing any other setting.** Only choosing a resolution yourself leaves them now.
 - Android and Switch: **L1 and R1 were missing from the touch controls.** They appear on the screens that ask for them, such as
   Leaderboards and stage selection, and nowhere else.
+- Android and Switch: **a very quick touch could be lost**, more often on devices that run below 60 FPS.
+- **The audio buffer setting did nothing on Android, Linux and Switch.** A larger one now keeps more sound ready, for devices
+  where the sound stutters. Android part contributed by [@flaviomartil](https://github.com/flaviomartil) (#3).
+- Online: achievements earned on another device were given again by the game. The launcher now brings them when it syncs.
 - Android: a crash could be reported when the game closed.
 - Launcher: the Controls page showed old values after a change made inside the game.
 - Updates: the portable packages (Windows ZIP, Linux tar.gz) and the Switch launcher can install new versions by themselves.
@@ -32,6 +36,8 @@ Fixes for 1.0.0. Saves, settings and the imported game stay.
 - Less processor time in the renderer and in vector code, on every platform.
 - Android: less work for the graphics chip in full-screen copies and animated models, and shaders are saved without
   stopping the game.
+- Automatic graphics can go down to 480p, from 540p, when the graphics chip cannot keep up. Contributed by
+  [@flaviomartil](https://github.com/flaviomartil) (#3).
 - Shorter stops when a scene loads new models: memory for them is now prepared in smaller parts.
 
 ## 1.0.0
