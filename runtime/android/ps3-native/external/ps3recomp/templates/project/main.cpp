@@ -402,6 +402,9 @@ static DWORD WINAPI frame_clock_thread(LPVOID)
             const uint64_t t = present_clock_ns();
             if (t >= slot) {
                 slot = slot + period_ns > t ? slot + period_ns : t;
+                /* In place of a higher limit: frames come from late ones there, and the next must
+                 * not follow at once, or late and early ones take turns for good. */
+                if (frame_clock_held() && slot < t + period_ns * 15 / 16) slot = t + period_ns * 15 / 16;
                 if (cellGcm_take_flip_pending()) present_guest_frame();
                 cellGcmTickFlip();
                 cellGcm_rsx_process_fifo();

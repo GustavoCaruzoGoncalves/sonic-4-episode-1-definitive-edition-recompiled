@@ -66,6 +66,7 @@ typedef struct {
 unsigned frame_governor_swap(frame_governor* g, uint64_t now_ns, unsigned limit);
 /* The same for the running game: frame_clock_present_fps() follows it. */
 void     frame_clock_swapped(uint64_t now_ns);
+int      frame_clock_held(void);
 /* Present period on the console's scale: 60 -> 59.94 Hz, 120 -> 119.88 Hz.
  * 0 when unlimited. */
 uint64_t frame_clock_present_ns(unsigned fps);

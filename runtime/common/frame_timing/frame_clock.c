@@ -115,6 +115,8 @@ unsigned frame_governor_swap(frame_governor* g, uint64_t now_ns, unsigned limit)
     return 60;
 }
 
+int frame_clock_held(void) { return __atomic_load_n(&s_held, __ATOMIC_RELAXED); }
+
 void frame_clock_swapped(uint64_t now_ns)
 {
     static frame_governor g;
