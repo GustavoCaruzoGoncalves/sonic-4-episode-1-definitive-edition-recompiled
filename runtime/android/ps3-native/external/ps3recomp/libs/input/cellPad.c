@@ -23,9 +23,6 @@
 #ifdef PS3RECOMP_AUTO_GRAPHICS
 #include "auto_bench.h"
 #endif
-#ifdef SONIC4_SETTINGS_MENU
-#include "settings_menu.h"
-#endif
 #ifdef PS3_NATIVE_STRICT
 _Noreturn void ps3_native_stop(void);
 #endif
@@ -1638,22 +1635,6 @@ skip_inject: ;
                 data->button[pm[k].off] = 255;
     }
 
-#ifdef SONIC4_SETTINGS_MENU
-    if (port_no == 0) {
-        const u16 mask = (u16)((data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] << 8) |
-                               data->button[CELL_PAD_BTN_OFFSET_DIGITAL1]);
-        settings_menu_pad(mask, (u8)data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_X],
-                          (u8)data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_Y]);
-        if (settings_menu_eat_pad()) {
-            data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] = 0;
-            data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] = 0;
-            data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_X] = 128;
-            data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_Y] = 128;
-            data->button[CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_X] = 128;
-            data->button[CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_Y] = 128;
-        }
-    }
-#endif
 
     /* Sensor data (only meaningful if SENSOR_ON) */
     if (setting & CELL_PAD_SETTING_SENSOR_ON) {

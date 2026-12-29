@@ -23,9 +23,6 @@
 #ifdef PS3RECOMP_AUTO_GRAPHICS
 #include "auto_bench.h"
 #endif
-#ifdef SONIC4_SETTINGS_MENU
-#include "settings_menu.h"
-#endif
 #ifdef PS3_NATIVE_STRICT
 _Noreturn void ps3_native_stop(void);
 #endif
@@ -1290,12 +1287,6 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
             lx = st[0]; ly = st[1]; rx = st[2]; ry = st[3];
             fresh = 1;
         }
-    }
-#endif
-#ifdef SONIC4_SETTINGS_MENU
-    if (port_no == 0) {
-        settings_menu_pad(digital, (u8)lx, (u8)ly);
-        if (settings_menu_eat_pad()) { digital = 0; lx = ly = rx = ry = 128; }
     }
 #endif
     const u16 buttons[8] = {0, 0x74, digital & 255, digital >> 8, rx, ry, lx, ly};

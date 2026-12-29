@@ -30,6 +30,9 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut Ui) {
     let subtitle = if IS_SWITCH { i18n::t("graphics.next_launch") } else { live };
     theme::section_heading(ui, &i18n::t("graphics.title"), &subtitle);
 
+    #[cfg(switch)]
+    crate::ui::switch_defaults::note(app, ui);
+
     let mut changed = false;
     let before = app.config.global_graphics.clone();
     let overlay_before = app.config.linux_overlay.clone();
@@ -79,6 +82,11 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut Ui) {
         if *g != before && before.preset == g.preset {
             g.preset = GraphicsPreset::Custom;
         }
+        #[cfg(switch)]
+        if before.leaves_standard(g) {
+            app.pending_graphics = Some(std::mem::replace(g, before));
+            return;
+        }
         #[cfg(not(switch))]
         {
             let released = crate::auto_graphics::release_changed(&before, g);
@@ -87,6 +95,11 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut Ui) {
                 app.show_toast(&i18n::tf("auto.released", &[("names", &names.join(", "))]), false);
             }
         }
+        commit(app);
+    }
+    #[cfg(switch)]
+    if let Some(accepted) = crate::ui::switch_defaults::dialog(app, ui) {
+        app.config.global_graphics = accepted;
         commit(app);
     }
 }

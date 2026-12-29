@@ -116,6 +116,7 @@ impl RuntimeController {
             &files.join("bench.env"),
             &bench_env::Settings {
                 live_file: Some(&paths.live_graphics_file()),
+                menu_file: Some(crate::game_menu::file(paths)),
                 graphics,
                 audio,
                 input,

@@ -7,7 +7,6 @@
 #include "perf_overlay_vk.h"
 #include "perf_overlay.h"
 #include "perf_overlay_spv.h"
-#include "settings_menu.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -304,44 +303,6 @@ void perf_overlay_vk_record(VkCommandBuffer cb, uint32_t index)
     if (!s.dev || index >= s.count) return;
     s.records++;
     if (s.old.img && s.records - s.old_since > IN_FLIGHT) free_picture(&s.old);
-    if (settings_menu_open()) {
-        settings_menu_picture menu;
-        if (settings_menu_acquire((int)s.extent.width, (int)s.extent.height, &menu)) {
-            pic.rgba = menu.rgba; pic.x = menu.x; pic.y = menu.y; pic.w = menu.w; pic.h = menu.h;
-            pic.version = menu.version; pic.out_w = menu.out_w; pic.out_h = menu.out_h;
-            int failed = 0;
-            if ((!s.now.used || pic.version != s.shown.version) &&
-                ((uint32_t)pic.w > s.now.w || (uint32_t)pic.h > s.now.h) && !s.old.img) {
-                const uint32_t w = ((uint32_t)pic.w + 63u) & ~63u, h = ((uint32_t)pic.h + 63u) & ~63u;
-                s.old = s.now; s.old_since = s.records; memset(&s.now, 0, sizeof s.now);
-                failed = !make_picture(&s.now, w > s.old.w ? w : s.old.w, h > s.old.h ? h : s.old.h);
-            }
-            if (!failed && (!s.now.used || pic.version != s.shown.version) &&
-                (uint32_t)pic.w <= s.now.w && (uint32_t)pic.h <= s.now.h) upload(cb, &pic);
-            settings_menu_release();
-            if (failed) { s.count = 0; return; }
-        }
-        if (!s.now.used || s.shown.x + s.shown.w > (int)s.extent.width || s.shown.y + s.shown.h > (int)s.extent.height) return;
-        {
-            const float sx = 2.0f / (float)s.extent.width, sy = 2.0f / (float)s.extent.height;
-            const push p = { { (float)s.shown.x * sx - 1.0f, (float)s.shown.y * sy - 1.0f,
-                               (float)(s.shown.x + s.shown.w) * sx - 1.0f, (float)(s.shown.y + s.shown.h) * sy - 1.0f },
-                             { s.shown.x, s.shown.y } };
-            const VkRect2D area = { { s.shown.x, s.shown.y }, { (uint32_t)s.shown.w, (uint32_t)s.shown.h } };
-            const VkViewport vp = { 0.0f, 0.0f, (float)s.extent.width, (float)s.extent.height, 0.0f, 1.0f };
-            const VkRenderPassBeginInfo rb = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = s.pass,
-                                               .framebuffer = s.fb[index], .renderArea = area };
-            vk.CmdBeginRenderPass(cb, &rb, VK_SUBPASS_CONTENTS_INLINE);
-            vk.CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s.pipeline);
-            vk.CmdSetViewport(cb, 0, 1, &vp);
-            vk.CmdSetScissor(cb, 0, 1, &area);
-            vk.CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s.layout, 0, 1, &s.now.set, 0, NULL);
-            vk.CmdPushConstants(cb, s.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof p, &p);
-            vk.CmdDraw(cb, 4, 1, 0, 0);
-            vk.CmdEndRenderPass(cb);
-        }
-        return;
-    }
     if (!perf_overlay_visible()) { s.now.used = 0; return; }
     if (perf_overlay_acquire((int)s.extent.width, (int)s.extent.height, &pic)) {
         int failed = 0;

@@ -364,10 +364,15 @@ pub fn render_live(existing: &str, g: &GraphicsConfig) -> String {
             out.push('\n');
         }
     }
-    for (key, value) in variables(g).into_iter().filter(|(k, _)| LIVE_KEYS.contains(k)) {
+    for (key, value) in live_variables(g) {
         out.push_str(&format!("{key}={value}\n"));
     }
     out
+}
+
+/// The options that a running game looks at again, as the live file has them.
+pub fn live_variables(g: &GraphicsConfig) -> impl Iterator<Item = (&'static str, String)> {
+    variables(g).into_iter().filter(|(k, _)| LIVE_KEYS.contains(k))
 }
 
 /// Hands the options that can change to a running game. On Android the file is the one the

@@ -4,7 +4,6 @@
 #define SONIC4_PERF_OVERLAY_GL_H
 
 #include "perf_overlay.h"
-#include "settings_menu.h"
 
 #ifndef GL_PIXEL_UNPACK_BUFFER          /* not in the gl.h of Windows */
 #define GL_PIXEL_UNPACK_BUFFER 0x88EC
@@ -62,43 +61,6 @@ static void perf_overlay_gl_draw(int width, int height, int render_width, int re
         s_po.out_w = width; s_po.out_h = height;
         s_po.shown.w = 0;
         perf_overlay_set_output(width, height, render_width, render_height, hz);
-    }
-    if (settings_menu_open()) {
-        settings_menu_picture menu;
-        if (!s_po.state) { perf_overlay_gl_init(); if (s_po.state < 0) return; }
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, s_po.tex);
-        if (settings_menu_acquire(width, height, &menu)) {
-            pic.rgba = menu.rgba; pic.x = menu.x; pic.y = menu.y; pic.w = menu.w; pic.h = menu.h;
-            pic.version = menu.version;
-            if (!s_po.shown.w || pic.version != s_po.shown.version) {
-                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-                glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-                if (pic.w != s_po.w || pic.h != s_po.h) {
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pic.w, pic.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pic.rgba);
-                    s_po.w = pic.w; s_po.h = pic.h;
-                } else glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, pic.w, pic.h, GL_RGBA, GL_UNSIGNED_BYTE, pic.rgba);
-                s_po.shown = pic; s_po.shown.rgba = NULL;
-            }
-            settings_menu_release();
-        }
-        if (!s_po.shown.w) return;
-        r[0] = 2.0f * (GLfloat)s_po.shown.x / (GLfloat)width - 1.0f;
-        r[1] = 1.0f - 2.0f * (GLfloat)s_po.shown.y / (GLfloat)height;
-        r[2] = r[0] + 2.0f * (GLfloat)s_po.shown.w / (GLfloat)width;
-        r[3] = r[1] - 2.0f * (GLfloat)s_po.shown.h / (GLfloat)height;
-        o[0] = (GLfloat)s_po.shown.x; o[1] = (GLfloat)(height - s_po.shown.y); o[2] = o[3] = 0.0f;
-        glDisable(GL_CULL_FACE); glDisable(GL_DEPTH_TEST); glDisable(GL_STENCIL_TEST);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-        glEnable(GL_BLEND); glBlendEquation(GL_FUNC_ADD); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        glUseProgram(s_po.prog); glUniform4fv(s_po.rect, 1, r); glUniform4fv(s_po.origin, 1, o);
-        glBindVertexArray(s_po.vao); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-        glBindVertexArray(0); glUseProgram(0); glDisable(GL_BLEND);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        return;
     }
     if (!perf_overlay_visible()) { s_po.shown.w = 0; return; }
     if (!s_po.state) { perf_overlay_gl_init(); if (s_po.state < 0) return; }

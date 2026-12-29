@@ -12,7 +12,7 @@ pub mod glyphs;
 mod layla;
 pub mod overlay;
 pub mod raster;
-mod style;
+pub mod style;
 pub mod text;
 
 use std::fs;

@@ -6,12 +6,6 @@
 #include "nx_pads.h"
 #include "pad_text.h"
 #include "perf_overlay.h"
-#if __has_include("settings_menu.h")                             // not in every copy of runtime/common that is built from
-#include "settings_menu.h"
-#else
-static void settings_menu_pad(unsigned, unsigned, unsigned) {}
-static bool settings_menu_eat_pad() { return false; }
-#endif
 #include "glyph_pad_map.h"
 #include <switch.h>
 #include <cmath>
@@ -256,8 +250,6 @@ static held controllers(bool focus, const nx_finger* finger, int fingers, bool d
         if (!let_go) {
             out.buttons = mapped.buttons; out.lx = mapped.lx; out.ly = mapped.ly; out.moved = mapped.moved;
         }
-        settings_menu_pad(out.buttons, out.lx, out.ly);
-        if (settings_menu_eat_pad()) { out.buttons = 0; out.lx = out.ly = 128; out.moved = 0; }
     }
     pad_menu_tick(ms);
     if (now < press_until) out.buttons |= START;

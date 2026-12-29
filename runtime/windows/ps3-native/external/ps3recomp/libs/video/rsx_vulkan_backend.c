@@ -77,7 +77,6 @@
 #endif
 #include "rsx_vk_thread.h"
 #include "perf_overlay_host.h"
-#include "settings_menu_host.h"
 #include "graphics_settings.h"
 #include "auto_graphics.h"
 #include "perf_overlay_vk.h"
@@ -2027,7 +2026,6 @@ static LRESULT CALLBACK vk_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_KEYDOWN:
-        if (settings_menu_win32_key(wp, lp, 1)) return 0;
         if (wp == VK_ESCAPE) { s_vk.window_closed = 1; return 0; }
         if (perf_overlay_win32_key(wp, lp)) return 0;
         if (wp == VK_F11 && !(lp & (1 << 30))) { vk_window_set_fullscreen(!s_vk.fullscreen); return 0; }
@@ -7160,7 +7158,6 @@ int rsx_vulkan_backend_pump_messages(void)
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) quit = 1;
-        else if (settings_menu_sdl_event(&e)) continue;
         else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) quit = 1;
         else if (e.type == SDL_KEYDOWN && perf_overlay_sdl_event(&e)) continue;
         else if (e.type == SDL_KEYDOWN && !e.key.repeat && s_vk.window &&

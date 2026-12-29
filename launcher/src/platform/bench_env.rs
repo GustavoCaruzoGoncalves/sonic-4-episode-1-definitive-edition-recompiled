@@ -12,7 +12,7 @@ use crate::config::{
 use crate::platform::IS_SWITCH;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Where a cache that must not last goes. The Switch has no null device: that name would be
 /// a real file in the root of the card, so a folder that does not exist is named instead.
@@ -72,6 +72,7 @@ const MANAGED: &[&str] = &[
     "SONIC4_L10N_TEXT",
     "SONIC4_FONT",
     "SONIC4_CONFIG_FILE",
+    crate::game_menu::KEY,
 ];
 
 /// Automatic graphics and the rankings: written for one launch by [`add`] and gone at the next.
@@ -123,6 +124,8 @@ const ALWAYS: &[&str] = &[
 pub struct Settings<'a> {
     /// Looked at again by the running game for the options that can change (Android).
     pub live_file: Option<&'a Path>,
+    /// Description of the options screen inside the game.
+    pub menu_file: Option<PathBuf>,
     pub graphics: &'a GraphicsConfig,
     pub audio: &'a AudioConfig,
     pub input: &'a InputConfig,
@@ -149,6 +152,9 @@ fn entries(s: &Settings) -> Vec<(&'static str, String)> {
         .collect();
     if let Some(file) = s.live_file {
         out.push((crate::graphics_options::LIVE_FILE_KEY, file.to_string_lossy().into_owned()));
+    }
+    if let Some(file) = &s.menu_file {
+        out.push((crate::game_menu::KEY, file.to_string_lossy().into_owned()));
     }
     out.extend([
         (
@@ -258,6 +264,7 @@ mod tests {
             existing,
             &Settings {
                 live_file: None,
+                menu_file: None,
                 graphics: &graphics,
                 audio: &audio,
                 input: &InputConfig::default(),
@@ -333,6 +340,7 @@ mod tests {
         let sent = |config: &LauncherConfig, key: &str| {
             let settings = Settings {
                 live_file: None,
+                menu_file: None,
                 graphics: &config.global_graphics,
                 audio: &config.global_audio,
                 input: &config.global_input,

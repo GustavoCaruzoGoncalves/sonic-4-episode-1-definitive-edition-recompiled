@@ -15,7 +15,6 @@
  */
 #include "ppu_recomp.h"
 #include "frame_clock.h"
-#include "settings_menu.h"
 
 #include <atomic>
 #include <chrono>
@@ -122,20 +121,7 @@ SONIC4_UW_HOOK(00149468)
 
     const uint64_t period = step_ns();
     static uint64_t aligned_to;
-    static int paused;
     uint64_t now = now_ns();
-    /* The settings menu freezes the simulation without advancing the clock, so
-     * closing it cannot catch up or skip steps. The draw thread keeps presenting. */
-    if (settings_menu_paused()) {
-        paused = 1;
-        while (settings_menu_paused()) guest_sleep(ctx, 1000000);
-    }
-    if (paused) {
-        paused = 0;
-        clock.started = 0;
-        aligned_to = 0;
-        now = now_ns();
-    }
     uint64_t wait = frame_clock_advance(&clock, now, period);
     const uint64_t swap = g_swap_ns.load(std::memory_order_relaxed);
     if (wait && swap != aligned_to) {

@@ -30,7 +30,8 @@ clear install instructions, and no proprietary files.
 - Button icons of the controller you hold, a performance overlay, and touch controls on Android and Switch.
 - The 12 original achievements, with notifications.
 - An optional online account: progress sync, reviews, comments and the game's own Leaderboards menu.
-- On PC: settings menu inside the game, and the optional Drop Dash and Peel Out.
+- *Recomp Options* in the game's own Help & Options: the launcher's settings [inside the game](docs/RECOMP_OPTIONS.md).
+- On PC: the optional Drop Dash and Peel Out.
 
 Not every feature exists on every platform; see the table in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
@@ -119,7 +120,7 @@ Languages of the launcher and of the game: English, Português (Brasil), Portugu
 - The first import needs a network connection.
 - The Windows build was tested under Wine, not on a Windows PC.
 - Cheaper phones run below 60 FPS; Mali graphics chips were not tested.
-- Drop Dash, Peel Out and the settings menu inside the game are PC only. The Switch version also has no Leaderboards inside the game and no updates from the launcher.
+- Drop Dash and Peel Out are PC only. The Switch version also has no Leaderboards inside the game and no updates from the launcher.
 - The translations to languages the original game did not have were not reviewed by native speakers.
 - Online features use a server run by the project, not PSN. Playing offline needs no account.
 - `.deb`/`.rpm` updates ask for system authorization.

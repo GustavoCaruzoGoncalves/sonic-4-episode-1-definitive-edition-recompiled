@@ -5,6 +5,7 @@ Run again after adding characters to a catalogue (the tests say when):
     python3 l10n/tools/build_fonts.py <folder with the upstream fonts>
 The folder needs NotoSans[wdth,wght].ttf, Montserrat[wght].ttf,
 RussoOne-Regular.ttf and NotoSansCJK-Regular.ttc / NotoSansCJK-Bold.ttc.
+With --cjk after it only the East Asian fonts are built, from the two Noto CJK files.
 Requires fonttools.
 """
 import glob
@@ -34,7 +35,9 @@ def strings(value):
 def used(lang):
     """Every character the catalogue and the trophy texts need in a language."""
     out = set()
-    files = [f"{ROOT}/catalog/{lang}.json", f"{ROOT}/../launcher/data/trophy_{lang}.json"]
+    # The launcher's own texts too: it draws the ones of the options screen inside the game.
+    files = [f"{ROOT}/catalog/{lang}.json", f"{ROOT}/../launcher/data/trophy_{lang}.json",
+             f"{ROOT}/../launcher/locales/{lang}.json"]
     for path in filter(os.path.exists, files):
         for s in strings(json.load(open(path, encoding="utf-8"))):
             out |= set(s)
@@ -61,9 +64,7 @@ def write(font, chars, name):
     print(f"{os.path.getsize(path):>8}  {len(font.getGlyphOrder()):>5} glyphs  {name}")
 
 
-def main():
-    src = sys.argv[1]
-    find = lambda n: next(p for p in glob.glob(f"{glob.escape(src)}/**/*", recursive=True) if p.endswith(n))
+def latin_fonts(find):
     latin = {chr(c) for r in ((0x20, 0x7F), (0xA0, 0x180), (0x400, 0x460)) for c in range(*r)}
     latin |= set("ҐґȘșȚț–—‘’‚“”„•…‹›€™№")
     body = instancer.instantiateVariableFont(TTFont(find("NotoSans[wdth,wght].ttf")), {"wght": 500, "wdth": 100})
@@ -71,6 +72,13 @@ def main():
     ui = instancer.instantiateVariableFont(TTFont(find("Montserrat[wght].ttf")), {"wght": 700})
     write(ui, latin, "ui.ttf")
     write(TTFont(find("RussoOne-Regular.ttf")), latin, "heavy.ttf")
+
+
+def main():
+    src = sys.argv[1]
+    find = lambda n: next(p for p in glob.glob(f"{glob.escape(src)}/**/*", recursive=True) if p.endswith(n))
+    if "--cjk" not in sys.argv:
+        latin_fonts(find)
 
     basic = {chr(c) for r in ((0x20, 0x7F), (0xA0, 0x100)) for c in range(*r)} | set("…–—‘’“”·")
     kana = {chr(c) for c in range(0x3000, 0x3100)} | {chr(c) for c in range(0xFF01, 0xFF60)}

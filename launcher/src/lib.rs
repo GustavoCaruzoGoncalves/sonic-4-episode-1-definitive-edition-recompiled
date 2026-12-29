@@ -14,6 +14,7 @@ pub mod device;
 pub mod diagnostics;
 pub mod gameplay;
 pub mod game_format;
+pub mod game_menu;
 pub mod glyphs;
 pub mod graphics_options;
 pub mod hardware;

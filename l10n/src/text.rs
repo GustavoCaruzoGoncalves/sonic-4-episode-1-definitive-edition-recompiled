@@ -468,7 +468,7 @@ pub fn draw(img: &mut Image, fonts: &Fonts, icons: &Icons, text: &str, s: &Spec)
             && (y as f32) < s.y + s.h - 0.01
     };
     let top = base - cap * set.size;
-    for layer in s.style.layers {
+    for layer in s.style.layers.iter() {
         let mut paint = |m: &Mask, rgb: u32, a: f32| {
             for y in 0..h as i32 {
                 for x in 0..w as i32 {
@@ -518,6 +518,37 @@ pub fn draw(img: &mut Image, fonts: &Fonts, icons: &Icons, text: &str, s: &Spec)
         }
     }
     Fit { condense: set.condense, size: set.size, lines: n, overflow: overflow || tall, left, right, icons: at }
+}
+
+/// `text` cut into lines of at most `width` pixels of the game's textures.
+pub fn lines(fonts: &Fonts, style: &Style, text: &str, width: f32) -> Vec<String> {
+    let set = Setter { fonts, icons: &Icons::new(), style, size: 1.0, condense: 1.0 };
+    let word = |i: &Item| match i {
+        Item::Ch(c) => c.to_string(),
+        Item::Icon(name) => format!("{{{name}}}"),
+    };
+    let cut = set.wrap(text, width);
+    cut.map_or_else(|| vec![text.to_string()], |l| l.iter().map(|l| l.iter().map(word).collect()).collect())
+}
+
+/// One line of text in a picture of its own, `scale` times the size of the game's textures and
+/// `height` pixels high, with the capitals in the middle. `None` when nothing would be seen.
+pub fn line(fonts: &Fonts, style: &Style, text: &str, scale: f32, height: usize) -> Option<Image> {
+    let style = &style.scaled(scale);
+    let icons = Icons::new();
+    let set = Setter { fonts, icons: &icons, style, size: 1.0, condense: 1.0 };
+    let room = 4.0 * scale;
+    let width = set.width(&items(text)).ceil() + 1.0;
+    let mut img = Image::new((width + 2.0 * room) as usize, height);
+    let h = height as f32;
+    let spec = Spec {
+        style, x: 0.0, y: 0.0, w: img.w as f32, h, base: ((h + style.cap) / 2.0).round(), pitch: h, lines: 1,
+        align: Align::Center, middle: false,
+    };
+    draw(&mut img, fonts, &icons, text, &spec);
+    let seen = |x: &usize| (0..img.h).any(|y| img.get(*x, y)[3] > 0);
+    let (from, to) = ((0..img.w).find(seen)?, (0..img.w).rev().find(seen)?);
+    Some(img.crop(from, 0, to + 1 - from, img.h))
 }
 
 fn gradient(stops: &[(f32, u32)], t: f32) -> [f32; 3] {

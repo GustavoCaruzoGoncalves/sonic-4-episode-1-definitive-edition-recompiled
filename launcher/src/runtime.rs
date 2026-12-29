@@ -468,7 +468,8 @@ impl RuntimeController {
             .env("PS3RECOMP_GL_HEIGHT", graphics.height.to_string())
             .env("PS3RECOMP_OVERLAY_CONFIG", paths.perf_overlay_file())
             .env("SONIC4_GLYPHS_CONF", paths.glyphs_file())
-            .env("SONIC4_CONFIG_FILE", paths.config_file());
+            .env("SONIC4_CONFIG_FILE", paths.config_file())
+            .env(crate::game_menu::KEY, crate::game_menu::file(paths));
 
         if graphics.display_mode == DisplayMode::BorderlessFullscreen {
             cmd.env("PS3RECOMP_FULLSCREEN", "1")

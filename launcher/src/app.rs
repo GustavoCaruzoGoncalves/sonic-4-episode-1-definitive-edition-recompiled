@@ -61,6 +61,9 @@ pub struct LauncherApp {
     pub wizard: ImportWizardState,
     pub diag_log_tab: DiagLogTab,
     pub confirm_remove_title: Option<String>,
+    /// Graphics options that wait for the answer in `ui::switch_defaults`.
+    #[cfg(switch)]
+    pub pending_graphics: Option<crate::config::GraphicsConfig>,
     pub toast: Option<ToastMessage>,
 
     pub icon_texture: Option<TextureHandle>,
@@ -76,6 +79,8 @@ pub struct LauncherApp {
     pub auto: crate::auto_graphics::Store,
     pub overlay: crate::perf_overlay::Store,
     pub overlay_preview: Option<perf_overlay::Preview>,
+    /// When the settings file was last written here or read, and when it was looked at.
+    config_seen: std::cell::Cell<(Option<std::time::SystemTime>, Option<Instant>)>,
 }
 
 impl LauncherApp {
@@ -103,6 +108,14 @@ impl LauncherApp {
         }
         let paths = config.effective_paths();
         let _ = paths.ensure_base_dirs();
+        // The game writes what its options screen changes into the folder it runs from.
+        let changed = |p: &AppPaths| std::fs::metadata(p.config_file()).and_then(|m| m.modified()).ok();
+        if changed(&paths) > changed(&default_paths) {
+            let (saved, damaged) = LauncherConfig::load_or_default(&paths.config_file());
+            if damaged.is_none() {
+                crate::game_menu::take_over(&mut config, saved);
+            }
+        }
 
         let logger = AppLogger::new(paths.launcher_logs_dir());
         logger.info(
@@ -183,6 +196,8 @@ impl LauncherApp {
             wizard: ImportWizardState::default(),
             diag_log_tab: DiagLogTab::All,
             confirm_remove_title: None,
+            #[cfg(switch)]
+            pending_graphics: None,
             toast: None,
             icon_texture: None,
             pic1_texture: None,
@@ -196,6 +211,7 @@ impl LauncherApp {
             auto,
             overlay,
             overlay_preview: None,
+            config_seen: Default::default(),
         };
         app.reload_game_artwork(&cc.egui_ctx);
         app.save_config();
@@ -217,6 +233,47 @@ impl LauncherApp {
         if eff_cfg != default_cfg {
             let _ = self.config.save_atomic(&eff_cfg);
         }
+        self.config_seen.set((self.config_time(), Some(Instant::now())));
+    }
+
+    fn config_time(&self) -> Option<std::time::SystemTime> {
+        std::fs::metadata(self.paths.config_file()).and_then(|m| m.modified()).ok()
+    }
+
+    /// Takes over what the options screen inside the game changed.
+    fn follow_the_game(&mut self) {
+        let (seen, looked) = self.config_seen.get();
+        if looked.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
+            return;
+        }
+        let now = self.config_time();
+        self.config_seen.set((now, Some(Instant::now())));
+        if now.is_none() || now == seen {
+            return;
+        }
+        let (saved, damaged) = LauncherConfig::load_or_default(&self.paths.config_file());
+        if damaged.is_some() {
+            return;
+        }
+        crate::game_menu::take_over(&mut self.config, saved);
+        #[cfg(switch)]
+        {
+            self.pending_graphics = None;
+        }
+        self.save_config();
+    }
+
+    /// The options screen inside the game. Without it the game still runs, only without that entry.
+    fn write_game_menu(&self) {
+        crate::game_menu::prepare(
+            &self.paths,
+            &self.config,
+            &self.hardware,
+            &self.runtime,
+            #[cfg(not(switch))]
+            &self.auto,
+            &self.logger,
+        );
     }
 
     pub fn show_toast(&mut self, text: &str, is_error: bool) {
@@ -259,6 +316,8 @@ impl LauncherApp {
             return;
         };
         self.online.game_starting();
+        self.follow_the_game();
+        self.write_game_menu();
         #[cfg(not(switch))]
         {
             let mut variables = crate::auto_graphics::play_variables(
@@ -451,6 +510,10 @@ impl LauncherApp {
     fn handle_back(&mut self, ctx: &egui::Context) {
         let key = ctx.input(|i| i.key_pressed(egui::Key::BrowserBack));
         if !key && !platform::host::take_back() {
+            return;
+        }
+        #[cfg(switch)]
+        if self.pending_graphics.take().is_some() {
             return;
         }
         #[cfg(switch)]
@@ -650,21 +713,7 @@ impl eframe::App for LauncherApp {
         }
 
         let running = self.runtime.is_running();
-        if !running {
-            let path = self.paths.config_file();
-            if path.is_file() {
-                let (cfg, _) = crate::config::LauncherConfig::load_or_default(&path);
-                if cfg.global_graphics != self.config.global_graphics
-                    || cfg.global_audio != self.config.global_audio
-                    || cfg.global_input != self.config.global_input
-                {
-                    self.config.global_graphics = cfg.global_graphics;
-                    self.config.global_audio = cfg.global_audio;
-                    self.config.global_input = cfg.global_input;
-                    self.config.achievements = cfg.achievements;
-                }
-            }
-        }
+        self.follow_the_game();
         self.online.tick(ctx, &self.config, &self.paths, running, &self.logger);
         if let Some((text, is_error)) = self.online.take_toast() {
             self.show_toast(&text, is_error);

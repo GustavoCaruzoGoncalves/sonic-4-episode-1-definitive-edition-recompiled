@@ -23,9 +23,6 @@
 #ifdef PS3RECOMP_AUTO_GRAPHICS
 #include "auto_bench.h"
 #endif
-#ifdef SONIC4_SETTINGS_MENU
-#include "settings_menu.h"
-#endif
 
 /* PAD_CLOCK=flips: PAD_SCRIPT and PAD_STICK times count guest flips instead of
  * wall-clock seconds. A loaded machine runs a title at a third of its usual
@@ -1334,22 +1331,6 @@ skip_inject: ;
         sonic4_lab_pad(&b);
         data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] = b & 0xFF;
         data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] = b >> 8;
-    }
-#endif
-#ifdef SONIC4_SETTINGS_MENU
-    if (port_no == 0) {
-        const u16 mask = (u16)((data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] << 8) |
-                               data->button[CELL_PAD_BTN_OFFSET_DIGITAL1]);
-        settings_menu_pad(mask, (u8)data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_X],
-                          (u8)data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_Y]);
-        if (settings_menu_eat_pad()) {
-            data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] = 0;
-            data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] = 0;
-            data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_X] = 128;
-            data->button[CELL_PAD_BTN_OFFSET_ANALOG_LEFT_Y] = 128;
-            data->button[CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_X] = 128;
-            data->button[CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_Y] = 128;
-        }
     }
 #endif
 

@@ -283,6 +283,10 @@ fn run_play(args: &[String]) -> i32 {
         None => crate::i18n::set_language(&crate::i18n::detect_os_language()),
     }
     let runtime = RuntimeController::new();
+    let hardware = crate::hardware::HardwareReport::detect();
+    let device = crate::device::Device::detect(&hardware, &config.global_graphics.vulkan_device_override);
+    let measured = crate::auto_graphics::Store::load(&paths, device);
+    crate::game_menu::prepare(&paths, &config, &hardware, &runtime, &measured, &logger);
     if let Err(err) = runtime.launch_game(
         &record,
         &config.global_graphics,

@@ -33,7 +33,6 @@
 #include "rsx_prep.h"
 #include "metal_frame_rate.h"
 #include "perf_overlay_host.h"
-#include "settings_menu_host.h"
 #include "../network/trophy_overlay.h"
 
 #include <stddef.h>
@@ -589,7 +588,6 @@ static LRESULT CALLBACK gl_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         s_gl.window_closed = 1;
         return 0;
     case WM_KEYDOWN:
-        if (settings_menu_win32_key(wp, lp, 1)) return 0;
         if (wp == VK_ESCAPE) { s_gl.window_closed = 1; return 0; }
         if (perf_overlay_win32_key(wp, lp)) return 0;
         break;
@@ -3377,7 +3375,6 @@ int rsx_opengl_backend_pump_messages(void)
         if (ev.type == SDL_QUIT) s_gl.window_closed = 1;
         if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_CLOSE)
             s_gl.window_closed = 1;
-        if (settings_menu_sdl_event(&ev)) continue;
         if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE)
             s_gl.window_closed = 1;
         if (ev.type == SDL_KEYDOWN) (void)perf_overlay_sdl_event(&ev);

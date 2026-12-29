@@ -21,7 +21,11 @@ published; `0.9.0-beta.3` existed only in the source and was never released.
 - **Drop Dash, Peel Out and Super Sonic music** (PC). Drop Dash as in Sonic Mania, Peel Out as in Sonic CD, and a choice to
   keep the stage music while Super Sonic. The *Original Game* mode turns all of them off. Results made with the
   new moves do not enter the leaderboards.
-- **Settings menu inside the game** (PC): graphics, sound and gameplay without going back to the launcher.
+- **Recomp Options inside the game**: a new entry in the game's own Help & Options, in the main menu and in the pause menu,
+  with the look, sounds and controls of the original menus. Picture, quality, performance, overlay, sound, controls, gameplay and
+  advanced options, about 70 on PC; each platform shows only what it has. The same settings as the launcher, which follows
+  the changes. Options that need a new start of the game say so.
+- **Switch: a warning before leaving the default graphics**, which are the ones tuned for the console.
 - **Performance overlay**: FPS, frame time, CPU, GPU, memory and temperatures. Shift+F3 on PC, two-finger double tap
   on Android and Switch.
 - **Ultrawide**, from 16:9 to 32:9, showing more of the stage instead of stretching it.

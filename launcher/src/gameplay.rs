@@ -117,18 +117,13 @@ mod tests {
         assert_eq!(c, GameplayConfig::default());
     }
 
-    /// The runtime and the menu inside the game write and read the same names.
+    /// The runtime reads the names written here.
     #[test]
     fn names_match_the_runtime() {
         let runtime = include_str!("../../runtime/common/abilities/abilities.c");
         for (name, value) in [("SONIC4_DROP_DASH", "square"), ("SONIC4_DROP_DASH", "jump"), ("SONIC4_PEEL_OUT", "1"), ("SONIC4_SUPER_MUSIC", "stage")] {
             assert!(runtime.contains(&format!("\"{name}\"")) && runtime.contains(&format!("\"{value}\"")), "{name}={value}");
         }
-        let menu = include_str!("../../runtime/common/settings_menu/settings_menu.c");
-        for value in [DropDash::Off, DropDash::OnSquare, DropDash::OnCross] {
-            assert!(menu.contains(&format!("\"{value:?}\"")), "{value:?}");
-        }
-        assert!(menu.contains("\"global_input.gameplay\""));
     }
 
     #[test]

@@ -16,7 +16,7 @@ pub struct Icons {
     textures: HashMap<(c_int, c_int), Option<TextureHandle>>,
 }
 
-fn style_name(style: c_int) -> String {
+pub fn style_name(style: c_int) -> String {
     let generic = |maker: &str| format!("{maker} ({})", i18n::t("glyphs.generic"));
     match style {
         1 => "Nintendo Switch".into(),
@@ -34,7 +34,7 @@ fn style_name(style: c_int) -> String {
     }
 }
 
-fn touch_name(touch: c_int) -> String {
+pub fn touch_name(touch: c_int) -> String {
     match touch {
         1 => "Nintendo".into(),
         2 => "Xbox".into(),

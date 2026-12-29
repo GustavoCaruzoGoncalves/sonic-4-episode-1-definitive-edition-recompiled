@@ -589,6 +589,24 @@ impl GraphicsConfig {
         self.apply_preset(GraphicsPreset::Balanced);
     }
 
+    /// Every option as after `restore_defaults`. The name of the preset does not count.
+    #[cfg(any(switch, test))]
+    pub fn is_standard(&self) -> bool {
+        let mut standard = self.clone();
+        standard.restore_defaults();
+        standard.clamp();
+        let mut own = self.clone();
+        own.clamp();
+        own.preset = standard.preset;
+        own == standard
+    }
+
+    /// The first step away from the standard options, which the Switch asks about.
+    #[cfg(any(switch, test))]
+    pub fn leaves_standard(&self, after: &Self) -> bool {
+        self.is_standard() && !after.is_standard()
+    }
+
     /// The Switch in the hands or in its dock: the game follows it. Only there `height` is 0.
     pub fn follows_dock(&self) -> bool {
         crate::platform::IS_SWITCH && self.height == 0
@@ -1240,5 +1258,32 @@ dismissed_tag = "v1.2.0"
         assert_eq!(Rpcs3ShaderQuality::Low.env_value(), "low");
         assert_eq!(Rpcs3ShaderQuality::High.env_value(), "high");
         assert_eq!(Rpcs3ShaderQuality::Ultra.env_value(), "ultra");
+    }
+}
+
+#[cfg(test)]
+mod standard_options {
+    use super::*;
+
+    #[test]
+    fn only_the_first_step_away_is_asked_about() {
+        let mut standard = GraphicsConfig::default();
+        standard.restore_defaults();
+        standard.clamp();
+        let one = GraphicsConfig { anisotropic_filter: 16, ..standard.clone() };
+        let two = GraphicsConfig { fps_limit: 30, ..one.clone() };
+        assert!(standard.is_standard());
+        assert!(standard.leaves_standard(&one));
+        assert!(!one.leaves_standard(&two), "already answered");
+        assert!(!one.leaves_standard(&standard), "going back");
+        assert!(standard.leaves_standard(&two), "asked again after going back");
+
+        // The name of the preset and the graphics card do not change how the game runs.
+        let same = GraphicsConfig {
+            preset: GraphicsPreset::Custom,
+            vulkan_device_override: "card".into(),
+            ..standard
+        };
+        assert!(same.is_standard());
     }
 }

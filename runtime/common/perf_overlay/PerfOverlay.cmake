@@ -12,7 +12,6 @@ function(sonic4_perf_overlay target)
         "${SONIC4_PERF_OVERLAY_DIR}/perf_overlay.c"
         "${SONIC4_PERF_OVERLAY_DIR}/perf_overlay_vk.c")
     target_include_directories(${target} PUBLIC "${SONIC4_PERF_OVERLAY_DIR}")
-    target_include_directories(${target} PUBLIC "${SONIC4_PERF_OVERLAY_DIR}/../settings_menu")
     target_include_directories(${target} PRIVATE "${SONIC4_PERF_OVERLAY_DIR}/../frame_timing"
         "${CMAKE_CURRENT_SOURCE_DIR}/external/ps3recomp/libs/font")
 endfunction()

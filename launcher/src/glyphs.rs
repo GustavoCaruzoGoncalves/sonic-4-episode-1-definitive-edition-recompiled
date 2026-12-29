@@ -69,6 +69,17 @@ fn name(text: *const c_char) -> String {
     unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned()
 }
 
+/// Their names in the file.
+pub fn style_key(style: c_int) -> String {
+    // SAFETY: a plain number.
+    name(unsafe { glyph_style_name(style) })
+}
+
+pub fn touch_key(touch: c_int) -> String {
+    // SAFETY: a plain number.
+    name(unsafe { glyph_touch_name(touch) })
+}
+
 impl Look {
     pub fn parse(text: &str) -> Self {
         let value = |key: &str| {

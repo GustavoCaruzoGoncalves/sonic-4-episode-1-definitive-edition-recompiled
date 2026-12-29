@@ -1,5 +1,7 @@
 //! Looks of the game's lettering, measured on the original textures.
 
+use std::borrow::Cow;
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Role {
     Body,
@@ -29,7 +31,21 @@ pub struct Style {
     pub skew: f32,
     /// Horizontal scale before any fitting.
     pub wide: f32,
-    pub layers: &'static [Layer],
+    pub layers: Cow<'static, [Layer]>,
+}
+
+impl Style {
+    /// The same look, `k` times as large.
+    pub fn scaled(&self, k: f32) -> Style {
+        let whole = |v: i32| (v as f32 * k).round() as i32;
+        let layers = self.layers.iter().map(|l| match *l {
+            Shadow(dx, dy, grow, blur, rgb, a) => Shadow(whole(dx), whole(dy), grow * k, blur * k, rgb, a),
+            Glow(grow, blur, rgb, gain) => Glow(grow * k, blur * k, rgb, gain),
+            Outline(grow, rgb) => Outline(grow * k, rgb),
+            Fill(stops) => Fill(stops),
+        });
+        Style { cap: self.cap * k, layers: layers.collect(), ..*self }
+    }
 }
 
 const GOLD: &[(f32, Rgb)] =
@@ -45,7 +61,7 @@ const DROP: Layer = Shadow(3, 3, 1.4, 0.5, 0x000000, 0.92);
 const EDGE: Layer = Outline(1.7, 0x202024);
 
 pub fn style(name: &str) -> Option<Style> {
-    let s = |role, cap, skew, wide, layers| Some(Style { role, cap, skew, wide, layers });
+    let s = |role, cap, skew, wide, layers: &'static [Layer]| Some(Style { role, cap, skew, wide, layers: layers.into() });
     use Role::*;
     const WHITE: Layer = Fill(&[(0.0, 0xffffff)]);
     match name {
