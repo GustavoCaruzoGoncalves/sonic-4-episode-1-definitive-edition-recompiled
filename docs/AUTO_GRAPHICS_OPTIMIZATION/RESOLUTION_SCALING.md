@@ -6,7 +6,7 @@ Níveis: 480, 540, 600, 660, 720, 810, 900, 990, 1080, 1440 e 2160, mais os limi
 
 | | Celular | PC |
 |---|---|---|
-| Mínimo padrão | 540p | 540p |
+| Mínimo padrão | 480p | 480p |
 | Máximo padrão | 1080p | altura da tela (no mínimo 1080p); 2160p em Qualidade |
 
 Os dois limites podem ser mudados no menu.

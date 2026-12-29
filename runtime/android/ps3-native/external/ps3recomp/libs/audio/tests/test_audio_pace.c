@@ -277,11 +277,11 @@ static int smoke(void)
 /* Pulls of four blocks (the Android mixer), device clock off by `num`/1000: once
  * the first dry pull has been answered with a cushion the queue never runs dry
  * again, stays bounded, and no two guest events come closer than 7/8 period. */
-static bool burst_case(uint64_t num)
+static bool burst_case_cushion(uint64_t num, uint32_t cushion_blocks)
 {
     const uint64_t period = AUDIO_PACE_PERIOD_NUM_NS / AUDIO_PACE_PERIOD_DENOM;
     audio_pace_state st; audio_pace_trough tr;
-    audio_pace_init(&st, 1000000000ull); audio_pace_trough_init(&tr);
+    audio_pace_init(&st, 1000000000ull); audio_pace_trough_init_cushion(&tr, cushion_blocks);
     uint64_t now = 1000000000ull, last = 0, dry = 0, refills = 0, pulls = 1;
     const uint64_t pull = period * 4u * num / 1000u, t0 = now;
     uint32_t queue = 0, high = 0;
@@ -294,7 +294,7 @@ static bool burst_case(uint64_t num)
         }
         if (d.action == AUDIO_PACE_ACTION_SLEEP) continue;
         audio_pace_trough_note(&tr, &st, queue);
-        if (!queue) { queue += AUDIO_PACE_REFILL_BLOCKS; refills++; }
+        if (!queue) { queue += cushion_blocks; refills++; }
         queue++; n++;
         if (queue > high) high = queue;
         if (last) CHECK(now - last >= period * 7u / 8u, "block %u after %" PRIu64 " ns", n, now - last);
@@ -302,10 +302,36 @@ static bool burst_case(uint64_t num)
     }
     CHECK(dry == 0, "%" PRIu64 " dry pulls (clock %" PRIu64 ")", dry, num);
     CHECK(refills <= 2, "%" PRIu64 " refills", refills);
-    CHECK(high <= 11, "queue reached %u", high);
+    CHECK(high <= cushion_blocks + 6u, "queue reached %u", high);
     return true;
 }
+static bool burst_case(uint64_t num) { return burst_case_cushion(num, AUDIO_PACE_REFILL_BLOCKS); }
 static bool test_bursts(void) { return burst_case(1000) && burst_case(999) && burst_case(1001); }
+
+/* PS3_AUDIO_BUF_MS: milliseconds of cushion, floored at the default, with the
+ * trough band moved with it so the larger cushion is held, not trimmed away. */
+static bool test_cushion(void)
+{
+    CHECK(audio_pace_cushion_blocks(0) == AUDIO_PACE_REFILL_BLOCKS, "0 ms: %u",
+          audio_pace_cushion_blocks(0));
+    CHECK(audio_pace_cushion_blocks(9) == AUDIO_PACE_REFILL_BLOCKS, "9 ms: %u",
+          audio_pace_cushion_blocks(9));
+    CHECK(audio_pace_cushion_blocks(501) == AUDIO_PACE_REFILL_BLOCKS, "501 ms: %u",
+          audio_pace_cushion_blocks(501));
+    CHECK(audio_pace_cushion_blocks(10) == AUDIO_PACE_REFILL_BLOCKS, "10 ms: %u",
+          audio_pace_cushion_blocks(10));
+    CHECK(audio_pace_cushion_blocks(60) == 11u, "60 ms: %u", audio_pace_cushion_blocks(60));
+    CHECK(audio_pace_cushion_blocks(120) == 22u, "120 ms: %u", audio_pace_cushion_blocks(120));
+    CHECK(audio_pace_cushion_blocks(500) == 93u, "500 ms: %u", audio_pace_cushion_blocks(500));
+    audio_pace_trough tr;
+    audio_pace_trough_init_cushion(&tr, AUDIO_PACE_REFILL_BLOCKS);
+    CHECK(tr.lo == AUDIO_PACE_TROUGH_LO && tr.hi == AUDIO_PACE_TROUGH_HI, "default band %u..%u", tr.lo, tr.hi);
+    audio_pace_trough_init_cushion(&tr, 11u);
+    CHECK(tr.lo == 5u && tr.hi == 7u, "11-block band %u..%u", tr.lo, tr.hi);
+    audio_pace_trough_init_cushion(&tr, 22u);
+    CHECK(tr.lo == 16u && tr.hi == 18u, "22-block band %u..%u", tr.lo, tr.hi);
+    return burst_case_cushion(1000, 11u) && burst_case_cushion(999, 22u);
+}
 
 int main(int argc, char** argv)
 {
@@ -314,7 +340,7 @@ int main(int argc, char** argv)
         { "steady", test_steady }, { "cold", test_cold }, { "slower", test_slower },
         { "faster", test_faster }, { "faster_pairs", test_faster_pairs }, { "stall", test_stall },
         { "nodevice", test_nodevice }, { "bounds", test_bounds },
-        { "bursts", test_bursts },
+        { "bursts", test_bursts }, { "cushion", test_cushion },
     };
     int failed = 0;
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
