@@ -5,7 +5,7 @@ The runtime sources are the Android ones, unchanged: __ANDROID__ selects the pat
 for a small AArch64 processor, and include/ and src/ stand in for bionic. GCC compiles
 everything except the lifted PPU code, whose slow paths need Clang's preserve_all.
 """
-import argparse, json, subprocess, sys
+import hashlib, argparse, json, subprocess, sys
 from pathlib import Path
 
 p = argparse.ArgumentParser()
@@ -178,7 +178,9 @@ if a.repeat_draws:
 # Touch controls: the Android pictures in one, and the two small shaders.
 touch = gen / "touch"; touch.mkdir(exist_ok=True)
 run(here / "touch/make_atlas.py", here.parents[1] / "android/app/src/main/res/raw", touch / "atlas.bin")
-(touch / "atlas.s").write_text(f'.section .rodata.nx_touch_atlas,"a"\n.balign 16\n.global nx_touch_atlas\nnx_touch_atlas:\n.incbin "{touch}/atlas.bin"\n')
+# The sum is there so that new pictures change this file too: ninja does not see what .incbin reads.
+atlas_sum = hashlib.sha256((touch / "atlas.bin").read_bytes()).hexdigest()
+(touch / "atlas.s").write_text(f'/* {atlas_sum} */\n.section .rodata.nx_touch_atlas,"a"\n.balign 16\n.global nx_touch_atlas\nnx_touch_atlas:\n.incbin "{touch}/atlas.bin"\n')
 run(here / "touch/make_strings.py", here.parents[1] / "android/app/src/main/res", touch / "nx_touch_strings.h")
 for stage in ("vert", "frag"):
     subprocess.run(["glslangValidator", "-V", "--vn", f"kTouch_{stage}", "-o", touch / f"{stage}.h", here / f"touch/shaders/touch.{stage}"], check=True, stdout=subprocess.DEVNULL)
