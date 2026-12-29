@@ -7,7 +7,6 @@ use crate::config::LauncherConfig;
 use crate::logging::{AppLogger, LogCategory};
 use crate::paths::AppPaths;
 use crate::platform::prepared;
-use crate::trophies;
 use crate::ui::online::Screens;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
@@ -318,15 +317,16 @@ impl Online {
             move |cancel| {
                 let playing = || playing.load(Ordering::SeqCst);
                 let outcome = sync::synchronize(&client, cancel, &game.save(), mode, &playing)?;
-                let unlocks: Vec<_> = trophies::load_progress(&game.prepared)
-                    .unlocked
-                    .values()
-                    .map(|u| UnlockClaim { id: u.id, unlocked_at: u.timestamp as i64 })
-                    .collect();
+                let data = prepared::state_dir(&game.prepared).join("gamedata");
+                let unlocks = sonic4_online_client::trophies::claims(&data);
                 // The save is what matters; achievements go again next time if this fails.
                 let achievements = client.sync_achievements(cancel, unlocks).ok();
                 if let Some(list) = &achievements {
                     cache::put(&client, cache::Scope::Private, "achievements", list);
+                    // Earned on another device: the game must not give them again. It writes the same file while it runs.
+                    if !playing() {
+                        let _ = sonic4_online_client::trophies::bring(&data, list);
+                    }
                 }
                 Ok(SyncResult { outcome, achievements })
             },

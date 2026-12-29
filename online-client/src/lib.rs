@@ -12,6 +12,7 @@ pub mod results;
 pub mod session;
 pub mod sync;
 pub mod task;
+pub mod trophies;
 
 pub use http::{Client, Connection, Error};
 pub use sonic4_online_contracts as contracts;
