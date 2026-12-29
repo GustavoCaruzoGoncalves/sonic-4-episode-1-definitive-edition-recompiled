@@ -1,0 +1,15 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Sonic the Hedgehog 4: Episode I",
+  "wikidata": "Q1194033",
+  "system": "PS3",
+  "type": "recomp",
+  "original": { "region": "Europe", "revision": "1.00", "serial": "NPEB00153" },
+  "project": "Sonic 4: Episode I Recompiled",
+  "status": "released",
+  "targets": ["Windows", "Linux", "Android", "Switch"],
+  "toolchain": "ps3recomp",
+  "approach": "Static recompilation of the PowerPC and SPU code to C++, with native Vulkan and OpenGL renderers",
+  "launchers": [{ "path": "recomplauncher.json" }],
+  "help": ["Reports from Windows PCs", "Reports from Android devices with Mali graphics", "Review of the translations by native speakers"]
+}
