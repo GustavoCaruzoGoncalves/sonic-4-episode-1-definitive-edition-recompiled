@@ -133,6 +133,7 @@ pub fn commit(updates: &Path, files: &[String]) -> Result<(), String> {
         let mut f = File::create(&new)?;
         writeln!(f, "{}\nend", files.join("\n"))?;
         f.sync_all()?;
+        drop(f); // the console refuses to rename a file that is open
         fs::rename(new, updates.join(LIST))
     };
     write().map_err(failed)

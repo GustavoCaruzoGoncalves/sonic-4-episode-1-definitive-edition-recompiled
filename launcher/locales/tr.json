@@ -737,7 +737,7 @@
   "graphics.scene_auto_720": "Otomatik bu cihazda 720p kullanır: GPU'nun BC doku desteği yok.",
   "graphics.scene_auto_native": "Otomatik bu cihazda tam çözünürlük kullanır.",
   "hardware.vk_lib_android": "Vulkan sürücüsü (libvulkan.so) bu cihazda yüklenemedi.",
-  "updates.install_android": "İndirme doğrulandı. Kurulumu Android penceresinde onaylayın; bitince uygulama yeniden başlar.",
+  "updates.android_confirm": "İndirme doğrulandı. Kurulumu Android penceresinde onaylayın; bitince uygulama yeniden başlar.",
   "android.vulkan_failed_title": "Vulkan kullanılamıyor",
   "android.vulkan_failed": "Bu uygulama ve oyun yalnızca Vulkan ile çizim yapar ve bu cihaz onu başlatamadı. Bir sistem güncellemesi daha yeni bir grafik sürücüsü içerebilir.",
   "updates.bad_signature": "Güncelleme farklı bir anahtarla imzalanmış, Android bunu reddeder. Yüklü uygulama korundu.",

@@ -737,7 +737,7 @@
   "graphics.scene_auto_720": "此设备的 GPU 不支持 BC 纹理，因此自动模式使用 720p。",
   "graphics.scene_auto_native": "在此设备上自动模式使用完整分辨率。",
   "hardware.vk_lib_android": "无法在此设备上加载 Vulkan 驱动（libvulkan.so）。",
-  "updates.install_android": "下载已验证。请在 Android 对话框中确认安装；完成后应用会重新启动。",
+  "updates.android_confirm": "下载已验证。请在 Android 对话框中确认安装；完成后应用会重新启动。",
   "android.vulkan_failed_title": "Vulkan 不可用",
   "android.vulkan_failed": "本应用和游戏只使用 Vulkan 绘制，但此设备无法启动它。系统更新可能包含更新的图形驱动。",
   "updates.bad_signature": "更新使用了不同的密钥签名，Android 会拒绝安装。已保留当前应用。",

@@ -737,7 +737,7 @@
   "graphics.scene_auto_720": "이 기기의 GPU는 BC 텍스처를 지원하지 않아 자동 설정은 720p를 사용합니다.",
   "graphics.scene_auto_native": "이 기기에서 자동 설정은 전체 해상도를 사용합니다.",
   "hardware.vk_lib_android": "이 기기에서 Vulkan 드라이버(libvulkan.so)를 불러올 수 없습니다.",
-  "updates.install_android": "다운로드를 확인했습니다. Android 대화상자에서 설치를 승인하세요. 완료되면 앱이 다시 시작됩니다.",
+  "updates.android_confirm": "다운로드를 확인했습니다. Android 대화상자에서 설치를 승인하세요. 완료되면 앱이 다시 시작됩니다.",
   "android.vulkan_failed_title": "Vulkan을 사용할 수 없습니다",
   "android.vulkan_failed": "이 앱과 게임은 Vulkan으로만 화면을 그리지만 이 기기에서 시작하지 못했습니다. 시스템 업데이트에 새 그래픽 드라이버가 포함될 수 있습니다.",
   "updates.bad_signature": "업데이트가 다른 키로 서명되어 Android에서 거부됩니다. 설치된 앱은 그대로 유지됩니다.",

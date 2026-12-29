@@ -737,7 +737,7 @@
   "graphics.scene_auto_720": "A opção automática usa 720p neste aparelho: a GPU não tem suporte a texturas BC.",
   "graphics.scene_auto_native": "A opção automática usa a resolução total neste aparelho.",
   "hardware.vk_lib_android": "O driver Vulkan (libvulkan.so) não pôde ser carregado neste aparelho.",
-  "updates.install_android": "Download verificado. Confirme a instalação na janela do Android; o app reinicia ao terminar.",
+  "updates.android_confirm": "Download verificado. Confirme a instalação na janela do Android; o app reinicia ao terminar.",
   "android.vulkan_failed_title": "O Vulkan não está disponível",
   "android.vulkan_failed": "Este app e o jogo desenham somente com Vulkan, e este aparelho não conseguiu iniciá-lo. Uma atualização do sistema pode trazer um driver gráfico mais novo.",
   "updates.bad_signature": "A atualização está assinada com outra chave e o Android a recusaria. O app instalado foi mantido.",

@@ -179,8 +179,8 @@ pub fn inspect_and_extract_tar_gz(
     let text = String::from_utf8_lossy(&listing.stdout);
     let mut planned: Vec<PackageFile> = Vec::new();
     for raw in text.lines() {
-        let raw_name = raw.trim().trim_end_matches('/').replace('\\', "/");
-        if raw_name.is_empty() {
+        let raw_name = raw.trim().replace('\\', "/");
+        if raw_name.is_empty() || raw_name.ends_with('/') {
             continue;
         }
         // Portable archives wrap files in a single top-level directory.
@@ -189,9 +189,6 @@ pub fn inspect_and_extract_tar_gz(
             .map(|(_, rest)| rest)
             .filter(|rest| !rest.is_empty())
             .unwrap_or(raw_name.as_str());
-        if relative.is_empty() || raw_name.ends_with('/') {
-            continue;
-        }
         let canonical = validate_entry_name(relative)?;
         if planned.iter().any(|p| p.relative == canonical) {
             return Err(ArchiveError(crate::i18n::tf(
@@ -310,6 +307,9 @@ fn canonicalize_allowed(relative: &str) -> Option<String> {
     if lower == "install-kind.json" {
         return Some("install-kind.json".to_string());
     }
+    if lower == "recomplauncher.json" {
+        return Some("recomplauncher.json".to_string());
+    }
     if lower == "check-deps.sh" {
         return Some("check-deps.sh".to_string());
     }
@@ -317,16 +317,11 @@ fn canonicalize_allowed(relative: &str) -> Option<String> {
         return Some(RUNTIME_EXE.to_string());
     }
     if let Some(rest) = lower.strip_prefix("runtime/") {
-        if rest.contains('/') || !rest.ends_with(".dll") {
-            return None;
-        }
-        if !file_token_ok(rest.trim_end_matches(".dll")) {
+        let stem = rest.strip_suffix(".dll").or_else(|| rest.strip_suffix(".so"))?;
+        if rest.contains('/') || !file_token_ok(stem) {
             return None;
         }
         let original_name = relative.rsplit('/').next().unwrap_or(rest);
-        if !original_name.to_ascii_lowercase().ends_with(".dll") {
-            return None;
-        }
         return Some(format!("Runtime/{original_name}"));
     }
     if let Some(rest) = lower.strip_prefix("licenses/") {
@@ -426,6 +421,44 @@ mod tests {
         let path = dir.join(name);
         write_test_zip(&path, entries).unwrap();
         path
+    }
+
+    /// The files that `scripts/package-linux.sh` and `scripts/package-windows.sh` put in a package.
+    #[test]
+    fn every_file_of_a_real_package_is_accepted() {
+        for name in [
+            "README.txt", "version.json", "install-kind.json", "recomplauncher.json", "check-deps.sh",
+            "Sonic4RecompLauncher", "Runtime/ps3-native", "Runtime/libsonic4_online.so",
+            "Runtime/sonic4_online.dll", "Runtime/spirv-cross-c-shared.dll", "LICENSES/Inter-OFL.txt",
+            "LICENSES/THIRD_PARTY_NOTICES.md",
+        ] {
+            assert!(validate_entry_name(name).is_ok(), "{name}");
+        }
+        assert!(validate_entry_name("Runtime/sub/x.so").is_err());
+        assert!(validate_entry_name("evil.so").is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn portable_tar_with_its_folder_entries_is_accepted() {
+        let dir = std::env::temp_dir().join(format!("s4-tar-{}", std::process::id()));
+        let top = dir.join("Sonic4-Portable");
+        fs::create_dir_all(top.join("Runtime")).unwrap();
+        for f in ["Sonic4RecompLauncher", "Runtime/ps3-native", "Runtime/libsonic4_online.so"] {
+            fs::write(top.join(f), b"x").unwrap();
+        }
+        let tar = dir.join("p.tar.gz");
+        let ok = std::process::Command::new("tar")
+            .args(["-czf", &tar.to_string_lossy(), "-C", &dir.to_string_lossy(), "Sonic4-Portable"])
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let files = inspect_and_extract_tar_gz(&tar, &dir.join("staging"), "1.0.0").unwrap();
+        assert_eq!(files.len(), 3);
+        if let Some(real) = std::env::var_os("SONIC4_PORTABLE_TAR") {
+            inspect_and_extract_tar_gz(Path::new(&real), &dir.join("staging"), "1.0.0").unwrap();
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

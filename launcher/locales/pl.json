@@ -737,7 +737,7 @@
   "graphics.scene_auto_720": "Tryb automatyczny używa na tym urządzeniu 720p: GPU nie obsługuje tekstur BC.",
   "graphics.scene_auto_native": "Tryb automatyczny używa na tym urządzeniu pełnej rozdzielczości.",
   "hardware.vk_lib_android": "Nie udało się wczytać sterownika Vulkan (libvulkan.so) na tym urządzeniu.",
-  "updates.install_android": "Pobieranie zweryfikowane. Potwierdź instalację w oknie Androida; potem aplikacja uruchomi się ponownie.",
+  "updates.android_confirm": "Pobieranie zweryfikowane. Potwierdź instalację w oknie Androida; potem aplikacja uruchomi się ponownie.",
   "android.vulkan_failed_title": "Vulkan jest niedostępny",
   "android.vulkan_failed": "Ta aplikacja i gra rysują wyłącznie przez Vulkan, a na tym urządzeniu nie udało się go uruchomić. Aktualizacja systemu może zawierać nowszy sterownik graficzny.",
   "updates.bad_signature": "Aktualizacja jest podpisana innym kluczem i Android by ją odrzucił. Zainstalowana aplikacja została zachowana.",

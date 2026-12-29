@@ -737,7 +737,7 @@
   "graphics.scene_auto_720": "Automatic uses 720p on this device: its GPU has no BC texture support.",
   "graphics.scene_auto_native": "Automatic uses full resolution on this device.",
   "hardware.vk_lib_android": "The Vulkan driver (libvulkan.so) could not be loaded on this device.",
-  "updates.install_android": "Download verified. Confirm the installation in the Android dialog; the app restarts when it finishes.",
+  "updates.android_confirm": "Download verified. Confirm the installation in the Android dialog; the app restarts when it finishes.",
   "android.vulkan_failed_title": "Vulkan is not available",
   "android.vulkan_failed": "This app and the game draw only with Vulkan, and this device could not start it. A system update may include a newer graphics driver.",
   "updates.bad_signature": "The update is signed with a different key, so Android would refuse it. The installed app was kept.",

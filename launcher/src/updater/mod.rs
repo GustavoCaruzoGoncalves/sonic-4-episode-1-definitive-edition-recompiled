@@ -368,7 +368,7 @@ impl UpdateController {
                             // The user may still decline in the system dialog, so offer it again.
                             guard.snapshot.status = UpdateStatus::UpdateAvailable;
                             guard.snapshot.status_line = crate::i18n::t("updates.available_line");
-                            guard.snapshot.detail = crate::i18n::t("updates.install_android");
+                            guard.snapshot.detail = crate::i18n::t("updates.android_confirm");
                             guard.snapshot.progress = None;
                         } else {
                             guard.snapshot.detail = crate::i18n::t("updates.install_close");

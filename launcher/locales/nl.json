@@ -737,7 +737,7 @@
   "graphics.scene_auto_720": "Automatisch gebruikt 720p op dit apparaat: de GPU ondersteunt geen BC-texturen.",
   "graphics.scene_auto_native": "Automatisch gebruikt de volledige resolutie op dit apparaat.",
   "hardware.vk_lib_android": "Het Vulkan-stuurprogramma (libvulkan.so) kon niet worden geladen op dit apparaat.",
-  "updates.install_android": "Download geverifieerd. Bevestig de installatie in het Android-venster; daarna start de app opnieuw.",
+  "updates.android_confirm": "Download geverifieerd. Bevestig de installatie in het Android-venster; daarna start de app opnieuw.",
   "android.vulkan_failed_title": "Vulkan is niet beschikbaar",
   "android.vulkan_failed": "Deze app en het spel tekenen alleen met Vulkan, en dit apparaat kon het niet starten. Een systeemupdate kan een nieuwer grafisch stuurprogramma bevatten.",
   "updates.bad_signature": "De update is met een andere sleutel ondertekend en Android zou die weigeren. De geïnstalleerde app is behouden.",
