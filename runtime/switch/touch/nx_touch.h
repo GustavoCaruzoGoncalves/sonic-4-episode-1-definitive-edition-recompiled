@@ -30,9 +30,10 @@ typedef struct {
 } nx_touch_input;
 typedef struct { unsigned buttons; uint8_t lx, ly; int pulse, swallow_pad; } nx_touch_output;
 typedef struct { float x, y, w, h; uint8_t image, r, g, b, a; uint16_t u, v, uw, vh; } nx_touch_sprite;    /* centre and size, 1280x720 */
-/* The picture: the images in cells of 256 at the top left, a disc and the texts around
- * them, and below NX_TOUCH_TEXT_H single letters for the controller options. */
-enum { NX_TOUCH_ATLAS_W = 1024, NX_TOUCH_TEXT_H = 1536, NX_TOUCH_ATLAS_H = 2048, NX_TOUCH_ICONS = 768, NX_TOUCH_DISC = 64 };
+/* The picture: the images in cells of 256 at the top left, a disc, the HUD button in cells
+ * of 128 and the texts around them, and below NX_TOUCH_TEXT_H single letters for the controller options. */
+enum { NX_TOUCH_ATLAS_W = 1024, NX_TOUCH_TEXT_H = 1536, NX_TOUCH_ATLAS_H = 2048, NX_TOUCH_ICONS = 768, NX_TOUCH_DISC = 64, NX_TOUCH_HUD = 128 };
+enum { NX_HUD_CLASSIC, NX_HUD_DARK, NX_HUD_LIGHT };                    /* looks of the HUD button */
 typedef struct { uint16_t u, v, w, h; } nx_touch_label;
 enum { NX_L_TITLE, NX_L_LAYOUT, NX_L_DPAD, NX_L_ANALOG, NX_L_JUMP, NX_L_ACTION, NX_L_BACK, NX_L_PAUSE, NX_L_SUPER,     /* the seven names in the order of the controls */
        NX_L_ALL, NX_L_ALL_END, NX_L_ONE, NX_L_ONE_END, NX_L_EDIT, NX_L_HINT, NX_L_RESET, NX_L_DONE, NX_L_TEXTS,
@@ -46,6 +47,8 @@ const nx_touch_config* nx_touch_current(void);
 nx_touch_output nx_touch_update(const nx_touch_input* in);
 int  nx_touch_wants_pads(void);                                     /* 1 once after the player asked for the controller options */
 int  nx_touch_changed(void);                                        /* 1 once after the player changed something to save */
+void nx_touch_picture(uint8_t* rg, const uint8_t* atlas);             /* the file of make_atlas.py into the picture */
+void nx_touch_hud_look(int look);
 void nx_touch_labels(const nx_touch_label labels[NX_L_ROOM]);          /* where the texts are in the picture; before that there is no HUD button */
 int  nx_touch_sprites(nx_touch_sprite* out, int room);              /* any thread */
 #ifdef __cplusplus

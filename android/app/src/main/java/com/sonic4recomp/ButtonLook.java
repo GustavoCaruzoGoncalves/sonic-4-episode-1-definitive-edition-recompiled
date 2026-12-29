@@ -41,6 +41,11 @@ final class ButtonLook {
             {R.raw.pad_generic_dpad, R.raw.pad_generic_stick, R.raw.pad_generic_jump, R.raw.pad_generic_action,
                     R.raw.pad_generic_back, R.raw.pad_generic_pause, R.raw.pad_generic_super},
     };
+    /** The HUD button by design: as it is, and while the buttons are being arranged. */
+    private static final int[][] HUD = {
+            {R.raw.hud_classic, R.raw.hud_classic_done}, {R.raw.hud_dark, R.raw.hud_dark_done}, {R.raw.hud_dark, R.raw.hud_dark_done},
+            {R.raw.hud_light, R.raw.hud_light_done}, {R.raw.hud_dark, R.raw.hud_dark_done},
+    };
     /** Pictures of the last design asked for: one design at a time is on the screen. */
     private static final SparseArray<Bitmap> pictures = new SparseArray<>();
     private static int picturesOf = -1;
@@ -76,7 +81,14 @@ final class ButtonLook {
     /** Picture of an on-screen button; null when it is drawn by hand (the classic back arrow). */
     static Bitmap picture(Context context, int design, int id) {
         if (design < 0 || design >= PICTURES.length || id < 1 || id > PICTURES[design].length) return null;
-        int resource = PICTURES[design][id - 1];
+        return bitmap(context, design, PICTURES[design][id - 1]);
+    }
+
+    static Bitmap hud(Context context, int design, boolean editing) {
+        return bitmap(context, design, HUD[design < 0 || design >= HUD.length ? CLASSIC : design][editing ? 1 : 0]);
+    }
+
+    private static Bitmap bitmap(Context context, int design, int resource) {
         if (resource == 0) return null;
         if (design != picturesOf) {
             pictures.clear();
@@ -86,7 +98,7 @@ final class ButtonLook {
         if (bitmap == null) {
             Resources resources = context.getApplicationContext().getResources();
             bitmap = BitmapFactory.decodeResource(resources, resource);
-            if (bitmap == null) Log.e(TAG, "no picture for design " + design + " control " + id);
+            if (bitmap == null) Log.e(TAG, "no picture for design " + design + " resource " + resource);
             else pictures.put(resource, bitmap);
         }
         return bitmap;

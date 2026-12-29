@@ -188,6 +188,19 @@ void nx_touch_labels(const nx_touch_label labels[NX_L_ROOM])
     memcpy(s_label, labels, sizeof s_label);
     pthread_mutex_unlock(&s_lock);
 }
+void nx_touch_picture(uint8_t* rg, const uint8_t* atlas)
+{
+    enum { ROW = NX_TOUCH_ATLAS_W * 2, U = NX_TOUCH_ICONS, HUDS = 2 * NX_TOUCH_HUD };
+    for (int y = 0; y < U; ++y, atlas += U * 2) memcpy(rg + y * ROW, atlas, U * 2);
+    for (int y = 0; y < 3 * NX_TOUCH_HUD; ++y, atlas += HUDS * 2) memcpy(rg + (NX_TOUCH_DISC + y) * ROW + U * 2, atlas, HUDS * 2);
+}
+static int s_hud_look;
+void nx_touch_hud_look(int look)
+{
+    pthread_mutex_lock(&s_lock);
+    s_hud_look = look;
+    pthread_mutex_unlock(&s_lock);
+}
 enum { NOTHING, LAYOUT, ALL, ONE_LESS, ONE_MORE, ONE, EDIT, RESET, DONE, PADS };
 typedef struct { float x, y, w, h; } area;
 static const area HUD_AT = { 14, 40, 76, 76 }, PANEL_AT = { 320, 14, 640, 692 };
@@ -201,7 +214,6 @@ static int in_area(area a, float x, float y) { return x >= a.x && x < a.x + a.w 
 #define LIGHT  0x78AEFF
 #define TEXT   0xF1F4FC
 #define DIM    0xABB7D4
-#define GOLD   0xFFD740
 
 static void piece(float x, float y, float w, float h, unsigned rgb, int a, nx_touch_label p)
 {
@@ -245,10 +257,13 @@ static void slider(area b, int value)
 }
 static void hud(void)
 {
-    const int label = s_c.edit ? NX_L_HUD_DONE : NX_L_HUD;
+    enum { C = NX_TOUCH_HUD, FAINT = 90 };              /* never too faint to be found again */
     if (!s_label[NX_L_HUD].w || s.panel) return;
-    box(HUD_AT, 0, s_c.edit ? 0x8A5A00 : 0x16213A, s_c.edit ? 0xDD : 0xAA);
-    centred(label, HUD_AT, GOLD);
+    int held = 0;
+    for (int i = 0; i < 16; ++i) held |= s.finger[i].used && s.finger[i].control == HUD;
+    const float size = HUD_AT.w * (held ? 0.94f : 1.0f), off = (HUD_AT.w - size) / 2;
+    piece(HUD_AT.x + off, HUD_AT.y + off, size, size, s_c.edit ? 0xFFE664 : 0xFFFFFF, s_c.edit ? 255 : s_c.opacity < FAINT ? FAINT : s_c.opacity,
+          (nx_touch_label){ (uint16_t)(NX_TOUCH_ICONS + (s_c.edit ? C : 0)), (uint16_t)(NX_TOUCH_DISC + s_hud_look * C), C, C });
 }
 static void panel(void)
 {

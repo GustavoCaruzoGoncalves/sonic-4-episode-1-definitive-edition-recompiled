@@ -13,7 +13,7 @@
 #define ICONS ((uint32_t)NX_TOUCH_ICONS)
 #define AW ((uint32_t)NX_TOUCH_ATLAS_W)
 #define AH ((uint32_t)NX_TOUCH_ATLAS_H)
-extern const unsigned char nx_touch_atlas[];     /* ICONS * ICONS * 2 */
+extern const unsigned char nx_touch_atlas[];     /* make_atlas.py */
 int nx_touch_fonts(nx_font* out, int room, const char** language);      /* nx_input.cpp */
 #define FNS(X) X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(BindImageMemory) X(CreateImageView) X(DestroyImageView) \
     X(CreateBuffer) X(DestroyBuffer) X(GetBufferMemoryRequirements) X(BindBufferMemory) X(AllocateMemory) X(FreeMemory) X(MapMemory) \
@@ -85,7 +85,7 @@ static int picture(void)
         vk.MapMemory(s.dev, s.buf_mem, 0, VK_WHOLE_SIZE, 0, &p)) return 0;
     s.pixels = p;
     memset(p, 0, AW * AH * 2u);
-    for (uint32_t y = 0; y < ICONS; ++y) memcpy((unsigned char*)p + y * AW * 2u, nx_touch_atlas + y * ICONS * 2u, ICONS * 2u);
+    nx_touch_picture(p, nx_touch_atlas);
     {
         nx_font fonts[6];
         nx_touch_label labels[NX_L_ROOM] = { 0 };
@@ -141,6 +141,7 @@ static void redraw(int design)
             }
         }
     }
+    nx_touch_hud_look(design == GTOUCH_CLASSIC ? NX_HUD_CLASSIC : design == GTOUCH_PLAYSTATION ? NX_HUD_LIGHT : NX_HUD_DARK);
     s.design = design;
     s.uploaded = 0;
 }

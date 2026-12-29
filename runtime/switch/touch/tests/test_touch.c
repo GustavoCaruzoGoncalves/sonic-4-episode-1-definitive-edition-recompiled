@@ -19,7 +19,7 @@ int main(void)
 {
     const float JX = 0.88f * 1280, JY = 0.72f * 720, DX = 0.14f * 1280, DY = 0.72f * 720;
     nx_touch_label labels[NX_L_ROOM]; for (int i = 0; i < NX_L_ROOM; ++i) labels[i] = (nx_touch_label){ 0, 768, 40, 20 };
-    reset(); nx_touch_start(&c); go(16); OK(pieces() == 0); nx_touch_labels(labels); go(16); OK(pieces() > 1);
+    reset(); nx_touch_start(&c); go(16); OK(pieces() == 0); nx_touch_labels(labels); go(16); OK(pieces() == 1);
     reset(); c.haptic = 1; nx_touch_start(&c); go(16);
     OK(seen() == 6);                                                    /* d-pad and five buttons */
     /* Direction and jump together, whichever finger lifts first. */

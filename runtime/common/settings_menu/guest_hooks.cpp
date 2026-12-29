@@ -268,11 +268,7 @@ constexpr float EDGE = -160;
 /* What a wider picture gains on each side, and how far the title and the help go with its
  * left edge, as the game's own do. */
 float beyond() { return ultrawide_layout().ui_extra; }
-float to_left()
-{
-    const dl_layout l = ultrawide_layout();
-    return l.ui_extra > 0 ? l.ui_inset_l - l.ui_extra : 0;
-}
+float to_left() { return -ultrawide_layout().ui_extra; }
 
 bool available()
 {

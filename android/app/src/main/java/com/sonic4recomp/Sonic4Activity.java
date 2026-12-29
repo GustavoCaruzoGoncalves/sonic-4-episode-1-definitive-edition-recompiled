@@ -14,7 +14,6 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.view.DisplayCutout;
 import android.view.Display;
-import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -26,8 +25,8 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.ImageView;
 import android.widget.RelativeLayout;
-import android.widget.TextView;
 
 import org.libsdl.app.SDLActivity;
 
@@ -43,6 +42,7 @@ import java.util.Scanner;
  */
 public class Sonic4Activity extends SDLActivity {
     static final String ACTION_STOP = "com.sonic4recomp.STOP_GAME";
+    private static final int HUD_MIN_OPACITY = 90;
     private static final int SETTINGS_BUTTON_SIZE_DP = 44;
     /** Right edge of that button, with a little room. */
     static final int SETTINGS_BUTTON_END_DP = 8 + SETTINGS_BUTTON_SIZE_DP + 4;
@@ -52,6 +52,7 @@ public class Sonic4Activity extends SDLActivity {
     private BroadcastReceiver powerReceiver;
     private AlertDialog menu;
     private PerfOverlay overlay;
+    private ImageView hudButton;
 
     @Override
     protected String[] getLibraries() {
@@ -183,12 +184,9 @@ public class Sonic4Activity extends SDLActivity {
     private void addSettingsButton(ViewGroup root) {
         int sizeDp = SETTINGS_BUTTON_SIZE_DP;
         int sizePx = (int) (sizeDp * getResources().getDisplayMetrics().density);
-        TextView btn = new TextView(this);
-        btn.setText("HUD");
-        btn.setTextColor(0xFFFFD740);
-        btn.setTextSize(11);
-        btn.setGravity(Gravity.CENTER);
-        btn.setBackgroundColor(0xAA16213A);
+        ImageView btn = new ImageView(this);
+        hudButton = btn;
+        updateHudButton();
         btn.setElevation(8);
         RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(sizePx, sizePx);
         lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
@@ -206,13 +204,31 @@ public class Sonic4Activity extends SDLActivity {
                 TouchControlsConfig cfg = sControlsView.getConfig();
                 cfg.editEnabled = editing;
                 cfg.save(Sonic4Activity.this);
-                btn.setText(editing ? "DONE" : "HUD");
-                btn.setBackgroundColor(editing ? 0xDD8A5A00 : 0xAA16213A);
+                updateHudButton();
                 sControlsView.saveConfig();
             }
             return true;
         });
+        btn.setOnTouchListener((v, event) -> {     // smaller while held, as the other buttons
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) pressHud(v, 0.94f);
+            else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) pressHud(v, 1f);
+            return false;
+        });
         root.addView(btn);
+    }
+
+    private static void pressHud(View button, float scale) {
+        button.setScaleX(scale);
+        button.setScaleY(scale);
+    }
+
+    /** The HUD button in the design and opacity of the others, but never too faint to be found again. */
+    private void updateHudButton() {
+        if (hudButton == null || sControlsView == null) return;
+        boolean editing = sControlsView.isEditMode();
+        hudButton.setImageBitmap(ButtonLook.hud(this, sControlsView.getDesign(), editing));
+        hudButton.setImageAlpha(editing ? 255 : Math.max(HUD_MIN_OPACITY, sControlsView.getGlobalOpacity()));
     }
 
     public static TouchControlsView getControlsView() {
@@ -225,6 +241,7 @@ public class Sonic4Activity extends SDLActivity {
         applyImmersive();
         applyDisplayMode();
         if (sControlsView != null) sControlsView.invalidate();
+        updateHudButton();
         if (overlay != null) {
             overlay.updateInsets();   // the buttons may have been moved
             overlay.resume();

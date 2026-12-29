@@ -33,7 +33,8 @@ published; `0.9.0-beta.3` existed only in the source and was never released.
 - **Frame limits** from 30 to 240, custom or none.
 - **Button icons of your controller** in the game: Xbox, PlayStation, Nintendo, keyboard and others, detected or chosen
   among 11 styles.
-- **Five designs of touch buttons** on Android.
+- **Five designs of touch buttons** on Android and Switch, with a new pause button in the classic one. The HUD button now follows
+  the design and the opacity of the others.
 
 ### Launcher
 

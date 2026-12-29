@@ -25,7 +25,7 @@ static void draw(void)
 int main(int argc, char** argv)
 {
     static const char* const codes[] = { "en", "pt-BR", "pt_PT", "de", "es", "fr", "it", "ja", "ko", "nl", "pl", "ru", "tr", "uk", "zh-CN", "zh-TW", "xx" };
-    static uint8_t icons[NX_TOUCH_ICONS * NX_TOUCH_ICONS * 2];
+    static uint8_t icons[(NX_TOUCH_ICONS * NX_TOUCH_ICONS + 6 * NX_TOUCH_HUD * NX_TOUCH_HUD) * 2];
     char path[600];
     nx_font fonts[6]; int n = 0;
     snprintf(path, sizeof path, "%s/atlas.bin", argv[1]);
@@ -38,7 +38,7 @@ int main(int argc, char** argv)
     for (unsigned i = 0; i < sizeof codes / sizeof *codes; ++i) {
         nx_touch_label labels[NX_L_ROOM] = { 0 };
         memset(atlas, 0, sizeof atlas);
-        for (int y = 0; y < NX_TOUCH_ICONS; ++y) memcpy(atlas + y * NX_TOUCH_ATLAS_W * 2, icons + y * NX_TOUCH_ICONS * 2, NX_TOUCH_ICONS * 2);
+        nx_touch_picture(atlas, icons);
         if (!nx_touch_text(atlas, labels, codes[i], fonts, n)) { printf("%s: does not fit\n", codes[i]); return 1; }
         nx_touch_labels(labels);
         nx_touch_config c; nx_touch_defaults(&c); nx_touch_start(&c);
