@@ -10,7 +10,8 @@
 #include <string.h>
 
 #define FRAMES  256u
-#define BUFFERS 16u             /* 85 ms: more than the mixer ever queues; past it a block is dropped */
+#define BUFFERS 32u             /* 170 ms, the most the system takes: more than the mixer queues with the
+                                 * longest buffer of the settings (22 blocks + 6); past it a block is dropped */
 #define PAGE    0x1000u
 
 static AudioOutBuffer s_buffers[BUFFERS];

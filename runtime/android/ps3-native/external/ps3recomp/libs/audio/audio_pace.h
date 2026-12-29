@@ -129,9 +129,7 @@ static inline audio_pace_decision audio_pace_decide(audio_pace_state* state, uin
 /* Cushion for PS3_AUDIO_BUF_MS, the range the WASAPI backend accepts (10..500):
  * that many milliseconds of blocks, but never below the default cushion above:
  * a pull takes about four blocks at once, so less cannot stay ahead of it.
- * Absent or out of range keeps the default. The SDL backend ignored this
- * variable entirely, so the launcher's buffer slider did nothing on Android
- * while a busy handheld (slow GPU, low frame rate) kept running dry. */
+ * Absent or out of range keeps the default. */
 static inline uint32_t audio_pace_cushion_blocks(int buf_ms)
 {
     if (buf_ms < 10 || buf_ms > 500) return AUDIO_PACE_REFILL_BLOCKS;

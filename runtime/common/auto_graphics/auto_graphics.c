@@ -248,7 +248,7 @@ static int start(void)
     s.last = auto_bench_frames();
     if (s.last) s.line = calloc(TIMELINE_MAX, sizeof *s.line);
     if (s.dynamic) {
-        auto_control_init(&s.control, height > 0 ? height : 720, number("PS3RECOMP_AUTO_RES_MIN", 540),
+        auto_control_init(&s.control, height > 0 ? height : 720, number("PS3RECOMP_AUTO_RES_MIN", 480),
                           number("PS3RECOMP_AUTO_RES_MAX", 1080), number("PS3RECOMP_AUTO_LOAD", 85) / 100.0);
         s_height = s.control.height[s.control.cur];
         s.levels = s.control.n;

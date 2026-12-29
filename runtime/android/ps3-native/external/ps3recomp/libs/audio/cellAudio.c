@@ -972,7 +972,7 @@ static void* audio_mix_thread_func(void* arg)
     const int cushion = !(cushion_env && *cushion_env == '0');
     /* PS3_AUDIO_BUF_MS (the launcher's buffer slider): the cushion to keep
      * queued, so a block the guest is late with is waited for instead of
-     * heard as a gap. The SDL backend never read it; WASAPI always did. */
+     * heard as a gap. */
     const char* buf_env = getenv("PS3_AUDIO_BUF_MS");
     const uint32_t audio_cushion_blocks =
         audio_pace_cushion_blocks(buf_env ? atoi(buf_env) : 0);
@@ -1028,10 +1028,10 @@ static void* audio_mix_thread_func(void* arg)
 #if defined(__ANDROID__)
         if (cushion && has_device) {
             /* A late guest block is waited for while the device still has sound to play:
-             * more than the trough's floor (one block at the default cushion). */
+             * down to the last block whatever the cushion, or a larger one would protect
+             * no better. What the wait takes from the queue the trough gives back. */
             int held = 0;
-            while (audio_backend_queued_samples() > (trough.lo - 1) * CELL_AUDIO_BLOCK_SAMPLES &&
-                   !audio_next_block_ready()) {
+            while (audio_backend_queued_samples() > CELL_AUDIO_BLOCK_SAMPLES && !audio_next_block_ready()) {
                 const struct timespec nap = { 0, 500000 };
                 nanosleep(&nap, NULL);
                 held = 1;

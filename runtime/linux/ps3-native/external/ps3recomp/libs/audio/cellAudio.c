@@ -454,6 +454,35 @@ static inline float ld_be_f32(const float* p)
 }
 
 /* Mix one block from all active ports into s_mix_buffer (stereo float) */
+#if !defined(_WIN32)
+static u8 s_port_sounding[CELL_AUDIO_PORT_MAX];   /* the last block read ended with sound */
+
+static int audio_block_ends_with_sound(const float* src, u32 nch)
+{
+    for (u32 i = (CELL_AUDIO_BLOCK_SAMPLES - 16u) * nch; i < CELL_AUDIO_BLOCK_SAMPLES * nch; i++)
+        if (src[i] != 0.0f) return 1;
+    return 0;
+}
+
+/* 0 while a port that was sounding has not received its next block yet: the guest
+ * is late with it. Reading it now would play 5.3 ms of silence and advance the
+ * index past the block the guest is about to write. */
+static int audio_next_block_ready(void)
+{
+    int ready = 1;
+    mutex_lock(&s_audio_mutex);
+    for (int p = 0; p < CELL_AUDIO_PORT_MAX && ready; p++) {
+        const AudioPortSlot* port = &s_ports[p];
+        if (!port->in_use || !port->running || !port->buffer || !s_port_sounding[p]) continue;
+        const u32 nch = (u32)port->param.nChannel;
+        const u32 block = (u32)(port->read_index % (u32)port->param.nBlock);
+        ready = audio_block_ends_with_sound(port->buffer + block * CELL_AUDIO_BLOCK_SAMPLES * nch, nch);
+    }
+    mutex_unlock(&s_audio_mutex);
+    return ready;
+}
+#endif
+
 static void audio_mix_one_block(void)
 {
     memset(s_mix_buffer, 0, sizeof(s_mix_buffer));
@@ -537,6 +566,9 @@ static void audio_mix_one_block(void)
             prev_nz[p] = nz; } }
 #endif
 
+#if !defined(_WIN32)
+        s_port_sounding[p] = (u8)audio_block_ends_with_sound(src, nch);
+#endif
         for (u32 s = 0; s < CELL_AUDIO_BLOCK_SAMPLES; s++) {
             float left, right;
             if (nch >= 2) {
@@ -758,6 +790,16 @@ static void* audio_mix_thread_func(void* arg)
     audio_pace_state pacer;
     audio_pace_init(&pacer, now_ns);
 
+    /* PS3_AUDIO_BUF_MS (the launcher's buffer setting): that much sound is kept queued, and a
+     * block the guest is late with is waited for instead of heard as a gap. Not set: the queue
+     * guard of audio_pace_decide, which keeps the delay short. */
+    const char* buf_env = getenv("PS3_AUDIO_BUF_MS");
+    const int buf_ms = buf_env ? atoi(buf_env) : 0;
+    const int cushion = buf_ms >= 10 && buf_ms <= 500;
+    const u32 cushion_blocks = audio_pace_cushion_blocks(buf_ms);
+    audio_pace_trough trough;
+    audio_pace_trough_init_cushion(&trough, cushion_blocks);
+
     unsigned long blocks = 0; float peak = 0.0f;
     while (s_mix_thread_running) {
         clock_gettime(CLOCK_MONOTONIC, &clock);
@@ -769,7 +811,7 @@ static void* audio_mix_thread_func(void* arg)
         const u32 queued_blocks = has_device
             ? audio_backend_queued_samples() / CELL_AUDIO_BLOCK_SAMPLES : 0;
 
-        const audio_pace_decision dec = audio_pace_decide(&pacer, now_ns, queued_blocks, has_device != 0);
+        const audio_pace_decision dec = audio_pace_decide(&pacer, now_ns, queued_blocks, has_device != 0 && !cushion);
 
         if (dec.action == AUDIO_PACE_ACTION_SLEEP) {
 #if defined(__linux__)
@@ -787,6 +829,19 @@ static void* audio_mix_thread_func(void* arg)
             continue;
         }
         if (dec.action == AUDIO_PACE_ACTION_SKIP) continue;   /* the queue is at HI */
+
+        if (cushion && has_device) {
+            while (audio_backend_queued_samples() > CELL_AUDIO_BLOCK_SAMPLES && !audio_next_block_ready()) {
+                const struct timespec nap = { 0, 500000 };
+                nanosleep(&nap, NULL);
+            }
+            const u32 level = audio_backend_queued_samples() / CELL_AUDIO_BLOCK_SAMPLES;
+            audio_pace_trough_note(&trough, &pacer, level);
+            if (level == 0) {
+                static const float silence[CELL_AUDIO_BLOCK_SAMPLES * 2];
+                for (u32 i = 0; i < cushion_blocks; i++) audio_backend_submit(silence, CELL_AUDIO_BLOCK_SAMPLES);
+            }
+        }
 
         audio_mix_one_block();
         audio_dump_mix();

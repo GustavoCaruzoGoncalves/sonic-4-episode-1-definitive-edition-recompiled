@@ -108,4 +108,74 @@ static inline audio_pace_decision audio_pace_decide(audio_pace_state* state, uin
     return dec;
 }
 
+/* ---------------------------------------------------------------------------
+ * Devices that pull in bursts (Android)
+ *
+ * The Android mixer empties about four blocks of the track at a time, so the
+ * queue level swings by that much every ~21 ms. Judging it at one instant, as
+ * LO and HI do, restarts the cadence at every trough and hands the guest its
+ * events in bunches it cannot answer in time. Here the lowest level seen over
+ * a window decides, and the cadence is bent by 1/16 of a period at a time:
+ * the guest never gets two events together and no block is dropped.
+ * -----------------------------------------------------------------------*/
+#define AUDIO_PACE_WINDOW_PERIODS   64U
+#define AUDIO_PACE_TRIM_STEPS       16U
+#define AUDIO_PACE_TROUGH_LO        2U
+#define AUDIO_PACE_TROUGH_HI        4U
+/* Silence queued when the device has run dry: one gap, then a full cushion,
+ * instead of a gap at every pull. */
+#define AUDIO_PACE_REFILL_BLOCKS    5U
+
+/* Cushion for PS3_AUDIO_BUF_MS, the range the WASAPI backend accepts (10..500):
+ * that many milliseconds of blocks, but never below the default cushion above:
+ * a pull takes about four blocks at once, so less cannot stay ahead of it.
+ * Absent or out of range keeps the default. */
+static inline uint32_t audio_pace_cushion_blocks(int buf_ms)
+{
+    if (buf_ms < 10 || buf_ms > 500) return AUDIO_PACE_REFILL_BLOCKS;
+    /* blocks * 16,000,000 / 3 ns <= buf_ms * 1e6 ns  <=>  blocks <= buf_ms * 3 / 16 */
+    const uint32_t blocks = (uint32_t)buf_ms * 3u / 16u;
+    return blocks < AUDIO_PACE_REFILL_BLOCKS ? AUDIO_PACE_REFILL_BLOCKS : blocks;
+}
+
+typedef struct audio_pace_trough {
+    uint32_t lowest, seen, trim_left;
+    int trim;               /* -1 earlier, +1 later */
+    uint32_t lo, hi;        /* band for `lowest`; the defaults at the default cushion */
+} audio_pace_trough;
+
+static inline void audio_pace_trough_init(audio_pace_trough* t)
+{
+    t->lowest = UINT32_MAX; t->seen = 0; t->trim_left = 0; t->trim = 0;
+    t->lo = AUDIO_PACE_TROUGH_LO; t->hi = AUDIO_PACE_TROUGH_HI;
+}
+
+/* The band of a cushion: its lowest level stays about one pull (and the
+ * default margin) below the refill level, so a larger cushion is not trimmed
+ * back down to the default one within seconds. */
+static inline void audio_pace_trough_init_cushion(audio_pace_trough* t, uint32_t cushion_blocks)
+{
+    audio_pace_trough_init(t);
+    if (cushion_blocks > 6u) {
+        t->lo = cushion_blocks - 6u;
+        if (t->lo < AUDIO_PACE_TROUGH_LO) t->lo = AUDIO_PACE_TROUGH_LO;
+        t->hi = t->lo + (AUDIO_PACE_TROUGH_HI - AUDIO_PACE_TROUGH_LO);
+    }
+}
+
+/* Once per block, with the level found before it is queued. */
+static inline void audio_pace_trough_note(audio_pace_trough* t, audio_pace_state* state, uint32_t queued_blocks)
+{
+    if (queued_blocks < t->lowest) t->lowest = queued_blocks;
+    if (t->trim_left) {
+        const uint64_t step = AUDIO_PACE_PERIOD_NUM_NS / AUDIO_PACE_PERIOD_DENOM / AUDIO_PACE_TRIM_STEPS;
+        state->anchor_ns = t->trim < 0 ? state->anchor_ns - step : state->anchor_ns + step;
+        t->trim_left--;
+    }
+    if (++t->seen < AUDIO_PACE_WINDOW_PERIODS) return;
+    t->trim = t->lowest < t->lo ? -1 : t->lowest > t->hi ? 1 : 0;
+    t->trim_left = t->trim ? AUDIO_PACE_TRIM_STEPS : 0;
+    t->seen = 0; t->lowest = UINT32_MAX;
+}
+
 #endif /* PS3RECOMP_AUDIO_PACE_H */
