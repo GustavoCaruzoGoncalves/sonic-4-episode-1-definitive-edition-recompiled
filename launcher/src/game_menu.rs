@@ -351,7 +351,10 @@ fn picture(b: &mut Builder) {
         let scenes = [SceneResolution::Auto, SceneResolution::Native, SceneResolution::P720];
         b.gfx(Opt::SceneResolution, t("graphics.scene_res_hint"), scenes.map(|s| graphics(s.label(), move |g| {
             g.scene_resolution = s;
-            g.manual_height = 0;
+            #[cfg(not(switch))]
+            {
+                g.manual_height = 0;
+            }
         })).into());
     } else {
         let mut sizes = vec![(1280u32, 720u32), (1600, 900), (1920, 1080), (2560, 1440), (3440, 1440), (3840, 2160)];
