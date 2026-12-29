@@ -4,6 +4,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; out="${1:-$(mktemp -d)}"; sw="$here/../.."; common="$sw/../common/controls"; glyphs="$sw/../common/glyphs"; mkdir -p "$out"
 san="-g -O1 -std=gnu11 -Wall -Wextra -fsanitize=address,undefined"
 cc $san -DPAD_USUAL_DEAD_ZONE=12 "$common/pad_map.c" "$common/test_pad_map.c" -o "$out/map"; (cd "$out" && ./map)
+cc $san "$common/test_press_latch.c" -lpthread -o "$out/latch"; "$out/latch"
 python3 "$sw/touch/make_strings.py" "$sw/../../android/app/src/main/res" "$out/nx_touch_strings.h"
 if pkg-config --exists freetype2; then ftc="$(pkg-config --cflags freetype2)" ftl="$(pkg-config --libs freetype2)"
 else ftc="-I${DEVKITPRO:-$sw/../../build/switch/devkitpro}/portlibs/switch/include/freetype2" ftl="-l:libfreetype.so.6"; fi

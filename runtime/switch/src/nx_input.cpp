@@ -5,6 +5,7 @@
 #include "nx_touch_text.h"
 #include "nx_pads.h"
 #include "pad_text.h"
+#include "press_latch.h"
 #include "perf_overlay.h"
 #include "glyph_pad_map.h"
 #include <switch.h>
@@ -18,6 +19,7 @@
 
 static constexpr u64 REST = 128u << 16 | 128u << 24;            // buttons | lx << 16 | ly << 24
 static volatile u64 s_state = REST;
+static press_latch s_presses = PRESS_LATCH_INIT;
 static bool s_play, s_touch;
 
 // ---- sent by the PC ------------------------------------------------------------------
@@ -359,6 +361,7 @@ void nx_input_update(void)
     buttons |= out.buttons;
     if (out.lx != 128 || out.ly != 128) { lx = out.lx; ly = out.ly; }
     s_state = focus ? (buttons & 0xffff) | (u64)lx << 16 | (u64)ly << 24 : REST;
+    if (focus) press_latch_set(&s_presses, buttons & 0xffff, now / 1000000); else press_latch_clear(&s_presses);
     static u64 told = REST;
     static const bool trace = getenv("NX_INPUT_LOG");
     if (trace && s_state != told) { told = s_state; fprintf(stderr, "[switch-input] buttons=%04x stick=%u,%u\n", (unsigned)told & 0xffff, (unsigned)(told >> 16) & 255, (unsigned)(told >> 24)); }
@@ -374,7 +377,7 @@ void nx_input_update(void)
 
 extern "C" void ps3_touch_pad_state(uint16_t* buttons, uint8_t* lx, uint8_t* ly, int* active)
 {
-    const u64 now = s_state;
+    const u64 now = (s_state & ~0xffffull) | press_latch_get(&s_presses, nx_now_ns() / 1000000);
     const bool on = s_play || now != REST;                      // in a recording only what the PC sends
     if (buttons) *buttons = on ? (uint16_t)now : 0;
     if (lx) *lx = on ? (uint8_t)(now >> 16) : 128;

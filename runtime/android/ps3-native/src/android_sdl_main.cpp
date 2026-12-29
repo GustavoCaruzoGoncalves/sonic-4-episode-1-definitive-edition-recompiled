@@ -26,6 +26,7 @@
 #include "auto_graphics.h"
 #include "glyphs.h"
 #include "perf_overlay.h"
+#include "../../../common/controls/press_latch.h"
 #include "ultrawide.h"
 
 extern "C" int main(int argc, char** argv);
@@ -685,11 +686,19 @@ extern "C" void ps3_android_thread_started(const char* name)
 namespace {
 /* buttons | x << 16 | y << 24: one word, so that the game never reads half of a change. */
 std::atomic<uint32_t> g_touch{128u << 16 | 128u << 24};
+press_latch g_touch_presses = PRESS_LATCH_INIT;
+
+uint64_t pad_clock_ms()     /* the clock of cellPad.c */
+{
+    timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+}
 }
 
 extern "C" void ps3_touch_pad_state(uint16_t* buttons, uint8_t* lx, uint8_t* ly, int* active)
 {
-    const uint32_t now = g_touch.load(std::memory_order_relaxed), bits = now & 0xFFFFu;
+    const uint32_t now = g_touch.load(std::memory_order_relaxed), bits = press_latch_get(&g_touch_presses, pad_clock_ms());
     const uint8_t x = (uint8_t)(now >> 16), y = (uint8_t)(now >> 24);
     if (buttons) *buttons = (uint16_t)bits;
     if (lx) *lx = x;
@@ -770,10 +779,9 @@ Java_com_sonic4recomp_Sonic4Activity_nativeSetPad(JNIEnv*, jclass, jint buttons,
     if (x > 255u) x = 255u;
     if (y > 255u) y = 255u;
     g_touch.store(((uint32_t)buttons & 0xFFFFu) | x << 16 | y << 24, std::memory_order_relaxed);
-    timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);       /* the clock of cellPad.c */
-    glyph_input(GSRC_TOUCH, (uint32_t)buttons & 0xFFFFu, x != 128u || y != 128u,
-                (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u);
+    const uint64_t ms = pad_clock_ms();
+    press_latch_set(&g_touch_presses, (uint32_t)buttons & 0xFFFFu, ms);
+    glyph_input(GSRC_TOUCH, (uint32_t)buttons & 0xFFFFu, x != 128u || y != 128u, ms);
 }
 
 /* Vibration of a controller (cellPad.c): the activity finds it by vendor and product. */
