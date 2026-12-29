@@ -337,7 +337,10 @@ pub fn limits(g: &GraphicsConfig, device: &Device) -> (u32, u32) {
     let max = if g.auto_max > 0 { g.auto_max.min(if HANDHELD { 1080 } else { 2160 }) } else { top };
     // The picture of a phone is never drawn with more lines than the player gave it.
     let max = if HANDHELD { max.min(g.height.max(480)) } else { max };
-    let min = if g.auto_min > 0 { g.auto_min } else { 540 };
+    // 480, the lowest rung, not 540: a GPU that cannot hold 540 (a weak Mali at a 2K
+    // screen, say) must still have a lighter picture to fall back to, in the benchmark
+    // and in the dynamic resolution of a normal session.
+    let min = if g.auto_min > 0 { g.auto_min } else { 480 };
     (min.clamp(480, max), max)
 }
 
@@ -815,7 +818,7 @@ mod tests {
                     let ms = |r: Rung| fixed + ms_1080 * r.cost() / full;
                     let mut at = rung;
                     if warm_up {
-                        while at.height > 540 && ms(at) > 0.87 * FRAME_MS {
+                        while at.height > 480 && ms(at) > 0.87 * FRAME_MS {
                             at.height -= 90;
                         }
                     }
@@ -862,7 +865,7 @@ mod tests {
     fn a_slow_machine_gets_the_size_it_holds() {
         for (ms, fixed) in [(24.0, 1.0), (20.0, 4.0), (30.0, 2.0), (17.0, 0.0), (15.5, 0.0)] {
             let (auto, reached, _) = search(AutoMode::Auto, "1080x2400", ms, fixed);
-            assert!(reached && auto.height < 1080 && auto.height >= 540, "{ms}+{fixed}: {auto:?}");
+            assert!(reached && auto.height < 1080 && auto.height >= 480, "{ms}+{fixed}: {auto:?}");
             let used = fixed + ms * (auto.height as f32 / 1080.0).powi(2);
             assert!(used <= 0.87 * FRAME_MS, "{ms}+{fixed}: {auto:?} takes {used}");
             let performance = search(AutoMode::Performance, "1080x2400", ms, fixed).0;
@@ -874,7 +877,18 @@ mod tests {
     #[test]
     fn a_machine_below_the_goal_is_told_so() {
         let (rung, reached, _) = search(AutoMode::Auto, "720x1600", 90.0, 5.0);
-        assert_eq!((rung.height, reached), (540, false));
+        assert_eq!((rung.height, reached), (480, false));
+    }
+
+    /// A GPU that cannot hold 540 still gets the lightest rung, in the search and while playing.
+    #[test]
+    fn the_default_floor_is_the_lowest_rung() {
+        let tablet = device("2560x1600");
+        assert_eq!(limits(&config(AutoMode::Performance), &tablet).0, 480);
+        let vars = play_variables(&config(AutoMode::Performance), &tablet, &AppPaths::new("/x".into()));
+        assert!(vars.contains(&("PS3RECOMP_AUTO_RES_MIN".into(), "480".into())), "{vars:?}");
+        let steps = ladder(&config(AutoMode::Performance), &tablet, &Capabilities::default());
+        assert_eq!(steps.first().unwrap().height, 480);
     }
 
     #[test]
@@ -887,7 +901,7 @@ mod tests {
     /// once the GPU is late as well.
     #[test]
     fn a_phone_that_is_never_quite_smooth_keeps_what_costs_nothing() {
-        for (mode, least, most) in [(AutoMode::Performance, 540, 540), (AutoMode::Auto, 600, 660), (AutoMode::Quality, 600, 660)] {
+        for (mode, least, most) in [(AutoMode::Performance, 480, 540), (AutoMode::Auto, 600, 660), (AutoMode::Quality, 600, 660)] {
             let mut e = Evaluation::new(&config(mode), &device("720x1600"), &Capabilities::default());
             let height = loop {
                 let (rung, warm_up) = match e.next() {
@@ -897,7 +911,7 @@ mod tests {
                 };
                 let height = if warm_up { 540 } else { rung.height };
                 let (late, gpu_ms, why) = match height {
-                    540 => (152, 12.78, "cpu"),
+                    h if h <= 540 => (152, 12.78, "cpu"),
                     600 => (132, 13.41, "cpu"),
                     660 => (230, 14.5, "gpu"),
                     720 => (335, 15.55, "gpu"),

@@ -970,8 +970,14 @@ static void* audio_mix_thread_func(void* arg)
     /* PS3RECOMP_AUDIO_CUSHION=0: the generic queue guard, for comparison. */
     const char* cushion_env = getenv("PS3RECOMP_AUDIO_CUSHION");
     const int cushion = !(cushion_env && *cushion_env == '0');
+    /* PS3_AUDIO_BUF_MS (the launcher's buffer slider): the cushion to keep
+     * queued, so a block the guest is late with is waited for instead of
+     * heard as a gap. The SDL backend never read it; WASAPI always did. */
+    const char* buf_env = getenv("PS3_AUDIO_BUF_MS");
+    const uint32_t audio_cushion_blocks =
+        audio_pace_cushion_blocks(buf_env ? atoi(buf_env) : 0);
     audio_pace_trough trough;
-    audio_pace_trough_init(&trough);
+    audio_pace_trough_init_cushion(&trough, audio_cushion_blocks);
     unsigned rate_held = 0;
 #endif
     unsigned long blocks = 0; float peak = 0.0f;
@@ -1021,9 +1027,11 @@ static void* audio_mix_thread_func(void* arg)
 
 #if defined(__ANDROID__)
         if (cushion && has_device) {
-            /* A late guest block is waited for while the device still has sound to play. */
+            /* A late guest block is waited for while the device still has sound to play:
+             * more than the trough's floor (one block at the default cushion). */
             int held = 0;
-            while (audio_backend_queued_samples() > CELL_AUDIO_BLOCK_SAMPLES && !audio_next_block_ready()) {
+            while (audio_backend_queued_samples() > (trough.lo - 1) * CELL_AUDIO_BLOCK_SAMPLES &&
+                   !audio_next_block_ready()) {
                 const struct timespec nap = { 0, 500000 };
                 nanosleep(&nap, NULL);
                 held = 1;
@@ -1033,7 +1041,7 @@ static void* audio_mix_thread_func(void* arg)
             audio_pace_trough_note(&trough, &pacer, level);
             if (level == 0) {
                 static const float silence[CELL_AUDIO_BLOCK_SAMPLES * 2];
-                for (u32 i = 0; i < AUDIO_PACE_REFILL_BLOCKS; i++) audio_backend_submit(silence, CELL_AUDIO_BLOCK_SAMPLES);
+                for (u32 i = 0; i < audio_cushion_blocks; i++) audio_backend_submit(silence, CELL_AUDIO_BLOCK_SAMPLES);
             }
         }
 #endif
