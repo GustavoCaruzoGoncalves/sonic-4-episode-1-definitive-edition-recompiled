@@ -134,10 +134,10 @@ Pendentes, todos com hardware:
 
 ## Versão
 
-Consultada a sessão responsável pela consolidação das versões. Recomendação: **1.1.0**, não 2.0.0. A decisão final é do
-mantenedor.
+**1.1.0**, decidida em 2026-12-29 pela sessão de consolidação das versões, a quem o mantenedor delegou a escolha.
 
-- É um recurso novo que recupera uma opção original, desligada por padrão.
-- O formato do save não muda; um save com a opção ligada abre na 1.0.0.
-- Não quebra configurações nem controles existentes. A 2.0.0 fica reservada para quebras de compatibilidade.
-- Não entra na 1.0.1.
+- É um recurso novo que recupera uma opção original, desligada por padrão. Os outros recursos previstos para a mesma versão
+  também são novos, e a quantidade de recursos não muda o número.
+- Saves e configurações da 1.x continuam compatíveis; um save com a opção ligada abre na 1.0.0.
+- A 2.0.0 fica reservada para quando um save, uma configuração ou uma instalação da 1.x deixar de funcionar.
+- Não entra na 1.0.1. A branch é rebaseada depois da tag `v1.0.1`; merge e push dependem do mantenedor.
