@@ -5117,7 +5117,7 @@ static void vk_eng_present(void* user, u32 surface)
     (void)user;
     if (!s_vk.device) return;
     vk_auto_frame();
-    vk_settings_changed(gfx_live_poll());
+    vk_settings_changed(gfx_live_changes());
     vk_hitch_present();
 #ifdef __ANDROID__
     ps3_android_adpf_frame();

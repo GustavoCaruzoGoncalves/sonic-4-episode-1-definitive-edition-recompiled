@@ -13,6 +13,8 @@ extern "C" void sonic4_abilities_reload(void);
 #ifdef SONIC4_MENU_RUNTIME
 extern "C" void trophy_overlay_configure_from_env(void);
 extern "C" void gfx_live_reload(void);
+extern "C" void glyph_conf_changed(void);
+extern "C" void perf_overlay_settings_changed(void);
 #endif
 
 namespace recomp_menu {
@@ -475,12 +477,18 @@ void model::restore(const category& c, game_values* game)
 
 bool model::save()
 {
-    bool ok = true;
+    bool ok = true, wrote = false;
     for (store& s : stores) {
         if (!s.changed) continue;
-        if (write_file(s.path, s.text)) s.changed = false;
+        if (write_file(s.path, s.text)) { s.changed = false; wrote = true; }
         else { ok = false; fprintf(stderr, "[menu] a settings file could not be written\n"); }
     }
+#ifdef SONIC4_MENU_RUNTIME
+    /* Not every system looks at these files again, or can tell a new one from the old. */
+    if (wrote) { glyph_conf_changed(); perf_overlay_settings_changed(); }
+#else
+    (void)wrote;
+#endif
     return ok;
 }
 

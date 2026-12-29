@@ -4072,7 +4072,7 @@ static void vk_eng_present(void* user, u32 surface)
     (void)user;
     if (!s_vk.device) return;
     vk_auto_frame();
-    vk_settings_changed(gfx_live_poll());
+    vk_settings_changed(gfx_live_changes());
     if (s_vpt.pt) {   /* present thread: stage the surface and return (above) */
         if (s_eb_pending) vk_eng_flush();
         /* Present samples the colour surface: drain async batches first. */

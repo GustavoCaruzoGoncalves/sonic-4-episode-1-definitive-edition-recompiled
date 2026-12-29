@@ -55,11 +55,21 @@ int main(void)
     CHECK(gfx_live(GFX_ANISO) == 2);
     CHECK(gfx_live_poll() == ((1u << GFX_ANISO) | (1u << GFX_FRAME_WAIT)));
     CHECK(gfx_live(GFX_ANISO) == 16 && gfx_live(GFX_FRAME_WAIT) == 5);
+    /* The renderer hears of it too, although the frame loop was told first; and only once. */
+    CHECK(gfx_live_changes() == ((1u << GFX_ANISO) | (1u << GFX_FRAME_WAIT)));
+    CHECK(gfx_live_changes() == 0);
     put(path, "PS3RECOMP_FPS_LIMIT=30\nPS3RECOMP_VK_ANISO=16\n");
     CHECK(gfx_live_poll() == 0);                         /* too soon to look again */
     pause_ms(600);
     CHECK(gfx_live_poll() == ((1u << GFX_FPS_LIMIT) | (1u << GFX_FRAME_WAIT)));
     CHECK(gfx_live(GFX_FRAME_WAIT) == 0 && frame_clock_present_fps() == 30);
+    put(path, "PS3RECOMP_FPS_LIMIT=30\nPS3RECOMP_VK_ANISO=auto\n");     /* and back */
+    pause_ms(600);
+    gfx_live_poll();
+    CHECK(gfx_live_changes() == ((1u << GFX_ANISO) | (1u << GFX_FPS_LIMIT) | (1u << GFX_FRAME_WAIT)) && !gfx_live(GFX_ANISO));
+    put(path, "PS3RECOMP_FPS_LIMIT=30\nPS3RECOMP_VK_ANISO=16\n");
+    pause_ms(600);
+    CHECK(gfx_live_poll() == (1u << GFX_ANISO) && gfx_live_changes() == (1u << GFX_ANISO));
     remove(path);
     pause_ms(600);
     CHECK(gfx_live_poll() == 0 && gfx_live(GFX_ANISO) == 16);   /* a missing file changes nothing */

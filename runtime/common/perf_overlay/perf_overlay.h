@@ -16,6 +16,8 @@ void perf_overlay_start(void);         /* also done by the first call below */
 
 int  perf_overlay_visible(void);
 int  perf_overlay_toggle(void);        /* returns the new state and saves it */
+/* The settings file was just written by this program: read it now, whatever its size and time say. */
+void perf_overlay_settings_changed(void);
 /* A key went down (perf_panel.h codes). 1 when it was the shortcut. */
 int  perf_overlay_key(int key, int mods);
 

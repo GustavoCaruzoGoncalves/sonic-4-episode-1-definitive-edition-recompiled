@@ -80,6 +80,10 @@ static void preference(void)
     glyph_pad_connected(0, GSET_XBOX360, 1000); OK(set_now() == GSET_PS4);
     glyph_tick(10); write_conf("style=xboxseries\ntouch=classic\n");       /* the launcher, while the game runs */
     glyph_tick(1000); OK(set_now() == GSET_XBOXSERIES);
+    /* Same size, and no glyph_tick: what the menu of the game writes must not wait for one. */
+    write_conf("style=ps4\ntouch=classic\n"); glyph_conf_changed();
+    write_conf("style=ps5\ntouch=generic\n"); glyph_conf_changed();
+    glyph_get_prefs(&style, &touch); OK(set_now() == GSET_PS5 && touch == GTOUCH_GENERIC);
     write_conf("style=nonsense\n\xff\xff"); glyph_tick(2000); OK(set_now() == GSET_XBOX360);
     for (int i = 0; i < GSTYLE_COUNT; i++) OK(glyph_style_from_name(glyph_style_name(i)) == i);
     for (int i = 0; i < GTOUCH_COUNT; i++) OK(glyph_touch_from_name(glyph_touch_name(i)) == i);

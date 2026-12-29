@@ -108,7 +108,7 @@ static struct { uint32_t frames, us; } s_window[WINDOWS];
 static uint32_t s_windows;
 static uint64_t s_last_present;
 
-static int s_visible, s_epoch, s_save;
+static int s_visible, s_epoch, s_save, s_reread;
 static int s_gpu_time_wanted;
 static uint64_t s_gpu_time_us;
 
@@ -225,9 +225,10 @@ static void overlay_thread(void)
 
         if (GET(s_save)) save_visible();
         now = now_ns();
-        if (s_path[0] && now - checked >= IDLE_MS * 1000000ull) {
+        if (s_path[0] && (GET(s_reread) || now - checked >= IDLE_MS * 1000000ull)) {
+            const int told = __atomic_exchange_n(&s_reread, 0, __ATOMIC_ACQ_REL);
             checked = now;
-            if (file_stamp(s_path) != s_stamp) read_settings();
+            if (told || file_stamp(s_path) != s_stamp) read_settings();
         }
         /* Nothing is being shown while the game is hidden or paused by the system. */
         if (!GET(s_visible) || (int64_t)(now - GET(s_last_present)) > 1000000000ll) {
@@ -385,6 +386,16 @@ int perf_overlay_toggle(void)
     WAKE();
     UNLOCK();
     return on;
+}
+
+void perf_overlay_settings_changed(void)
+{
+    perf_overlay_start();
+    LOCK();
+    SET(s_reread, 1);
+    s_redraw = 1;
+    WAKE();
+    UNLOCK();
 }
 
 int perf_overlay_key(int key, int mods)

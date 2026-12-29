@@ -655,7 +655,7 @@ void run(guest_call& call, uint32_t s)
 {
     if (g.open < OPEN) { g.open++; return; }
     if (g.nudge) g.nudge--;
-    if (g_model.dirty() && ++g.idle > 40) { g_model.save(); g.idle = 0; }
+    if (g_model.dirty() && ++g.idle > 15) { g_model.save(); g.idle = 0; }
     if (g.flash) {
         if (--g.flash == 0 && g.page < 0) {
             volumes v(call);

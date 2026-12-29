@@ -33,6 +33,10 @@ int      gfx_live(int option);          /* any thread */
 unsigned gfx_live_poll(void);
 /* Look at the file on the next poll, even if the half-second has not passed. */
 void     gfx_live_reload(void);
+/* For the renderer, once a frame: a bit for each value that is not what this returned last
+ * time (at first: what the option started with). Its own, because the frame loop polls too and
+ * whoever polls first is the only one gfx_live_poll() tells. Does not look at the file. */
+unsigned gfx_live_changes(void);
 
 /* Options read when the renderer starts. */
 int gfx_flag(const char* name);         /* 1 when set to anything but "0"       */

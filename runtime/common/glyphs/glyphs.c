@@ -248,6 +248,15 @@ void glyph_tick(uint64_t now)
     unlock();
 }
 
+void glyph_conf_changed(void)
+{
+    lock();
+    s.conf_stamp = 0;       /* the size, and on some cards the time, can be the ones it had */
+    conf_read();
+    resolve();
+    unlock();
+}
+
 int glyph_source(void) { lock(); const int v = s.source; unlock(); return v; }
 
 void glyph_get_prefs(int* style, int* touch)

@@ -67,6 +67,8 @@ void glyph_pad_gone(int port);
 void glyph_input(int source, uint32_t held, int stick, uint64_t now_ms);
 /* Looks at glyphs.conf again when it is time to. Cheap; for the same place as glyph_input. */
 void glyph_tick(uint64_t now_ms);
+/* glyphs.conf was just written by this program: read it now, whatever its size and time say. */
+void glyph_conf_changed(void);
 int  glyph_source(void);
 
 void glyph_get_prefs(int* style, int* touch);

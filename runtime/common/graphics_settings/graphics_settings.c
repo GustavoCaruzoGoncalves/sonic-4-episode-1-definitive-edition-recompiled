@@ -14,6 +14,7 @@ static const char* const kName[GFX_LIVE_COUNT] = {
 #define GFX_UNREAD (-1000)
 static int  s_value[GFX_LIVE_COUNT] = { GFX_UNREAD, GFX_UNREAD, GFX_UNREAD, GFX_UNREAD, GFX_UNREAD,
                                         GFX_UNREAD, GFX_UNREAD, GFX_UNREAD, GFX_UNREAD };
+static int  s_seen[GFX_LIVE_COUNT];     /* what the renderer was told; valid once s_value is read */
 static char s_file[4096];       /* what the last look at the file found */
 static long long s_next_ms;
 
@@ -92,7 +93,10 @@ int gfx_live(int option)
     int v = __atomic_load_n(&s_value[option], __ATOMIC_RELAXED);
     if (v != GFX_UNREAD) return v;
     v = gfx_parse(option, getenv(kName[option]));       /* the file joins at the first poll */
-    __atomic_store_n(&s_value[option], v, __ATOMIC_RELAXED);
+    int unread = GFX_UNREAD;
+    __atomic_store_n(&s_seen[option], v, __ATOMIC_RELAXED);
+    if (!__atomic_compare_exchange_n(&s_value[option], &unread, v, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+        return unread;                                  /* another thread was first */
     return v;
 }
 
@@ -131,6 +135,18 @@ unsigned gfx_live_poll(void)
         fprintf(stderr, "[graphics] live %s: %d -> %d\n", kName[i], old, v);
     }
     if (changed & (1u << GFX_FPS_LIMIT)) frame_clock_set_present_fps((unsigned)gfx_live(GFX_FPS_LIMIT));
+    return changed;
+}
+
+unsigned gfx_live_changes(void)
+{
+    unsigned changed = 0;
+    for (int i = 0; i < GFX_LIVE_COUNT; i++) {
+        const int v = gfx_live(i);
+        if (v == __atomic_load_n(&s_seen[i], __ATOMIC_RELAXED)) continue;
+        __atomic_store_n(&s_seen[i], v, __ATOMIC_RELAXED);
+        changed |= 1u << i;
+    }
     return changed;
 }
 
