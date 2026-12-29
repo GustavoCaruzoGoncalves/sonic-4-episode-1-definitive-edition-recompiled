@@ -39,6 +39,7 @@ What was run with the corrections of this version. What 1.0.0 had already passed
 - The online tests used a server on the test PC with made-up accounts, not the official one. The online part of the game is the same
   as in 1.0.0; in the launcher, only the achievements of other devices changed.
 - Launcher on Linux: all online pages, a save sent from one profile and received by another, and an achievement likewise.
+- Achievements of another device on the Switch: writing the file was tested on the console; the whole synchronisation was not.
 - Automatic tests: launcher 152, translation 11, online client 4, and those of the shared runtime modules.
 - Updates: the exchange of files in the portable packages and on the Switch was corrected and tested with test packages. The three
   that cannot do it in 1.0.0 (Windows ZIP, Linux tar.gz, Switch) have to be updated by hand once.
