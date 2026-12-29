@@ -3433,6 +3433,14 @@ static int gcm_ctx_room(u32 ctx, u32 bytes)
     return vm_read32(ctx + 0x8) + bytes + GCM_RECYCLE_SLACK <= vm_read32(ctx + 0x4);
 }
 
+static void gcm_fifo_wake_walker(void)
+{
+    if (s_gcm_kick_ev) SetEvent(s_gcm_kick_ev);
+#ifdef __ANDROID__
+    android_kick_signal();
+#endif
+}
+
 void cellGcm_fifo_recycle(u32 ctx_ea)
 {
     if (!ctx_ea) return;
@@ -3466,7 +3474,21 @@ void cellGcm_fifo_recycle(u32 ctx_ea)
          * may observe the new `put`, find `get` != `put`, and read the old
          * word at `current` before the jump lands there. */
         atomic_thread_fence(memory_order_release);
+        s_fifo_recycle_waiting = 1;
+        /* A walker still on the first word of the ring takes put == begin for
+         * an empty ring, not a full one: everything in it was lost and the
+         * title waited here for 2 s. It happens when the walker follows the
+         * last JUMP behind a flip and the title fills the ring before the next
+         * pass, as in Sonic 4's last boss when the GPU is late. Show it the
+         * whole tail first, and close the ring once it has left. */
+        const u32 io_cur = gcm_ea2io(current);
+        if (s_fifo_getoff == io_begin && io_cur != 0xFFFFFFFFu) {
+            vm_write32(GCM_CONTROL_GUEST_ADDR + 0, io_cur);
+            gcm_fifo_wake_walker();
+            for (int ms = 0; s_fifo_getoff == io_begin && ms < 2000; ms++) Sleep(1);
+        }
         vm_write32(GCM_CONTROL_GUEST_ADDR + 0, io_begin);        /* put = begin */
+        gcm_fifo_wake_walker();
     }
 
     /* Wait (bounded ~2s) for the walker to consume the tail + take the jump so
