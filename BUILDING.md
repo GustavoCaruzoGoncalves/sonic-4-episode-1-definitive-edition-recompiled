@@ -30,7 +30,7 @@ not to put game files in the tree at all).
 | Rust (stable, MSVC host) | 1.99.1 | launcher (desktop and Android), `prep` |
 | `rustup target add aarch64-linux-android` | | Android launcher (`android/launcher`) |
 | Python | 3.13.15 (3.11+) | PPU/SPU AOT generation |
-| LLVM / clang-cl, lld-link | 21.1.0 | Windows runtime |
+| LLVM / clang-cl, lld-link, llvm-rc | 21.1.0 | Windows runtime |
 | Visual Studio 2022 Build Tools (MSVC libraries + Windows SDK) | 17.x | Windows runtime, launcher |
 | CMake | 4.5.0-rc1 (3.25+) | runtimes, SDL2, glslang |
 | Ninja | 1.13.2 | runtimes |
@@ -107,7 +107,7 @@ The scripts read the executable from `--elf`, or from the game prepared by the l
 |---|---|
 | Linux runtime and launcher | `scripts/build-linux.sh --with-launcher` |
 | Linux packages | `scripts/package-linux.sh` |
-| Windows runtime | `scripts/build-windows-runtime.sh` (clang, lld-link and a folder with the MSVC libraries, Windows SDK and Vulkan SDK) |
+| Windows runtime | `scripts/build-windows-runtime.sh` (clang, lld-link, llvm-rc and a folder with the MSVC libraries, Windows SDK and Vulkan SDK) |
 | Windows ZIP and installer | `scripts/package-windows.sh` |
 | Android APK | `scripts/build-android.sh` |
 | Nintendo Switch | `scripts/build-switch-release.sh`, then `scripts/package-switch.sh`; see below |

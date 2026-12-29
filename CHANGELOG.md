@@ -58,6 +58,8 @@ published; `0.9.0-beta.3` existed only in the source and was never released.
 - Transparent parts of objects drawn as solid, or missing, in several stages (alpha test on the wrong draw).
   It costs 3 to 5% more GPU time on PC.
 - Android: 3 of the 83 materials of the game failed to compile, and what used them was not drawn.
+- Windows: the game did not start when its data folder had accents or letters of another alphabet in the path, such as a
+  user folder named João or Иван. Needs Windows 10 version 1903 or newer.
 - Windows and Android: turning audio off in the settings closed the game at start.
 - A second controller was ignored in some cases.
 - Achievement notifications: wrong characters in names, missing languages, blurred or stretched image.

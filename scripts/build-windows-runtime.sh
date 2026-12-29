@@ -4,7 +4,7 @@
 #
 #   scripts/build-windows-runtime.sh [--elf EBOOT.elf] [--build-dir DIR] [--jobs N]
 #
-# Needs clang and lld-link, plus a tools folder (TOOLS_DIR) with msvc/, windows-sdk/,
+# Needs clang, lld-link and llvm-rc, plus a tools folder (TOOLS_DIR) with msvc/, windows-sdk/,
 # vulkan-sdk/ and glslang-src/. CLANG and CLANG_INCLUDE choose the compiler.
 set -euo pipefail
 

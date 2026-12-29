@@ -24,6 +24,22 @@ target_include_directories(ps3-native-module PRIVATE "${PS3_NATIVE_RECOMP_DIR}"
     "${PS3RECOMP_DIR}/runtime/syscalls" "${PS3RECOMP_DIR}/libs/video" "${PS3RECOMP_DIR}/libs/system")
 target_compile_definitions(ps3-native-module PRIVATE PS3_NATIVE_STRICT)
 
+# UTF-8 as the code page of the process: without it, a folder with letters outside the code page
+# of Windows, or with any accent, keeps the game from starting.
+if(CMAKE_HOST_WIN32)
+    target_sources(ps3-native-module PRIVATE src/windows_utf8.manifest)
+elseif(WIN32)
+    find_program(LLVM_RC NAMES llvm-rc llvm-rc-20 llvm-rc-19 llvm-rc-18 REQUIRED)
+    set(utf8_res "${CMAKE_CURRENT_BINARY_DIR}/windows_utf8.res")
+    add_custom_command(OUTPUT "${utf8_res}" COMMAND "${LLVM_RC}" /nologo /fo "${utf8_res}" windows_utf8.rc
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/windows_utf8.rc" "${CMAKE_CURRENT_SOURCE_DIR}/src/windows_utf8.manifest")
+    add_custom_target(windows_utf8 DEPENDS "${utf8_res}")
+    add_dependencies(ps3-native-module windows_utf8)
+    target_link_options(ps3-native-module PRIVATE "${utf8_res}")
+    set_property(TARGET ps3-native-module APPEND PROPERTY LINK_DEPENDS "${utf8_res}")
+endif()
+
 set(PS3_NATIVE_FIRMWARE_DIR "" CACHE PATH "Verified original PRX AOT generation")
 if(PS3_NATIVE_FIRMWARE_DIR)
     execute_process(COMMAND "${Python3_EXECUTABLE}" -c
