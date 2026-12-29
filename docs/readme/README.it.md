@@ -16,6 +16,7 @@ Nessun legame con SEGA, Sonic Team o Sony Interactive Entertainment.
 - I 12 trofei originali, con avvisi sullo schermo.
 - Account online facoltativo: progressi sincronizzati e il menu delle classifiche del gioco.
 - Drop Dash, Peel Out e la scelta della musica di Super Sonic, tutto facoltativo.
+- I controlli di movimento originali della fase speciale: con il telefono, la Switch o un controller con sensori.
 
 ## Installazione
 

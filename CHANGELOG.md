@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0 (not released)
+
+### New
+
+- **The original motion controls of the Special Stage.** Tilt to turn the maze, pull up quickly to jump. Turn them on in the
+  game's own *Help & Options > Settings > Special Stage controls*; they are off by default.
+  - Switch: Joy-Con, attached or not, and Pro Controller.
+  - Android: the phone's own sensors, or those of a controller (Android 12 or later). *Recomp Options* and the launcher choose which.
+  - Windows and Linux: controllers with sensors, such as DualShock 4, DualSense and Switch Pro. Steam Input hides the sensors.
+  - With the phone or the Switch in hand, less tilt is needed than on the PS3.
+- Windows: DualShock 4, DualSense, Switch Pro and Joy-Con work without another program.
+
 ## 1.0.1
 
 Fixes for 1.0.0. Saves, settings and the imported game stay.

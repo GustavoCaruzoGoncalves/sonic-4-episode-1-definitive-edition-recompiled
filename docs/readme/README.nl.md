@@ -16,6 +16,7 @@ Niet verbonden met SEGA, Sonic Team of Sony Interactive Entertainment.
 - De 12 originele trofeeën, met meldingen op het scherm.
 - Optioneel online account: gesynchroniseerde voortgang en het ranglijstmenu van het spel.
 - Drop Dash, Peel Out en de keuze van de muziek van Super Sonic, allemaal optioneel.
+- De originele bewegingsbesturing van het speciale level: met de telefoon, de Switch of een controller met sensoren.
 
 ## Installeren
 

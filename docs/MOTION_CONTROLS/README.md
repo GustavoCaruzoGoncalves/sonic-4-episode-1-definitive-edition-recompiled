@@ -8,13 +8,13 @@ chegam ao jogo, que faz o resto com o próprio código.
 
 | Plataforma | Fonte | Situação |
 |---|---|---|
-| Switch portátil | Joy-Con encaixados | **Testado na mão** no console em 2026-12-29: gira e pula certo. A sensibilidade nova falta testar |
+| Switch portátil | Joy-Con encaixados | **Testado na mão** no console em 2026-12-29: gira e pula certo, sensibilidade aprovada |
 | Switch na TV ou na mesa | Par de Joy-Con, um só (deitado ou em pé), Pro Controller | Compila; eixos testados com um serviço simulado. **Falta testar no console** |
-| Android | Sensores do aparelho (Android 10+) ou do controle (Android 12+), à escolha do jogador | Aparelho **testado na mão** (Moto G75) em 2026-12-29. Falta a sensibilidade nova e um controle com sensor |
+| Android | Sensores do aparelho (Android 10+) ou do controle (Android 12+), à escolha do jogador | Aparelho **testado na mão** (Moto G75) em 2026-12-29, sensibilidade aprovada. **Falta testar um controle com sensor** |
 | Windows | DualShock 4, DualSense, Switch Pro e Joy-Con, USB ou Bluetooth | Jogo iniciado no Wine; adaptador testado com SDL simulada. **Falta testar com controle real** |
 | Linux | Qualquer controle que a SDL 2 informe ter acelerômetro | Jogo real testado com um controle simulado. **Falta testar com controle real** |
 
-Só os dois modos marcados foram testados com hardware.
+Só os dois modos marcados foram testados com hardware. O mantenedor aceitou a entrada na 1.1.0 sem os outros testes.
 
 ## O que o original faz
 
@@ -130,7 +130,7 @@ Custo medido no PC: 17 a 29 ns por amostra publicada e cerca de 2 ns por leitura
 Pendentes, todos com hardware:
 
 - [x] Switch portátil e Moto G75, na mão, com a sensibilidade original.
-- [ ] Switch portátil e Moto G75 com a sensibilidade nova.
+- [x] Os mesmos dois, com a sensibilidade nova.
 - [ ] Switch: par, cada Joy-Con sozinho (deitado e em pé), Pro, troca durante a fase, TV e mesa. Confirmar que o
       sistema não gira os eixos do Joy-Con deitado: isso foi suposto.
 - [ ] Android: aparelho sem giroscópio, as duas orientações, segundo plano; controle com sensor e troca da fonte.
