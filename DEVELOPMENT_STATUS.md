@@ -1,6 +1,6 @@
 # Development status
 
-State of `1.0.0`: what exists on each platform, what was tested and how, and what is missing. "Tested" means it was
+State of `1.0.1`: what exists on each platform, what was tested and how, and what is missing. "Tested" means it was
 run as described here; nothing else is implied.
 
 ## Features by platform
@@ -15,13 +15,33 @@ run as described here; nothing else is implied.
 | Performance overlay | Shift+F3 | Shift+F3 | two-finger double tap | two-finger double tap |
 | Touch controls | – | – | yes | yes |
 | Rumble | yes | yes | yes | yes |
-| Remap, dead zone, sensitivity, vibration strength | yes | yes | yes | yes, also inside the game |
+| Remap, dead zone, sensitivity, vibration strength | yes | yes | yes | yes |
+| The same controller settings inside the game | all but remapping | all but remapping | all but remapping | yes |
 | Keyboard | yes | yes | yes | USB |
 | Online account and progress sync | yes | yes | yes | yes |
 | Leaderboards menu inside the game | yes | yes | yes | yes |
 | Drop Dash, Peel Out, Super Sonic music option | yes | yes | yes | yes |
 | *Recomp Options* inside the game | yes | yes | yes | yes |
 | Update from the launcher | yes | yes | yes | yes |
+
+## Validation of 1.0.1
+
+What was run with the corrections of this version. What 1.0.0 had already passed is in the next section.
+
+| | Windows (Wine) | Linux | Android (Moto G75) | Switch V1 |
+|---|---|---|---|---|
+| Splash Hill 1 drawn correctly | yes | yes | yes, with the colours that were dark in 1.0.0 | yes, 59.9 FPS, handheld |
+| Leaderboards inside the game, signed in | yes | yes | yes: tabs, time and score, Super Sonic, L1 and R1 | yes, in a build just before the final one |
+| Results accepted by the server | records of a save, yes | records of a save, yes | yes, also right after an act | records of a save, yes; right after an act, not run |
+| Last boss | not run | not run | 59.9 FPS at 1080p, with limits of 60 and 120 | 59.9 FPS in the fight and in the explosion |
+| Touch: stops on release, very short touches count, one entry per touch at 120 FPS | – | – | yes | yes, with touches sent from the PC |
+
+- The online tests used a server on the test PC with made-up accounts, not the official one. The online part of the game is the same
+  as in 1.0.0; in the launcher, only the achievements of other devices changed.
+- Launcher on Linux: all online pages, a save sent from one profile and received by another, and an achievement likewise.
+- Automatic tests: launcher 152, translation 11, online client 4, and those of the shared runtime modules.
+- Updates: the exchange of files in the portable packages and on the Switch was corrected and tested with test packages. The three
+  that cannot do it in 1.0.0 (Windows ZIP, Linux tar.gz, Switch) have to be updated by hand once.
 
 ## Validation of 1.0.0
 
@@ -64,18 +84,17 @@ Five different things, not to be confused:
 - Controllers were tested with virtual devices; few physical models were tried.
 - Cheaper phones and old notebooks stay below 60 FPS. Mali graphics chips were not tested. On Android, thin horizontal lines
   can appear in the water of the map.
-- The Leaderboards menu inside the game was only opened on a phone and on the Switch, there without an account; its list on the
-  Switch and sending a result from either were not tested.
-- Android at 120 FPS: a short press down in the title menu can skip several entries.
+- Leaderboards inside the game: *Friends* shows only your own result, names are cut at 16 characters, and without an account or a
+  connection the game returns to the title screen without a message.
+- The stutter reported on a Mali-G57 tablet was not reproduced: there is no device with that chip here.
 - Android: controller vibration was not felt with a real controller. The new controller settings on PC and Android were tested
-  with automatic tests, not with physical controllers. They are in the launcher, not in the game's own menu.
+  with automatic tests, not with physical controllers.
 - Switch: the USB keyboard was tested with simulated keys, not a physical one. Of the update, only the exchange of files was tested
   on the console; downloading and unpacking a new version were tested on a PC, and need a version after this one to be proved there.
 - Switch: only the V1; a real dock, a single Joy-Con and the Pro Controller were not tested. The first save stops the game for
   about 3 seconds, and an effect that appears for the first time can stop it for 0.1 to 0.2 seconds.
 - Translations to languages the original game lacks were not reviewed by native speakers. A few technical terms are the same as
   in English.
-- Update from the launcher, tested from beta.2 to 1.0.0: the AppImage works; the Windows ZIP (under Wine) and the Linux tar.gz refuse
-  the package and change nothing (fixed in the source after 1.0.0). Installer, `.deb`, `.rpm`, APK and Switch were not tested to the end.
+- Update from the launcher: the AppImage was tested from beta.2 to 1.0.0. Installer, `.deb`, `.rpm` and APK were not tested to the end.
 - `.deb` and `.rpm` updates ask for the system password. An APK signed with another key cannot update an install.
 - RecompLauncher Easy Setup reaches players only after the store reads the release.

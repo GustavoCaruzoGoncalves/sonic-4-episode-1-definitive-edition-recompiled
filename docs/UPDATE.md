@@ -30,7 +30,12 @@ The betas offer 1.0.0 like any other update. From 1.0.0 on, the launcher looks o
 
 ## Nintendo Switch
 
-The launcher can tell that there is a new version, but does not install it. Copy the `switch` folder of the new ZIP over the old one.
+The launcher downloads the ZIP, verifies it and replaces its files; open it again afterwards. Copying the `switch` folder of the new ZIP over the old one also works.
+
+## From 1.0.0
+
+The Windows ZIP, the Linux tar.gz and the Switch version of 1.0.0 cannot install an update. Do it by hand once, with the new package. From
+1.0.1 on they update from the launcher.
 
 ## Preserved data
 
