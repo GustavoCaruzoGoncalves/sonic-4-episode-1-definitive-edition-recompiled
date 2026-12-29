@@ -17,7 +17,7 @@ p.add_argument("--aot", default="-Os", help="optimization flags of the lifted PP
 p.add_argument("--cflags", default="", help="more flags for what Clang compiles, except the lifted PPU code")
 p.add_argument("--no-order", action="store_true", help="leave the hot functions where they fall")
 p.add_argument("--quiet", type=int, default=2, help="diagnostics nobody can switch on here become constants (quiet.py): 0 none, 1 SPU, 2 also PPU calls and the command stream")
-p.add_argument("--vmx-simd", type=int, default=0, help="1: vector add, subtract, maximum and minimum four lanes at a time (patches/vmx-simd.patch), the same bits")
+p.add_argument("--vmx-simd", type=int, default=1, help="1: vector add, subtract, maximum and minimum four lanes at a time (patches/vmx-simd.patch), the same bits")
 p.add_argument("--spu-rest", type=int, default=1, help="1: the sound program passes over silent voices (spu_rest.py). SPU_REST=0 turns it off in the game, 2 checks")
 p.add_argument("--spu-regions", type=int, default=0, help="1: the sound program's routines a second time, with the processor's own arithmetic (spu_regions/); NX_SPR=1 uses them in the game")
 p.add_argument("--whole-quads", type=int, default=1, help="1: guest quadwords move in one piece (vector_leaves.whole)")
@@ -30,13 +30,16 @@ p.add_argument("--native-pass", type=Path, default=Path(__file__).resolve().pare
 p.add_argument("--native-mem", type=int, default=None, choices=(0, 1, 2, 3), help="with --native-ppu: 1 guest loads without a test, 2 and stores with one test, 3 the same inline")
 p.add_argument("--driver-clang", type=int, default=1, help="1: the graphics driver with the game's compiler and profile (nvk/driver_objects.py)")
 p.add_argument("--gpu-wait", type=int, default=0, help="1: usleep(30), with which the game waits for the RSX, ends when the RSX writes (patches/gpu-wait.patch)")
-p.add_argument("--skip-repeats", type=int, default=1, help="1: the game's command writers can skip what is already set (skip_repeats.py); NX_SKIP=1 with PS3RECOMP_SUBCHANNEL_OBJECTS=1 turns it on in the game")
+p.add_argument("--skip-repeats", type=int, default=1, help="1: the game's command writers can skip what is already set (skip_repeats.py); NX_SKIP=0 or PS3RECOMP_SUBCHANNEL_OBJECTS=0 turns it off in the game")
 p.add_argument("--repeat-draws", type=int, default=1, help="1: a draw that repeats the state of the one before skips its preparation (patches/repeat-draws.patch); PS3RECOMP_ENG_REPEAT=0 turns it off in the game, 3 compares both ways")
 p.add_argument("--record-thread", type=int, default=1, help="1: the calls to Vulkan are made on a thread of their own (nx_record_thread.h); NX_RECORD_THREAD=0 or 1 chooses in the game")
 p.add_argument("--app-root", default="", help="folder of the programs on the card, when it is not /switch/sonic4-probe")
 p.add_argument("--copy-swap", type=int, default=1, help="1 (the default): full-screen copies between targets swap their images (patches/copy-swap.patch); PS3RECOMP_VK_COPY_SWAP=0 turns it off in the game")
 p.add_argument("--skip-bones", type=int, default=0, help="1: animated models read only the bones whose weight is not 0 (patches/skip-bones.patch); PS3RECOMP_VK_SKIP_BONES=0 turns it off in the game")
 p.add_argument("--opaque-more", type=int, default=0, help="1: BC textures without transparency are drawn without blending too (patches/opaque-more.patch); needs --copy-swap. PS3RECOMP_VK_OPAQUE=0 turns the whole test off in the game")
+p.add_argument("--short-calls", type=int, default=1, help="1: the game's own locks and thread numbers take a shorter way through the system calls (patches/short-calls.patch)")
+p.add_argument("--busy-lock-sleep", type=int, default=1, help="1: a thread that keeps asking for a lock the sound program holds sleeps 50 microseconds between questions (patches/busy-lock-sleep.patch)")
+p.add_argument("--shader-store", type=int, default=1, help="1: translated shaders are written to the card by a thread of their own (patches/shader-store.patch)")
 p.add_argument("--pipe-list", type=int, default=1, help="1: the list of pipelines is written by the preparation thread, not by a draw (patches/pipeline-list.patch)")
 p.add_argument("--scheduler", type=int, default=1, help="1: leaner scheduler bookkeeping (patch_sources.SCHEDULER)")
 p.add_argument("--native-ppu", type=Path, metavar="ELF", help="PPU functions with real arguments and results; the game's EU_Retail.ELF")
@@ -129,12 +132,10 @@ if a.opaque_more:
     libs = [video.get(f.name, f) for f in libs]
 if a.quiet > 1: libs = [quiet.quiet(f, gen / "quiet", used)[0] if f.name == "cellGcmSys.c" else f for f in libs]
 libs = [patch_sources.patched(f, patch_sources.GCM, gen / "patched") if f.name == "cellGcmSys.c" else f for f in libs]
-# Commands of the 2D objects stay out of the 3D object's registers with PS3RECOMP_SUBCHANNEL_OBJECTS=1 (off: nx_main.cpp).
-(gen / "subchannel").mkdir(exist_ok=True)
-subprocess.run(["patch", "-s", "-o", gen / "subchannel/cellGcmSys.c", gen / "patched/cellGcmSys.c", here / "patches/subchannel.patch"], check=True)
 # The video thread wakes as soon as the game hands over commands, with PS3RECOMP_GCM_PPU_PUT_KICK=1 (off without it).
-subprocess.run(["patch", "-s", "--no-backup-if-mismatch", gen / "subchannel/cellGcmSys.c", here / "patches/walker-wake.patch"], check=True)
-libs = [gen / "subchannel/cellGcmSys.c" if f == gen / "patched/cellGcmSys.c" else f for f in libs]
+(gen / "wake").mkdir(exist_ok=True)
+subprocess.run(["patch", "-s", "-o", gen / "wake/cellGcmSys.c", gen / "patched/cellGcmSys.c", here / "patches/walker-wake.patch"], check=True)
+libs = [gen / "wake/cellGcmSys.c" if f == gen / "patched/cellGcmSys.c" else f for f in libs]
 libs = [patch_sources.patched(f, patch_sources.PAD, gen / "patched") if f.name == "cellPad.c" else f for f in libs]
 libs = [patch_sources.patched(f, patch_sources.ENGINE + [("#define ENG_VC_CHUNK_BYTES (32u << 20)", f"#define ENG_VC_CHUNK_BYTES ({a.vertex_chunk}u << 20)")], gen / "patched") if f.name == "rsx_draw_engine.c" else f for f in libs]
 if a.evict_batches:
@@ -190,6 +191,17 @@ module = [rt / "templates/project/port_extension.cpp"] + [rt / "runtime/ppu" / f
 if a.quiet > 1: module = [quiet.quiet(f, gen / "quiet", used)[0] if f.name in ("ppu_loader.cpp", "ppu_hle.cpp") else f for f in module]
 spins = {"ppu_loader.cpp": patch_sources.LOADER, "ppu_sysprx.cpp": patch_sources.SYSPRX}
 module = [patch_sources.patched(f, spins[f.name], gen / "patched") if f.name in spins else f for f in module]
+def with_patch(files, name):
+    """The files, with those the patch changes replaced by a changed copy. Every one it names must be there."""
+    text = (here / "patches" / name).read_text(); copies = gen / "calls"; copies.mkdir(exist_ok=True)
+    parts = {Path(p.split("\n", 1)[0]).name: "--- a/" + p for p in text.split("--- a/")[1:]}
+    found = {f: copies / f.name for f in files if f.name in parts}
+    assert {f.name for f in found} == set(parts), f"{name}: a file is not in the build"
+    for f, copy in found.items(): subprocess.run(["patch", "-s", "-o", copy, f], input=parts[f.name], text=True, check=True)
+    return [found.get(f, f) for f in files]
+if a.short_calls:
+    every = with_patch(module + core, "short-calls.patch"); module, core = every[:len(module)], every[len(module):]
+if a.busy_lock_sleep: libs = with_patch(libs, "busy-lock-sleep.patch")
 fiber = [rt / "runtime/platform/host_fiber_aarch64.c", rt / "runtime/platform/host_fiber_aarch64.S"]
 own = [f for f in tree(here / "src", "*.c", "*.cpp", "*.s") if f.name != "nx_window.c"] + [here / "dev/nx_devlink.c", here / "dev/nx_devinfo.c", here / "dev/nx_virtual_pads.c", here / "touch/nx_touch.c"] + [here / f"controls/{n}.c" for n in ("nx_pads", "nx_draw", "pad_menu", "pad_text")] + [here.parent / "common/controls/pad_map.c"] + tree(a.common, "glyphs/*.c") + [here / "bench/rsx_count_backend.c"]
 rest = libs + core + native + common + module + fiber + own + [nids, rt / "third_party/at3_stub/at3_stub.c", rt / "libs/video/rsx_shader_msl.cpp"] + spu
@@ -291,7 +303,9 @@ if a.nvk:
     gone = len(objects)
     for f in swap: add(f, rule_for(f), extra=vk + (" -Dmain=ps3_game_main" if f == swap[0] else ""))
     add(vulkan, "clangc", extra=f"{again}{'-iquote ' + str(copied[0].parent) + ' ' if a.copy_swap else ''}{vk} -include {here}/include/nx_window.h")
-    add(rt / "libs/video/rsx_shader_spirv.cpp", "cxx", extra=f"{vk} -DPS3RECOMP_HAVE_SPIRV_TRANSLATION=1 -I{a.glslang}/include")
+    spirv = [rt / "libs/video/rsx_shader_spirv.cpp"]
+    if a.shader_store: spirv = with_patch(spirv, "shader-store.patch")
+    add(spirv[0], "cxx", extra=f"{vk} -DPS3RECOMP_HAVE_SPIRV_TRANSLATION=1 -I{a.glslang}/include")
     add(a.common / "perf_overlay/perf_overlay_vk.c", "cc", extra=vk)
     add(here / "src/nx_window.c", "cc", extra=vk)
     add(here / "touch/nx_touch_vk.c", "cc", extra=f"{vk} -I{touch}")

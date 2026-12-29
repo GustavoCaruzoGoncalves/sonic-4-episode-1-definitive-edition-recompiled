@@ -9,6 +9,7 @@ published; `0.9.0-beta.3` existed only in the source and was never released.
 
 - **Nintendo Switch** (homebrew), a new platform: the game with Vulkan through NVK, and the same launcher.
   720p in the hands and 1080p in the dock, touch controls, rumble, Joy-Con and Pro Controller settings.
+  On a Switch V1 in the hands: 59.9 FPS in Splash Hill 1, at the first boss and while the last boss explodes.
 - **The game in 16 languages.** The original has 6. Menus, messages, tutorials, results and achievements now
   also exist in Portuguese (Brazil and Portugal), Russian, Ukrainian, Polish, Dutch, Turkish, Korean and
   Chinese (simplified and traditional), and Japanese lost its leftovers in English. The language follows the launcher.

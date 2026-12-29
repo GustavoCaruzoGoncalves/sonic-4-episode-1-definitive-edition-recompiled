@@ -247,8 +247,8 @@ int main(int argc, char** argv)
     fallback("PS3RECOMP_VK_FPS", "0");
     fallback("RSX_VK_PRESENT_MODE", "mailbox");
 #endif
-    // Both change nothing unless asked for: the first alters the picture in places, and the player has not chosen yet.
-    fallback("PS3RECOMP_SUBCHANNEL_OBJECTS", "0");
+    // Commands of the 2D objects stay out of the 3D registers. Skipping what is already set (nx_skip.cpp) needs it.
+    fallback("PS3RECOMP_SUBCHANNEL_OBJECTS", "1");
     nx_skip_start();
     if (&nx_spr_on) nx_spr_on = getenv("NX_SPR") && atoi(getenv("NX_SPR"));
     s_elf = root + "/self/EU_Retail.ELF";

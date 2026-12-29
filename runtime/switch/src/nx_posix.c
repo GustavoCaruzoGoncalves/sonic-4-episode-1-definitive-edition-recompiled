@@ -19,6 +19,7 @@
  * would unmap the code under them, so the process ends instead. */
 int nx_dev_mode;
 int nx_restart;
+void nx_audio_report(void);             /* nx_audio.c */
 void nx_virtual_pads_close(void);       /* dev/nx_virtual_pads.c */
 void nx_exit(int code)
 {
@@ -31,6 +32,7 @@ void nx_exit(int code)
     nx_train_save();
     nx_profile_save();
     nx_memory_report();
+    nx_audio_report();
     nx_virtual_pads_close();        /* the system still holds its memory */
     nx_log_flush();
     /* Under development the application starts again, which brings sonic4-dev.nro back.

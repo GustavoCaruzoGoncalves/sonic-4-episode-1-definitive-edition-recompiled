@@ -16,7 +16,7 @@
 static AudioOutBuffer s_buffers[BUFFERS];
 static bool     s_busy[BUFFERS];
 static unsigned s_next, s_queued, s_users;
-static unsigned long long s_dropped;
+static unsigned long long s_dropped, s_blocks, s_dry;      /* dry: the system had played everything before the next block came */
 static Mutex    s_lock;
 
 static void collect(void)       /* s_lock held */
@@ -86,6 +86,7 @@ int __wrap_SDL_QueueAudio(SDL_AudioDeviceID id, const void* data, Uint32 bytes)
     int rc = s_users ? 0 : -1;
     if (!rc) {
         collect();
+        if (s_blocks && !s_queued) ++s_dry;
         AudioOutBuffer* b = &s_buffers[s_next];
         if (s_busy[s_next]) {
             if (!(s_dropped++ & 255)) fprintf(stderr, "[switch-audio] queue full, %llu block(s) dropped\n", s_dropped);
@@ -97,12 +98,17 @@ int __wrap_SDL_QueueAudio(SDL_AudioDeviceID id, const void* data, Uint32 bytes)
                 out[i] = (s16)(v > 32767.0f ? 32767.0f : v < -32768.0f ? -32768.0f : v);
             }
             armDCacheFlush(out, FRAMES * 2 * sizeof(s16));
-            if (R_SUCCEEDED(audoutAppendAudioOutBuffer(b))) { s_busy[s_next] = true; ++s_queued; s_next = (s_next + 1) % BUFFERS; }
+            if (R_SUCCEEDED(audoutAppendAudioOutBuffer(b))) { s_busy[s_next] = true; ++s_queued; ++s_blocks; s_next = (s_next + 1) % BUFFERS; }
             else rc = -1;
         }
     }
     mutexUnlock(&s_lock);
     return rc;
+}
+
+void nx_audio_report(void)
+{
+    fprintf(stderr, "[switch-audio] %llu blocks, %llu dropped, ran dry %llu time(s)\n", s_blocks, s_dropped, s_dry);
 }
 
 Uint32 __wrap_SDL_GetQueuedAudioSize(SDL_AudioDeviceID id)
