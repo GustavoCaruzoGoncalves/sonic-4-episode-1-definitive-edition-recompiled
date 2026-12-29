@@ -12,6 +12,8 @@ Makefile
 *.cmake
 !CMakeLists.txt
 !cmake/PS3RecompSPU.cmake
+!libs/codec/tests/*.cmake
+!templates/project/cmake/*.cmake
 
 # Compiled objects and libraries
 *.o
