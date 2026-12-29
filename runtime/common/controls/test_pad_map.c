@@ -1,4 +1,4 @@
-/* cc -Wall -Wextra pad_map.c test_pad_map.c && ./a.out */
+/* cc -Wall -Wextra -DPAD_USUAL_DEAD_ZONE=12 pad_map.c test_pad_map.c && ./a.out */
 #include "pad_map.h"
 #include <stdio.h>
 #include <string.h>

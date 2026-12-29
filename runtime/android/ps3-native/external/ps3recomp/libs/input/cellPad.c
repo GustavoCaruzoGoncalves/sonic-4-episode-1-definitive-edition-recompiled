@@ -114,6 +114,13 @@ static u32 pad_host(u32 port)
 }
 /* Per-port "a report has arrived since your last read" flag; see cellPadGetData. */
 static int s_data_fresh[PAD_MAX_HOST_PORTS];
+#ifdef PS3_NATIVE_STRICT
+/* The last packet each port gave the game. "No change" makes the game keep it, so whatever
+ * differs from it is a change, wherever it came from: the end of a touch is not in the host
+ * state, and without this the game went on with the direction held (cellPadGetData). */
+typedef struct { u16 digital; u8 lx, ly, rx, ry, given; } PadGiven;
+static PadGiven s_given[PAD_MAX_HOST_PORTS];
+#endif
 /* Guest draws in the last presented frame, published by the RSX backend;
  * only the PAD_STAGE_DRAWS test input reads it. */
 volatile unsigned ps3_rsx_last_frame_draws;
@@ -302,7 +309,18 @@ static int pad_key_down(int key)
  * pressed. "Focused" is that some window of this process has the keyboard focus. */
 static int pad_host_window_focused(void)
 {
+#if defined(__ANDROID__) && !defined(__SWITCH__)
+    /* SDL's Android window keeps the keyboard focus for good: a dialog or another app only takes
+     * its input-focus flag. A key let go there would stay down here, so all are let go. */
+    SDL_Window* w = SDL_GetKeyboardFocus();
+    static int had;
+    const int has = w && (SDL_GetWindowFlags(w) & SDL_WINDOW_INPUT_FOCUS);
+    if (had && !has) SDL_ResetKeyboard();
+    had = has;
+    return has;
+#else
     return SDL_GetKeyboardFocus() != NULL;
+#endif
 }
 static int pad_key_down(int key)
 {
@@ -556,20 +574,14 @@ static void pad_shutdown_backend(void)
 
 #if PAD_BACKEND_SDL2
 
-/* SDL GameController: +X is right, +Y is down. PS3 cellPad uses +X right
- * and +Y up (up = 0). Invert Y axis to match PS3 convention.
- * The conversion matches the Linux/Windows SDL path, including the
- * rounding that keeps a centered stick at 128. */
-static u8 pad_sdl_axis_to_u8(int raw, int invert_y)
+/* SDL GameController and PS3 cellPad agree: X grows to the right, Y grows downward and up is 0
+ * (only XInput has up positive). A centred stick is 128. */
+static u8 pad_sdl_axis_to_u8(int raw)
 {
     /* SDL axis: -32768..32767 -> 0..255 with center at 128 */
     int val = ((raw + 32768) * 255 + 32767) / 65535;
     if (val < 0) val = 0;
     if (val > 255) val = 255;
-    if (invert_y) {
-        /* Reflect about 128: 256 - val (not 255 - val) so centered stays 128 */
-        val = 256 - val;
-    }
     return (u8)val;
 }
 
@@ -783,12 +795,11 @@ static void pad_poll_sdl2(void)
 
         s_host_state[i].buttons = btns;
 
-        /* Analog sticks: SDL is +X right, +Y down. PS3 cellPad is +X right, +Y up.
-         * Invert Y axis to match PS3 convention (up = 0). */
-        s_host_state[i].analog_lx = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX), 0);
-        s_host_state[i].analog_ly = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY), 1);
-        s_host_state[i].analog_rx = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX), 0);
-        s_host_state[i].analog_ry = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY), 1);
+        /* Analog sticks */
+        s_host_state[i].analog_lx = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX));
+        s_host_state[i].analog_ly = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY));
+        s_host_state[i].analog_rx = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX));
+        s_host_state[i].analog_ry = pad_sdl_axis_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY));
 
         /* Triggers */
         s_host_state[i].trigger_l2 = pad_sdl_trigger_to_u8(lt);
@@ -965,6 +976,9 @@ s32 cellPadInit(u32 max_connect)
     memset(s_port_setting, 0, sizeof(s_port_setting));
     for (int i = 0; i < PAD_MAX_HOST_PORTS; i++)
         pad_host_release(&s_host_state[i]);
+#ifdef PS3_NATIVE_STRICT
+    memset(s_given, 0, sizeof s_given);
+#endif
 
     pad_lock();
     pad_init_backend();
@@ -1045,6 +1059,7 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
         }
     }
     if (port_no >= s_max_connect || port_no >= PAD_MAX_HOST_PORTS || !s_host_state[pad_host(port_no)].connected) {
+        if (port_no < PAD_MAX_HOST_PORTS) s_given[port_no].given = 0;   /* the game clears its own too */
         pad_unlock(); return CELL_PAD_ERROR_NO_DEVICE;
     }
     if (s_port_setting[port_no]) {
@@ -1349,6 +1364,10 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
         }
     }
 #endif
+    const PadGiven give = { digital, lx, ly, rx, ry, 1 };
+    const PadGiven* had = &s_given[port_no];
+    if (!had->given || had->digital != digital || had->lx != lx || had->ly != ly || had->rx != rx || had->ry != ry)
+        fresh = 1;
     const u16 buttons[8] = {0, 0x74, digital & 255, digital >> 8, rx, ry, lx, ly};
     if (fresh && (digital & 0xFFFFu))
         fprintf(stderr, "[cellPad] packet flip=%u digital=0x%04X sticks=%u,%u,%u,%u\n",
@@ -1358,6 +1377,7 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
         for (unsigned i = 0; i < 8; ++i) vm_write16(address + 4 + i * 2, buttons[i]);
         for (unsigned i = 8; i < 20; ++i) vm_write16(address + 4 + i * 2, 0);
         s_data_fresh[port_no] = 0;
+        s_given[port_no] = give;
     }
     pad_unlock(); return CELL_OK;
 #else
