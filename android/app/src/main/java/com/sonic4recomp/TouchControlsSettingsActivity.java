@@ -18,11 +18,13 @@ import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 /**
- * Layout, opacity and position of the on-screen controls. Opened over the game by the HUD
+ * When the on-screen controls are shown, their layout, opacity, position and vibration. Opened over the game by the HUD
  * button, and from the launcher's audio and input page. Colours follow the launcher theme.
  */
 public class TouchControlsSettingsActivity extends Activity {
@@ -44,6 +46,11 @@ public class TouchControlsSettingsActivity extends Activity {
     /** The live controls when opened over the game, otherwise null. */
     private TouchControlsView live;
     private Button modeButton;
+    /** Only shown while they mean something. */
+    private LinearLayout autoOptions, reappearOptions, timeOptions, stickOptions, hapticOptions;
+    private TextView offHint;
+    private Switch oneShown;
+    private boolean refreshing;
     private TextView opacityLabel;
     private SeekBar opacityBar;
     private TextView oneLabel;
@@ -67,7 +74,10 @@ public class TouchControlsSettingsActivity extends Activity {
         texts = localized(this, getIntent());
         live = Sonic4Activity.getControlsView();
         config = live != null ? live.getConfig() : TouchControlsConfig.load(this);
+        build();
+    }
 
+    private void build() {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(20);
@@ -102,6 +112,8 @@ public class TouchControlsSettingsActivity extends Activity {
         }), 6);
         add(column, text(R.string.glyphs_style_hint, 12, R.color.text_secondary), 4);
 
+        addVisibility(column);
+
         add(column, text(R.string.touch_layout, 13, R.color.text_secondary), 16);
         modeButton = button(0, R.drawable.button_secondary);
         modeButton.setOnClickListener(v -> {
@@ -112,10 +124,19 @@ public class TouchControlsSettingsActivity extends Activity {
             refresh();
         });
         add(column, modeButton, 6);
+        stickOptions = group(column);
+        add(stickOptions, text(R.string.touch_stick, 13, R.color.text_secondary), 12);
+        add(stickOptions, spinner(new String[] {texts.getString(R.string.touch_fixed), texts.getString(R.string.touch_floating)},
+                config.floating ? 1 : 0, chosen -> {
+            config.floating = chosen == 1;
+            save();
+        }), 6);
+        numberSlider(stickOptions, R.string.touch_dead_zone, "%", 0, TouchControlsConfig.MAX_DEAD_ZONE,
+                config.deadZone, value -> config.deadZone = value);
 
         opacityLabel = text(0, 13, R.color.text_secondary);
         add(column, opacityLabel, 16);
-        opacityBar = slider(value -> {
+        opacityBar = slider(255, value -> {
             config.globalOpacity = value;
             if (live != null) live.setGlobalOpacity(value);
             opacityLabel.setText(percent(R.string.touch_opacity, value));
@@ -140,7 +161,15 @@ public class TouchControlsSettingsActivity extends Activity {
             public void onNothingSelected(AdapterView<?> parent) {}
         });
         add(column, controls, 6);
-        oneBar = slider(value -> {
+        oneShown = toggle(R.string.touch_show, true, checked -> {
+            if (refreshing) return;
+            TouchControlsConfig.ButtonConfig button = config.getButtonConfig(selectedControl());
+            if (button != null) button.visible = checked;
+            if (live != null) live.setElementVisible(selectedControl(), checked);
+            save();
+        });
+        add(column, oneShown, 0);
+        oneBar = slider(255, value -> {
             TouchControlsConfig.ButtonConfig button = config.getButtonConfig(selectedControl());
             if (button != null) button.opacity = value;
             if (live != null) live.setElementOpacity(selectedControl(), value);
@@ -148,13 +177,19 @@ public class TouchControlsSettingsActivity extends Activity {
         });
         add(column, oneBar, 6);
 
-        edit = new Switch(this);
-        edit.setText(texts.getString(R.string.touch_edit));
-        edit.setTextSize(15);
-        edit.setTextColor(getColor(R.color.text_primary));
-        edit.setMinHeight(dp(48));
-        edit.setChecked(config.editEnabled);
-        edit.setOnCheckedChangeListener((view, checked) -> {
+        add(column, toggle(R.string.touch_haptic, config.haptic, checked -> {
+            config.haptic = checked;
+            if (checked && live != null) live.pulse(config.hapticStrength);
+            save();
+            refresh();
+        }), 12);
+        hapticOptions = group(column);
+        numberSlider(hapticOptions, R.string.touch_strength, "%", 0, 100, config.hapticStrength, value -> {
+            config.hapticStrength = value;
+            if (live != null && value % 10 == 0) live.pulse(value);
+        });
+
+        edit = toggle(R.string.touch_edit, config.editEnabled, checked -> {
             config.editEnabled = checked;
             if (live != null) live.setEditMode(checked);
             save();
@@ -171,9 +206,8 @@ public class TouchControlsSettingsActivity extends Activity {
             } else {
                 config.resetToDefaults();
             }
-            edit.setChecked(config.editEnabled);
             save();
-            refresh();
+            build();
         });
         Button done = button(R.string.touch_done, R.drawable.button_primary);
         done.setOnClickListener(v -> finish());
@@ -195,7 +229,48 @@ public class TouchControlsSettingsActivity extends Activity {
         super.onPause();
     }
 
+    private void addVisibility(LinearLayout column) {
+        add(column, text(R.string.touch_show, 13, R.color.text_secondary), 16);
+        add(column, choice(TouchControlsConfig.SHOW, new int[] {R.string.glyphs_auto, R.string.touch_always, R.string.touch_off},
+                config.show, value -> config.show = value), 6);
+        offHint = text(R.string.touch_off_hint, 12, R.color.text_secondary);
+        add(column, offHint, 4);
+
+        autoOptions = group(column);
+        add(autoOptions, toggle(R.string.touch_hide_on_pad, config.hideOnPad, checked -> {
+            config.hideOnPad = checked;
+            save();
+            refresh();
+        }), 6);
+        reappearOptions = group(autoOptions);
+        add(reappearOptions, text(R.string.touch_reappear, 13, R.color.text_secondary), 6);
+        add(reappearOptions, choice(TouchControlsConfig.REAPPEAR,
+                new int[] {R.string.touch_on_touch, R.string.touch_after_time, R.string.touch_by_shortcut},
+                config.reappear, value -> config.reappear = value), 6);
+        timeOptions = group(reappearOptions);
+        numberSlider(timeOptions, R.string.touch_after_time, " s", 1, TouchControlsConfig.MAX_SECONDS,
+                config.reappearSeconds, value -> config.reappearSeconds = value);
+
+        add(column, text(R.string.touch_shortcut, 13, R.color.text_secondary), 16);
+        String[] shortcuts = {texts.getString(R.string.touch_none), "Select", "L3 + R3", "Select + R3"};
+        add(column, spinner(shortcuts, indexOf(TouchControlsConfig.SHORTCUT, config.shortcut), chosen -> {
+            config.shortcut = TouchControlsConfig.SHORTCUT[chosen];
+            save();
+        }), 6);
+    }
+
+    private static void show(View view, boolean shown) {
+        view.setVisibility(shown ? View.VISIBLE : View.GONE);
+    }
+
     private void refresh() {
+        boolean automatic = TouchControlsConfig.SHOW_AUTO.equals(config.show);
+        show(offHint, TouchControlsConfig.SHOW_OFF.equals(config.show));
+        show(autoOptions, automatic);
+        show(reappearOptions, config.hideOnPad);
+        show(timeOptions, TouchControlsConfig.REAPPEAR_TIME.equals(config.reappear));
+        show(stickOptions, !isDpad());
+        show(hapticOptions, config.haptic);
         modeButton.setText(texts.getString(isDpad() ? R.string.touch_dpad : R.string.touch_analog));
         opacityBar.setProgress(config.globalOpacity);
         opacityLabel.setText(percent(R.string.touch_opacity, config.globalOpacity));
@@ -203,6 +278,9 @@ public class TouchControlsSettingsActivity extends Activity {
         int one = live != null ? live.getElementOpacity(selectedControl())
                 : button != null ? button.opacity : config.globalOpacity;
         oneBar.setProgress(one);
+        refreshing = true;
+        oneShown.setChecked(button == null || button.visible);
+        refreshing = false;
         oneLabel.setText(percent(R.string.touch_one, one));
     }
 
@@ -237,6 +315,53 @@ public class TouchControlsSettingsActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ widgets
+
+    /** Holds options that come and go together. */
+    private LinearLayout group(LinearLayout parent) {
+        LinearLayout view = new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);
+        add(parent, view, 0);
+        return view;
+    }
+
+    private Switch toggle(int label, boolean on, Consumer<Boolean> changed) {
+        Switch view = new Switch(this);
+        view.setText(texts.getString(label));
+        view.setTextSize(15);
+        view.setTextColor(getColor(R.color.text_primary));
+        view.setMinHeight(dp(48));
+        view.setChecked(on);
+        view.setOnCheckedChangeListener((button, checked) -> changed.accept(checked));
+        return view;
+    }
+
+    private static int indexOf(String[] values, String now) {
+        return Math.max(0, Arrays.asList(values).indexOf(now));
+    }
+
+    private Spinner choice(String[] values, int[] labels, String now, Consumer<String> changed) {
+        String[] entries = new String[labels.length];
+        for (int i = 0; i < labels.length; i++) entries[i] = texts.getString(labels[i]);
+        return spinner(entries, indexOf(values, now), chosen -> {
+            changed.accept(values[chosen]);
+            save();
+            refresh();
+        });
+    }
+
+    /** A slider under a label that says its value. */
+    private void numberSlider(LinearLayout parent, int label, String unit, int least, int most, int now, IntConsumer changed) {
+        TextView caption = text(0, 13, R.color.text_secondary);
+        String name = texts.getString(label);
+        caption.setText(name + ": " + now + unit);
+        add(parent, caption, 12);
+        SeekBar bar = slider(most - least, progress -> {
+            caption.setText(name + ": " + (progress + least) + unit);
+            changed.accept(progress + least);
+        });
+        bar.setProgress(now - least);
+        add(parent, bar, 6);
+    }
 
     private ArrayAdapter<String> names(String[] entries) {
         ArrayAdapter<String> names = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, entries);
@@ -294,9 +419,9 @@ public class TouchControlsSettingsActivity extends Activity {
         return view;
     }
 
-    private SeekBar slider(IntConsumer changed) {
+    private SeekBar slider(int most, IntConsumer changed) {
         SeekBar bar = new SeekBar(this);
-        bar.setMax(255);
+        bar.setMax(most);
         bar.setMinimumHeight(dp(40));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override

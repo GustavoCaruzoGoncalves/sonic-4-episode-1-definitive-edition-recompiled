@@ -1,4 +1,5 @@
 #include "pad_map.h"
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +14,16 @@ static const char* const STICK[] = { "left", "right", "both", NULL };
 static const unsigned PS3[ACT_MENU] = { 1u << 14, 1u << 15, 1u << 13, 1u << 12, 1u << 3, 1u << 0, 1u << 4, 1u << 6, 1u << 7, 1u << 5,
                                         1u << 10, 1u << 11, 1u << 8, 1u << 9, 1u << 1, 1u << 2 };
 #define B(x) PAD_BIT(PAD_##x)
+/* Percent; on each system what it was before it could be changed. */
+#ifndef PAD_USUAL_DEAD_ZONE
+#  if defined(__SWITCH__)
+#    define PAD_USUAL_DEAD_ZONE 12
+#  elif defined(_WIN32)
+#    define PAD_USUAL_DEAD_ZONE 24                      /* XInput's own */
+#  else
+#    define PAD_USUAL_DEAD_ZONE 0
+#  endif
+#endif
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -67,7 +78,7 @@ void pad_profile_defaults(pad_profile* p, int kind)
     memset(p, 0, sizeof *p);
     pad_preset(p, kind, PRESET_POSITION);
     p->sensitivity[0] = p->sensitivity[1] = 100;
-    p->dead_zone[0] = p->dead_zone[1] = 12;             /* what it was before it could be changed */
+    p->dead_zone[0] = p->dead_zone[1] = PAD_USUAL_DEAD_ZONE;
     p->vibration = 100;
 }
 void pad_defaults(pad_config* c)
@@ -176,15 +187,16 @@ static void two(const char* v, int* out, int lo, int hi)
     int a, b;
     if (sscanf(v, "%d %d", &a, &b) == 2) { out[0] = clampi(a, lo, hi); out[1] = clampi(b, lo, hi); }
 }
-int pad_load(pad_config* c, const char* path)
+void pad_parse(pad_config* c, const char* text)
 {
     char line[256];
     pad_profile* p = NULL;
     pad_defaults(c);
-    FILE* f = fopen(path, "r");
-    if (!f) return 0;
-    while (fgets(line, sizeof line, f)) {
-        line[strcspn(line, "\r\n")] = 0;
+    for (const char* next; *text; text = next) {
+        const size_t whole = strcspn(text, "\r\n"), len = whole < sizeof line ? whole : sizeof line - 1;
+        memcpy(line, text, len);
+        line[len] = 0;
+        next = text + whole + (text[whole] != 0);
         if (line[0] == '[') {
             char* end = strchr(line, ']');
             p = NULL;
@@ -217,7 +229,6 @@ int pad_load(pad_config* c, const char* path)
             break;
         }
     }
-    fclose(f);
     /* Without a way in, the options could not undo that. */
     for (int k = 0; k < PAD_KINDS; ++k) {
         pad_profile* q = &c->kind[k];
@@ -228,31 +239,56 @@ int pad_load(pad_config* c, const char* path)
             q->map[ACT_MENU][0] = d.map[ACT_MENU][0];
         }
     }
-    return 1;
 }
-static void write_buttons(FILE* f, uint32_t b)
+int pad_load(pad_config* c, const char* path)
+{
+    static char text[PAD_TEXT_MAX];                     /* one thread reads the controllers */
+    FILE* f = fopen(path, "rb");
+    text[f ? fread(text, 1, sizeof text - 1, f) : 0] = 0;
+    pad_parse(c, text);
+    if (f) fclose(f);
+    return f != NULL;
+}
+typedef struct { char* at; size_t left; } printer;
+static void say(printer* o, const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    const int n = vsnprintf(o->at, o->left, format, args);
+    va_end(args);
+    if (n < 0 || (size_t)n >= o->left) { o->left = 0; return; }     /* the caller sees that it did not fit */
+    o->at += n; o->left -= (size_t)n;
+}
+static void say_buttons(printer* o, uint32_t b)
 {
     const char* plus = "";
-    for (int i = 0; i < PAD_BUTTONS; ++i) if (b & PAD_BIT(i)) { fprintf(f, "%s%s", plus, pad_button_name[i]); plus = "+"; }
+    for (int i = 0; i < PAD_BUTTONS; ++i) if (b & PAD_BIT(i)) { say(o, "%s%s", plus, pad_button_name[i]); plus = "+"; }
+}
+int pad_print(const pad_config* c, int kind, char* out, size_t size)
+{
+    printer o = { out, size };
+    say(&o, "version=1\npair=%d\npause_on_loss=%d\n", c->pair, c->pause_on_loss);
+    for (int k = 0; k < PAD_KINDS; ++k) {
+        const pad_profile* p = &c->kind[k];
+        if (kind >= 0 && k != kind) continue;
+        say(&o, "\n[%s]\nhold=%s\npreset=%s\nstick=%s\nsensitivity=%d %d\ndead_zone=%d %d\ninvert_x=%d\ninvert_y=%d\nvibration=%d\n", pad_kind_name[k],
+            p->vertical ? "vertical" : "horizontal", PRESET[p->preset], STICK[p->stick], p->sensitivity[0], p->sensitivity[1],
+            p->dead_zone[0], p->dead_zone[1], p->invert_x, p->invert_y, p->vibration);
+        if (p->preset == PRESET_CUSTOM) for (int a = 0; a < ACT_COUNT; ++a) {
+            say(&o, "%s=", pad_action_name[a]);
+            say_buttons(&o, p->map[a][0]); say(&o, ","); say_buttons(&o, p->map[a][1]); say(&o, "\n");
+        }
+    }
+    return o.left > 0;
 }
 int pad_save(const pad_config* c, const char* path)
 {
+    static char text[PAD_TEXT_MAX];
     char part[512];
-    if (snprintf(part, sizeof part, "%s.part", path) >= (int)sizeof part) return 0;
+    if (!pad_print(c, -1, text, sizeof text) || snprintf(part, sizeof part, "%s.part", path) >= (int)sizeof part) return 0;
     FILE* f = fopen(part, "w");
     if (!f) return 0;
-    fprintf(f, "version=1\npair=%d\npause_on_loss=%d\n", c->pair, c->pause_on_loss);
-    for (int k = 0; k < PAD_KINDS; ++k) {
-        const pad_profile* p = &c->kind[k];
-        fprintf(f, "\n[%s]\nhold=%s\npreset=%s\nstick=%s\nsensitivity=%d %d\ndead_zone=%d %d\ninvert_x=%d\ninvert_y=%d\nvibration=%d\n", pad_kind_name[k],
-                p->vertical ? "vertical" : "horizontal", PRESET[p->preset], STICK[p->stick], p->sensitivity[0], p->sensitivity[1],
-                p->dead_zone[0], p->dead_zone[1], p->invert_x, p->invert_y, p->vibration);
-        if (p->preset == PRESET_CUSTOM) for (int a = 0; a < ACT_COUNT; ++a) {
-            fprintf(f, "%s=", pad_action_name[a]);
-            write_buttons(f, p->map[a][0]); fputc(',', f); write_buttons(f, p->map[a][1]); fputc('\n', f);
-        }
-    }
-    const int bad = ferror(f);
+    const int bad = fputs(text, f) < 0;
     if (fclose(f) || bad) { remove(part); return 0; }
     return rename(part, path) == 0;
 }

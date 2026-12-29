@@ -84,6 +84,11 @@ static void preference(void)
     write_conf("style=ps4\ntouch=classic\n"); glyph_conf_changed();
     write_conf("style=ps5\ntouch=generic\n"); glyph_conf_changed();
     glyph_get_prefs(&style, &touch); OK(set_now() == GSET_PS5 && touch == GTOUCH_GENERIC);
+    int stick;
+    glyph_input(GSRC_TOUCH, 0x4000, 1, 1500); OK(glyph_pads_held(&stick) == 0 && !stick);      /* the screen is no controller */
+    glyph_input(0, 0x5, 1, 1600); OK(glyph_pads_held(&stick) == 0x5 && stick);
+    glyph_pad_gone(0); OK(glyph_pads_held(NULL) == 0);
+    glyph_pad_connected(0, GSET_XBOX360, 1700);
     write_conf("style=nonsense\n\xff\xff"); glyph_tick(2000); OK(set_now() == GSET_XBOX360);
     for (int i = 0; i < GSTYLE_COUNT; i++) OK(glyph_style_from_name(glyph_style_name(i)) == i);
     for (int i = 0; i < GTOUCH_COUNT; i++) OK(glyph_touch_from_name(glyph_touch_name(i)) == i);

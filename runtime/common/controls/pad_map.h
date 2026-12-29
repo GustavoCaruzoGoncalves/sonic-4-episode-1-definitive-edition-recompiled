@@ -38,6 +38,9 @@ uint32_t pad_with_sticks(const pad_raw* turned);                    /* the butto
 void     pad_apply(const pad_profile* p, const pad_raw* turned, pad_out* out);
 int      pad_conflict(const pad_profile* p, int action, int slot);  /* another action with the same buttons, or -1 */
 int      pad_missing(const pad_profile* p, int kind, int action, int slot);       /* asks for a button this kind lacks */
+enum { PAD_TEXT_MAX = 16384 };                                      /* a whole file */
+void     pad_parse(pad_config* c, const char* text);                /* over the defaults */
+int      pad_print(const pad_config* c, int kind, char* out, size_t size);       /* kind: only that one, or -1 for all. 0: no room */
 int      pad_load(pad_config* c, const char* path);                 /* 0: no file, defaults */
 int      pad_save(const pad_config* c, const char* path);           /* 1: saved */
 extern const char* const pad_button_name[PAD_BUTTONS];

@@ -200,10 +200,11 @@ static PadRumble s_rumble[PAD_MAX_HOST_PORTS];
 static unsigned long long pad_now_ms(void);
 
 /* The two host motor levels (0-65535) for a PS3 actuator request. */
+static int s_pad_vibration = 100;      /* percent, the player's choice (host_pads.h) */
 static void pad_rumble_levels(u8 small_on, u8 large, u16* lo, u16* hi)
 {
-    *lo = (u16)(large * 257u);
-    *hi = small_on ? 0xFFFFu : 0u;
+    *lo = (u16)(large * 257u * (unsigned)s_pad_vibration / 100u);
+    *hi = (u16)(small_on ? 0xFFFFu * (unsigned)s_pad_vibration / 100u : 0u);
 }
 
 /* Keyboard fallback for port 0.
@@ -368,7 +369,8 @@ static void pad_poll_keyboard(void)
 #if PAD_BACKEND_XINPUT
 
 /* Deadzone for analog sticks (same as XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) */
-#define PAD_STICK_DEADZONE  7849
+#define PAD_STICK_DEADZONE  s_pad_stick_dead
+static int s_pad_stick_dead = 7849;    /* 0 while the player's own applies (host_pads.h) */
 #define PAD_TRIGGER_THRESHOLD 30
 
 /* XInput is resolved at run time. Only XInputGetState and XInputSetState are
@@ -932,6 +934,9 @@ static void pad_poll_backend(void)
         glyph_input(GSRC_KEYBOARD, s_host_state[0].buttons, 0, now);
 #endif
     }
+#ifndef __SWITCH__
+    own_pads_lost(now);
+#endif
     pad_track_assign();
     pad_unlock();
 }

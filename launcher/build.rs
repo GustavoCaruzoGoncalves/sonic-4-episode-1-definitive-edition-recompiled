@@ -7,6 +7,7 @@ fn main() {
     build_overlay_panel();
     build_stage_video();
     build_glyphs();
+    build_controls();
     game_assets();
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
@@ -63,6 +64,21 @@ fn build_glyphs() {
         .opt_level(2)
         .warnings(false)
         .compile("sonic4_glyphs");
+}
+
+/// The player's table of the controllers: the code and the texts of the game.
+fn build_controls() {
+    let dir = PathBuf::from("../runtime/common/controls");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    cc::Build::new()
+        .file("native/controls.c")
+        .file(dir.join("pad_map.c"))
+        .file(dir.join("pad_text.c"))
+        .include(&dir)
+        .std("c11")
+        .opt_level(2)
+        .warnings(false)
+        .compile("sonic4_controls");
 }
 
 /// Recordings and shaders that come from the game are not in the repository. Without them the

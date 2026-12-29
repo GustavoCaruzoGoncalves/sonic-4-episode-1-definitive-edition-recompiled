@@ -4,6 +4,7 @@
 
 static uint32_t s_glyph_id[PAD_MAX_HOST_PORTS];     /* vendor and product, for the log */
 static uint8_t  s_glyph_on[PAD_MAX_HOST_PORTS];
+#include "host_pads.h"         /* runtime/common/controls */
 
 static void glyph_pads_init(void)
 {
@@ -104,4 +105,5 @@ static void glyph_pads_look(uint64_t now)
     }
     glyph_pads_play();
     glyph_tick(now);
+    own_pads(now);
 }

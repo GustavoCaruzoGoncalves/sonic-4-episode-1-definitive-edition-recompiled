@@ -207,10 +207,11 @@ static PadRumble s_rumble[PAD_MAX_HOST_PORTS];
 static unsigned long long pad_now_ms(void);
 
 /* The two host motor levels (0-65535) for a PS3 actuator request. */
+static int s_pad_vibration = 100;      /* percent, the player's choice (host_pads.h) */
 static void pad_rumble_levels(u8 small_on, u8 large, u16* lo, u16* hi)
 {
-    *lo = (u16)(large * 257u);
-    *hi = small_on ? 0xFFFFu : 0u;
+    *lo = (u16)(large * 257u * (unsigned)s_pad_vibration / 100u);
+    *hi = (u16)(small_on ? 0xFFFFu * (unsigned)s_pad_vibration / 100u : 0u);
 }
 
 /* Keyboard fallback for port 0.
@@ -375,7 +376,8 @@ static void pad_poll_keyboard(void)
 #if PAD_BACKEND_XINPUT
 
 /* Deadzone for analog sticks (same as XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) */
-#define PAD_STICK_DEADZONE  7849
+#define PAD_STICK_DEADZONE  s_pad_stick_dead
+static int s_pad_stick_dead = 7849;    /* 0 while the player's own applies (host_pads.h) */
 #define PAD_TRIGGER_THRESHOLD 30
 
 /* XInput is resolved at run time. Only XInputGetState and XInputSetState are
@@ -580,6 +582,33 @@ static u8 pad_sdl_trigger_to_u8(int raw)
     return (u8)val;
 }
 
+/* SDL 2 has no rumble for the controllers Android itself drives: there the activity asks the
+ * system, by the controller's vendor and product. */
+static int pad_sdl_has_rumble(SDL_GameController* gc)
+{
+#if defined(__ANDROID__) && !defined(__SWITCH__)
+    extern int ps3_android_pad_has_rumble(int vid, int pid);
+    if (!SDL_GameControllerHasRumble(gc)) return ps3_android_pad_has_rumble(SDL_GameControllerGetVendor(gc), SDL_GameControllerGetProduct(gc));
+#endif
+    return SDL_GameControllerHasRumble(gc);
+}
+/* The same, remembered: the poll asks 250 times a second. */
+static int pad_has_rumble(int i)
+{
+    static SDL_JoystickID asked[PAD_MAX_HOST_PORTS];
+    static signed char known[PAD_MAX_HOST_PORTS];           /* 1: yes, -1: no */
+    if (!known[i] || asked[i] != s_sdl_ids[i]) { asked[i] = s_sdl_ids[i]; known[i] = pad_sdl_has_rumble(s_sdl_controllers[i]) ? 1 : -1; }
+    return known[i] > 0;
+}
+static int pad_sdl_motors(SDL_GameController* gc, u16 lo, u16 hi, unsigned ms)
+{
+#if defined(__ANDROID__) && !defined(__SWITCH__)
+    extern int ps3_android_pad_rumble(int vid, int pid, int lo, int hi, int ms);
+    if (!SDL_GameControllerHasRumble(gc)) return ps3_android_pad_rumble(SDL_GameControllerGetVendor(gc), SDL_GameControllerGetProduct(gc), lo, hi, (int)ms);
+#endif
+    return SDL_GameControllerRumble(gc, lo, hi, ms);
+}
+
 /* Send port i's rumble state to its controller, with a fresh duration. */
 static void pad_sdl_rumble_send(int i)
 {
@@ -587,7 +616,7 @@ static void pad_sdl_rumble_send(int i)
     if (!gc) return;
     PadRumble* r = &s_rumble[i];
     const int on = r->lo || r->hi;
-    SDL_GameControllerRumble(gc, r->lo, r->hi, on ? PAD_RUMBLE_HOLD_MS : 0);
+    pad_sdl_motors(gc, r->lo, r->hi, on ? PAD_RUMBLE_HOLD_MS : 0);
     r->sent_ms = on ? pad_now_ms() : 0;
 }
 
@@ -629,7 +658,7 @@ static void pad_sdl_close(int p, int gone)
     SDL_GameController* gc = s_sdl_controllers[p];
     if (!gc) return;
     if (gone) fprintf(stderr, "[cellPad] SDL controller on port %d disconnected (instance %d)\n", p, (int)s_sdl_ids[p]);
-    else      SDL_GameControllerRumble(gc, 0, 0, 0);
+    else      pad_sdl_motors(gc, 0, 0, 0);
     SDL_GameControllerClose(gc);
     s_sdl_controllers[p] = NULL;
     s_sdl_ids[p] = -1;
@@ -666,7 +695,7 @@ static void pad_sdl_scan(void)
         const char* name = SDL_GameControllerName(gc);
         fprintf(stderr, "[cellPad] SDL controller %s on port %d: %s (instance %d)%s\n",
                 back ? "reconnected" : "connected", port, name ? name : "?", (int)id,
-                SDL_GameControllerHasRumble(gc) ? "" : " (no rumble)");
+                pad_sdl_has_rumble(gc) ? "" : " (no rumble)");
     }
 }
 
@@ -725,7 +754,7 @@ static void pad_poll_sdl2(void)
         fflush(stderr); ps3_native_stop();
 #endif
 #if SDL_VERSION_ATLEAST(2, 0, 18)
-        if (SDL_GameControllerHasRumble(gc)) s_host_state[i].capabilities |= CELL_PAD_CAPABILITY_ACTUATOR;
+        if (pad_has_rumble(i)) s_host_state[i].capabilities |= CELL_PAD_CAPABILITY_ACTUATOR;
 #endif
         if (s_rumble[i].sent_ms && pad_now_ms() - s_rumble[i].sent_ms >= PAD_RUMBLE_RENEW_MS)
             pad_sdl_rumble_send(i);
@@ -895,13 +924,13 @@ static void pad_poll_backend(void)
 #ifndef __SWITCH__
     glyph_pads_look(now);
 #endif
-#ifndef PS3_NATIVE_STRICT
+#ifndef __SWITCH__
+    /* A keyboard is a real host input device here too (PAD_NO_KEYBOARD=1 disables it). */
     if (!s_host_state[pad_host(0)].connected) {
         pad_poll_keyboard();
-#ifndef __SWITCH__
         glyph_input(GSRC_KEYBOARD, s_host_state[0].buttons, 0, now);
-#endif
     }
+    own_pads_lost(now);
 #endif
     pad_track_assign();
 #ifdef PS3_NATIVE_STRICT
@@ -1988,7 +2017,7 @@ s32 cellPadSetActDirect(u32 port_no, CellPadActParam* param)
         }
     }
 #elif PAD_BACKEND_SDL2
-    if (s_sdl_controllers[pad_host(port_no)] && SDL_GameControllerRumble(s_sdl_controllers[pad_host(port_no)], lo, hi, (lo || hi) ? PAD_RUMBLE_HOLD_MS : 0) == 0) {
+    if (s_sdl_controllers[pad_host(port_no)] && pad_sdl_motors(s_sdl_controllers[pad_host(port_no)], lo, hi, (lo || hi) ? PAD_RUMBLE_HOLD_MS : 0) == 0) {
         s_rumble[pad_host(port_no)].lo = lo; s_rumble[pad_host(port_no)].hi = hi;
         s_rumble[pad_host(port_no)].sent_ms = (lo || hi) ? pad_now_ms() : 0;
         pad_unlock(); return CELL_OK;

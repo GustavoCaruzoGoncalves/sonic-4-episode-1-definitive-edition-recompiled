@@ -29,6 +29,29 @@ public final class TouchControlsConfig {
     public static final String MODE_DPAD = "dpad";
     public static final String MODE_ANALOG = "analog";
 
+    // The rest is what the Switch has too (runtime/switch/touch/nx_touch.c). A file without
+    // these keys, or with a value this version does not know, gets the default.
+    public static final String SHOW_AUTO = "auto", SHOW_ALWAYS = "always", SHOW_OFF = "off";
+    public static final String REAPPEAR_TOUCH = "touch", REAPPEAR_TIME = "time", REAPPEAR_MANUAL = "manual";
+    public static final String SHORTCUT_NONE = "none", SHORTCUT_SELECT = "select", SHORTCUT_L3R3 = "l3r3",
+            SHORTCUT_SELECT_R3 = "select_r3";
+    static final String[] SHOW = {SHOW_AUTO, SHOW_ALWAYS, SHOW_OFF};
+    static final String[] REAPPEAR = {REAPPEAR_TOUCH, REAPPEAR_TIME, REAPPEAR_MANUAL};
+    static final String[] SHORTCUT = {SHORTCUT_NONE, SHORTCUT_SELECT, SHORTCUT_L3R3, SHORTCUT_SELECT_R3};
+    static final int MAX_SECONDS = 60, MAX_DEAD_ZONE = 60;
+
+    public String show;
+    public boolean hideOnPad;
+    public String reappear;
+    public int reappearSeconds;
+    public String shortcut;
+    /** The analog stick starts where the finger lands. */
+    public boolean floating;
+    /** Of the analog stick, in percent of its radius. */
+    public int deadZone;
+    public boolean haptic;
+    public int hapticStrength;
+
     public String layoutMode = MODE_DPAD;
     public int globalOpacity = 200;
     public boolean editEnabled = false;
@@ -93,6 +116,15 @@ public final class TouchControlsConfig {
         layoutMode = MODE_DPAD;
         globalOpacity = 200;
         editEnabled = false;
+        show = SHOW_AUTO;
+        hideOnPad = true;
+        reappear = REAPPEAR_TOUCH;
+        reappearSeconds = 5;
+        shortcut = SHORTCUT_NONE;
+        floating = false;
+        deadZone = 10;
+        haptic = false;
+        hapticStrength = 40;
         buttonConfigs.clear();
         putDefault(ID_DPAD, "dpad", 0.14f, 0.72f, 1.0f);
         putDefault(ID_ANALOG, "analog", 0.14f, 0.72f, 1.0f);
@@ -132,6 +164,15 @@ public final class TouchControlsConfig {
             root.put("layoutMode", layoutMode);
             root.put("globalOpacity", globalOpacity);
             root.put("editEnabled", editEnabled);
+            root.put("show", show);
+            root.put("hideOnPad", hideOnPad);
+            root.put("reappear", reappear);
+            root.put("reappearSeconds", reappearSeconds);
+            root.put("shortcut", shortcut);
+            root.put("floating", floating);
+            root.put("deadZone", deadZone);
+            root.put("haptic", haptic);
+            root.put("hapticStrength", hapticStrength);
 
             JSONArray buttons = new JSONArray();
             for (int i = 0; i < buttonConfigs.size(); i++) {
@@ -152,6 +193,15 @@ public final class TouchControlsConfig {
             layoutMode = MODE_ANALOG.equals(savedMode) ? MODE_ANALOG : MODE_DPAD;
             globalOpacity = clamp(root.optInt("globalOpacity", 200), 0, 255);
             editEnabled = root.optBoolean("editEnabled", false);
+            show = oneOf(SHOW, root.optString("show"));
+            hideOnPad = root.optBoolean("hideOnPad", true);
+            reappear = oneOf(REAPPEAR, root.optString("reappear"));
+            reappearSeconds = clamp(root.optInt("reappearSeconds", 5), 1, MAX_SECONDS);
+            shortcut = oneOf(SHORTCUT, root.optString("shortcut"));
+            floating = root.optBoolean("floating", false);
+            deadZone = clamp(root.optInt("deadZone", 10), 0, MAX_DEAD_ZONE);
+            haptic = root.optBoolean("haptic", false);
+            hapticStrength = clamp(root.optInt("hapticStrength", 40), 0, 100);
 
             buttonConfigs.clear();
             JSONArray buttons = root.optJSONArray("buttons");
@@ -173,6 +223,12 @@ public final class TouchControlsConfig {
             Log.e(TAG, "deserialize failed", e);
             setDefaults();
         }
+    }
+
+    /** `value` when it is in the list, else the first one, which is the default. */
+    private static String oneOf(String[] known, String value) {
+        for (String one : known) if (one.equals(value)) return one;
+        return known[0];
     }
 
     private void addMissingDefaults() {

@@ -35,10 +35,8 @@ compile() {  # source, extra flags
     "${bin}gcc" $common $inc ${2:-} -c "$1" -o "$o"
     objects+=("$o")
 }
-for f in glc_abi nxl_glue nxl_host nxl_controls; do compile "$src/$f.c" "-std=gnu17 -Wall -Wextra -DNXL_BUILT=$(date +%s)"; done
+for f in glc_abi nxl_glue nxl_host; do compile "$src/$f.c" "-std=gnu17 -Wall -Wextra -DNXL_BUILT=$(date +%s)"; done
 for f in src/nx_posix.c src/nx_crash.c dev/nx_devlink.c dev/nx_devinfo.c dev/nx_virtual_pads.c; do compile "$game/$f" "-std=gnu17 -w -include $game/include/nx_compat.h"; done
-compile "$repo/runtime/common/controls/pad_map.c" "-std=gnu17"
-compile "$game/controls/pad_text.c" "-std=gnu17"
 compile "$game/src/nx_exception.s"
 # The game's exit code also saves its measurements. The launcher has none: an empty function for
 # each "void nx_name(void)" of the game's headers, used only where nothing else defines it.

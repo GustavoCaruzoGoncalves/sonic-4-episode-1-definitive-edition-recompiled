@@ -70,6 +70,8 @@ void glyph_tick(uint64_t now_ms);
 /* glyphs.conf was just written by this program: read it now, whatever its size and time say. */
 void glyph_conf_changed(void);
 int  glyph_source(void);
+/* What is held on the controllers, as glyph_input was told, all ports together; stick: one is off its centre. */
+uint32_t glyph_pads_held(int* stick);
 
 void glyph_get_prefs(int* style, int* touch);
 void glyph_set_prefs(int style, int touch, int save);

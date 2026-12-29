@@ -257,6 +257,18 @@ void glyph_conf_changed(void)
     unlock();
 }
 
+uint32_t glyph_pads_held(int* stick)
+{
+    uint32_t held = 0;
+    int moved = 0;
+    lock();
+    for (int i = 0; i < GSRC_PADS; i++)
+        if (s.src[i].connected) { held |= s.src[i].held; moved |= s.src[i].stick; }
+    unlock();
+    if (stick) *stick = moved != 0;
+    return held;
+}
+
 int glyph_source(void) { lock(); const int v = s.source; unlock(); return v; }
 
 void glyph_get_prefs(int* style, int* touch)

@@ -5,7 +5,12 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.media.AudioAttributes;
+import android.os.Build;
 import android.os.SystemClock;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.util.AttributeSet;
@@ -13,6 +18,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.ViewTreeObserver;
+import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -53,14 +59,17 @@ public class TouchControlsView extends View {
     private int globalOpacity = 200;
     private boolean editMode = false;
 
-    // Look: which pictures, and whether they are out of the way while a controller plays.
-    private static final long LOOK_EVERY_MS = 100, SHOWN_AFTER_TOUCH_MS = 3000;
+    // Look: which pictures, and whether they are out of the way (TouchVisibility).
+    private static final long LOOK_EVERY_MS = 100;
+    private static final long PULSE_MS = 25;
     private int design = ButtonLook.CLASSIC;
     private Runnable lookListener;
     private Context texts;
     private int lookTold = -1;
     private boolean away;
-    private long lastTouch;
+    private TouchVisibility visibility = new TouchVisibility(new TouchControlsConfig());
+    private Vibrator vibrator;
+    private int pulsed;             // buttons of the last output, for the vibration
     private final Runnable lookRunnable = this::look;
 
     // Safe area insets
@@ -158,27 +167,36 @@ public class TouchControlsView extends View {
     public void invalidate() {
         super.invalidate();
         if (lookListener == null) return;       // also null while the parent's constructor runs
-        int now = design << 9 | globalOpacity << 1 | (editMode ? 1 : 0);
+        int now = design << 10 | (isOff() ? 1 << 9 : 0) | globalOpacity << 1 | (editMode ? 1 : 0);
         if (now == lookTold) return;
         lookTold = now;
         lookListener.run();
     }
 
-    /** Follows what the runtime says is in use. Touching the screen brings the controls back at once. */
+    /** Switched off by the player. Arranging the controls shows them all the same. */
+    boolean isOff() {
+        return !editMode && config != null && TouchControlsConfig.SHOW_OFF.equals(config.show);
+    }
+
+    /** Follows what the runtime says is in use, and the shortcut on the controller. */
     private void look() {
         int state = Sonic4Activity.nativeButtonLook();
-        if (state >= 0) {
-            setDesign(state >> 1);
-            boolean controller = (state & 1) != 0;
-            show(!controller || editMode || SystemClock.uptimeMillis() < lastTouch + SHOWN_AFTER_TOUCH_MS);
+        if (state >= 0) setDesign(state >> 1);
+        boolean controller = state >= 0 && (state & 1) != 0;
+        if (visibility.update(controller, Sonic4Activity.nativePadHeld(), editMode, SystemClock.uptimeMillis())) {
+            saveConfig();
+            if (isOff()) Toast.makeText(getContext(), text(R.string.touch_off_hint), Toast.LENGTH_LONG).show();
         }
+        show(visibility.shown());
         postDelayed(lookRunnable, LOOK_EVERY_MS);
     }
 
-    /** Transparent, not gone: the first touch still presses the button that is under it. */
+    /** Transparent, not gone: where a touch brings them back, it also presses the button under it. */
     private void show(boolean shown) {
         if (away != shown) return;
         away = !shown;
+        if (away) releaseAll();     // a finger still on a hidden button must not hold it
+        else invalidate();
         animate().cancel();
         if (shown) setAlpha(1f);
         else animate().alpha(0f).setDuration(200);
@@ -225,6 +243,7 @@ public class TouchControlsView extends View {
     private void applyConfig() {
         elements.clear();
         if (config == null) config = new TouchControlsConfig();
+        visibility = new TouchVisibility(config);
         layoutMode = TouchControlsConfig.MODE_ANALOG.equals(config.layoutMode)
                 ? TouchControlsConfig.MODE_ANALOG : TouchControlsConfig.MODE_DPAD;
 
@@ -300,6 +319,18 @@ public class TouchControlsView extends View {
         button.opacity = Math.max(0, Math.min(255, opacity));
         for (TouchControlElement element : elements) {
             if (element.getId() == id) element.setOpacity(button.opacity);
+        }
+        invalidate();
+        scheduleSave();
+    }
+
+    public void setElementVisible(int id, boolean visible) {
+        TouchControlsConfig.ButtonConfig button = config == null ? null : config.getButtonConfig(id);
+        if (button == null) return;
+        button.visible = visible;
+        releaseAll();
+        for (TouchControlElement element : elements) {
+            if (element.getId() == id) element.setVisible(visible);
         }
         invalidate();
         scheduleSave();
@@ -397,8 +428,9 @@ public class TouchControlsView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
-        lastTouch = SystemClock.uptimeMillis();
-        show(true);
+        boolean usable = visibility.touched(SystemClock.uptimeMillis()) || editMode;
+        show(usable);
+        if (!usable) return false;
 
         // Edit mode: handle drag/pinch
         if (editMode) {
@@ -412,7 +444,7 @@ public class TouchControlsView extends View {
                 int idx = event.getActionIndex();
                 float x = event.getX(idx);
                 float y = event.getY(idx);
-                TouchControlElement hit = findElementAt(x, y);
+                TouchControlElement hit = pressedAt(x, y);
                 if (hit != null) {
                     hit.onTouchEvent(event, action, idx, x, y);
                     invalidate();
@@ -424,7 +456,7 @@ public class TouchControlsView extends View {
                 int idx = event.getActionIndex();
                 float x = event.getX(idx);
                 float y = event.getY(idx);
-                TouchControlElement hit = findElementAt(x, y);
+                TouchControlElement hit = pressedAt(x, y);
                 if (hit != null) {
                     hit.onTouchEvent(event, action, idx, x, y);
                     invalidate();
@@ -490,13 +522,27 @@ public class TouchControlsView extends View {
         return null;
     }
 
+    /** The control a new finger presses. A floating stick starts anywhere on the left that nothing else uses. */
+    private TouchControlElement pressedAt(float x, float y) {
+        TouchControlElement hit = findElementAt(x, y);
+        boolean left = x < usableLeft + usableWidth * 0.45f && y > usableTop + usableHeight * 0.25f;
+        if (!config.floating || (hit == null ? !left : !(hit instanceof TouchAnalog))) return hit;
+        for (TouchControlElement el : elements) {
+            if (!(el instanceof TouchAnalog) || !el.isVisible() || el.pointerId >= 0) continue;
+            ((TouchAnalog) el).land(x, y);
+            return el;
+        }
+        return hit;
+    }
+
     boolean isControlAt(float x, float y) {
-        return findElementAt(x, y) != null;
+        return visibility.shown() && findElementAt(x, y) != null;
     }
 
     /** Pixels from the right edge that the buttons in the top right corner take up. */
     int topRightReserved() {
         float left = getWidth();
+        if (isOff()) return 0;
         for (TouchControlElement el : elements)
             if (el.isVisible() && el.getCenterY() < getHeight() * 0.25f && el.getCenterX() > getWidth() * 0.75f)
                 left = Math.min(left, el.getBoundsLeft());
@@ -665,6 +711,23 @@ public class TouchControlsView extends View {
         int lx = Math.max(0, Math.min(255, combinedLx));
         int ly = Math.max(0, Math.min(255, combinedLy));
         Sonic4Activity.nativeSetPad(combinedButtons, lx, ly);
+        if ((combinedButtons & ~pulsed) != 0 && config != null && config.haptic) pulse(config.hapticStrength);
+        pulsed = combinedButtons;
+    }
+
+    /** A short vibration of the phone, 0 to 100. Without control of the strength, it is the length. */
+    void pulse(int strength) {
+        if (strength <= 0) return;
+        if (vibrator == null) vibrator = getContext().getSystemService(Vibrator.class);
+        if (vibrator == null || !vibrator.hasVibrator()) return;
+        VibrationEffect effect = vibrator.hasAmplitudeControl()
+                ? VibrationEffect.createOneShot(PULSE_MS, Math.max(1, strength * 255 / 100))
+                : VibrationEffect.createOneShot(Math.max(5, PULSE_MS * 2 * strength / 100), VibrationEffect.DEFAULT_AMPLITUDE);
+        // The player asked for it here: not subject to the phone's own touch feedback setting.
+        if (Build.VERSION.SDK_INT >= 33)
+            vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA));
+        else
+            vibrator.vibrate(effect, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build());
     }
 
     public void releaseAll() {

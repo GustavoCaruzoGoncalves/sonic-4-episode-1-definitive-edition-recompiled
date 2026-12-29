@@ -31,8 +31,7 @@ pub mod switch_defaults;
 pub mod theme;
 #[cfg(switch)]
 pub mod touch_switch;
-#[cfg(switch)]
-pub mod controls_switch;
+pub mod controls;
 mod next_row;
 pub mod updates;
 pub mod welcome;

@@ -775,6 +775,39 @@ Java_com_sonic4recomp_Sonic4Activity_nativeSetPad(JNIEnv*, jclass, jint buttons,
                 (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u);
 }
 
+/* Vibration of a controller (cellPad.c): the activity finds it by vendor and product. */
+static jmethodID activity_method(JNIEnv** env, jobject* activity, const char* name, const char* signature)
+{
+    *env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    *activity = *env ? static_cast<jobject>(SDL_AndroidGetActivity()) : nullptr;
+    if (!*activity) return nullptr;
+    jclass type = (*env)->GetObjectClass(*activity);
+    jmethodID method = (*env)->GetMethodID(type, name, signature);
+    if ((*env)->ExceptionCheck()) { (*env)->ExceptionClear(); method = nullptr; }
+    (*env)->DeleteLocalRef(type);
+    return method;
+}
+extern "C" int ps3_android_pad_has_rumble(int vid, int pid)
+{
+    JNIEnv* env;
+    jobject activity;
+    jmethodID method = activity_method(&env, &activity, "controllerHasRumble", "(II)Z");
+    const int yes = method && env->CallBooleanMethod(activity, method, vid, pid);
+    if (env && env->ExceptionCheck()) env->ExceptionClear();
+    if (activity) env->DeleteLocalRef(activity);
+    return yes;
+}
+extern "C" int ps3_android_pad_rumble(int vid, int pid, int low, int high, int ms)
+{
+    JNIEnv* env;
+    jobject activity;
+    jmethodID method = activity_method(&env, &activity, "controllerRumble", "(IIIII)V");
+    if (method) env->CallVoidMethod(activity, method, vid, pid, low, high, ms);
+    if (env && env->ExceptionCheck()) env->ExceptionClear();
+    if (activity) env->DeleteLocalRef(activity);
+    return method ? 0 : -1;
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_com_sonic4recomp_Sonic4Activity_nativeButtonLook(JNIEnv*, jclass)
 {
@@ -783,4 +816,12 @@ Java_com_sonic4recomp_Sonic4Activity_nativeButtonLook(JNIEnv*, jclass)
     glyph_get_prefs(&style, &touch);
     if (source == GSRC_KEYBOARD) return -1;     /* before glyph_init: nothing is known yet */
     return touch * 2 + (source < GSRC_PADS ? 1 : 0);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_sonic4recomp_Sonic4Activity_nativePadHeld(JNIEnv*, jclass)
+{
+    int stick;
+    const uint32_t held = glyph_pads_held(&stick) & 0xFFFFu;
+    return (jint)(held | (stick ? 1u << 16 : 0u));      /* TouchVisibility.STICK */
 }

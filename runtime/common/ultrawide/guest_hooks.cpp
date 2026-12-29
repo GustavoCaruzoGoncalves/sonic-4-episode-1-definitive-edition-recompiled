@@ -328,9 +328,13 @@ SONIC4_UW_HOOK(001EDAC4) { anchored_sprites(ctx, original, 0x0C); }
 SONIC4_UW_HOOK(001EDC60) { anchored_sprites(ctx, original, 0x10); }
 SONIC4_UW_HOOK(001EDDFC) { anchored_sprites(ctx, original, 0x18); }
 
+/* One more for every step inside a stage: who wants to know whether one is being played. */
+extern "C" { volatile unsigned sonic4_stage_steps; }
+
 /* Culling rectangle of the frame: widened, and moved with the picture. */
 SONIC4_UW_HOOK(000C2E6C)
 {
+    sonic4_stage_steps = sonic4_stage_steps + 1;
     const dl_layout layout = ultrawide_layout();
     const float view = (float)(int16_t)vm_read16(OBJ_VIEW_W);
     vm_write16(OBJ_CLIP_W, (uint16_t)(int)(view * layout.widen + 0.5f));

@@ -227,6 +227,9 @@ public class Sonic4Activity extends SDLActivity {
     private void updateHudButton() {
         if (hudButton == null || sControlsView == null) return;
         boolean editing = sControlsView.isEditMode();
+        // Off is off: the menu of the Back gesture still opens the touch options.
+        hudButton.setVisibility(sControlsView.isOff() ? View.GONE : View.VISIBLE);
+        if (overlay != null) overlay.updateInsets();
         hudButton.setImageBitmap(ButtonLook.hud(this, sControlsView.getDesign(), editing));
         hudButton.setImageAlpha(editing ? 255 : Math.max(HUD_MIN_OPACITY, sControlsView.getGlobalOpacity()));
     }
@@ -394,10 +397,23 @@ public class Sonic4Activity extends SDLActivity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    /** Called by the game (android_sdl_main.cpp): the controller with this vendor and product can vibrate. */
+    boolean controllerHasRumble(int vendor, int product) {
+        return ControllerRumble.of(vendor, product) != null;
+    }
+
+    /** Called by the game: both motors, 0 to 65535, for so long; 0 and 0 stop them. */
+    void controllerRumble(int vendor, int product, int low, int high, int millis) {
+        ControllerRumble.play(vendor, product, low, high, millis);
+    }
+
     static native void nativeSetPad(int buttons, int lx, int ly);
 
     /** Look of the on-screen buttons * 2, plus 1 while a controller is in use; -1 before the game reads input. */
     static native int nativeButtonLook();
+
+    /** CELL_PAD_CTRL_* bits held on the controllers, plus TouchVisibility.STICK. */
+    static native int nativePadHeld();
 
     private static native void nativeSetPowerSave(boolean on);
 
