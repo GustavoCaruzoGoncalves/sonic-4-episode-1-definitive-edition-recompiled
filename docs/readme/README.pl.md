@@ -16,7 +16,7 @@ Projekt nie jest powiązany z firmami SEGA, Sonic Team ani Sony Interactive Ente
 - 12 oryginalnych trofeów z powiadomieniami na ekranie.
 - Opcjonalne konto online: synchronizacja postępów i menu rankingów z gry.
 - Drop Dash, Peel Out i wybór muzyki Super Sonica, wszystko opcjonalnie.
-- Oryginalne sterowanie ruchem w etapie specjalnym: telefonem, konsolą Switch lub kontrolerem z czujnikami.
+- Oryginalne sterowanie ruchem w etapie specjalnym: telefonem, konsolą Switch lub kontrolerem z czujnikami (1.1.0).
 
 ## Instalacja
 

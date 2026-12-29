@@ -24,6 +24,12 @@ run as described here; nothing else is implied.
 | *Recomp Options* inside the game | yes | yes | yes | yes |
 | Update from the launcher | yes | yes | yes | yes |
 
+## Already in the code for 1.1.0, not released
+
+- Motion controls of the Special Stage. Tested by hand on a Switch in handheld mode with the Joy-Con attached and on a Moto G75 with the
+  phone's own sensors. **Not tested on real hardware:** detached Joy-Con, Pro Controller, a controller with sensors on Android, and
+  any controller on Windows and Linux. Details: [docs/MOTION_CONTROLS](docs/MOTION_CONTROLS/README.md).
+
 ## Validation of 1.0.1
 
 What was run with the corrections of this version. What 1.0.0 had already passed is in the next section.

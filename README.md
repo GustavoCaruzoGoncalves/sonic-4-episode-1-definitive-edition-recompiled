@@ -31,7 +31,7 @@ clear install instructions, and no proprietary files.
 - Game speed fixed at 59.94 steps per second, whatever the frame rate.
 - Button icons of the controller you hold, button remapping, dead zone, sensitivity and vibration settings,
   a performance overlay, and touch controls on Android and Switch.
-- The original motion controls of the Special Stage: with the phone, the Switch or a controller with sensors.
+- The original motion controls of the Special Stage: with the phone, the Switch or a controller with sensors (1.1.0).
 - The 12 original achievements, with notifications.
 - An optional online account: progress sync, reviews, comments and the game's own Leaderboards menu.
 - *Recomp Options* in the game's own Help & Options: the launcher's settings [inside the game](docs/RECOMP_OPTIONS.md).
