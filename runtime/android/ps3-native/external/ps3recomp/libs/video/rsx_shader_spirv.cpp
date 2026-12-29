@@ -38,6 +38,8 @@
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/SPIRV/GlslangToSpv.h>
 
+#include <condition_variable>
+#include <deque>
 #include <mutex>
 #ifndef _WIN32
 #include <dirent.h>
@@ -75,6 +77,36 @@ static bool parse_insts(const std::vector<unsigned int>& spv, std::vector<SpvIns
 
 static inline u32 make_hdr(u32 op, u32 wc) { return (wc << 16) | (op & 0xFFFFu); }
 
+/* Word w of the instruction names an id. The other words are literals, and a
+ * literal can hold the same number as an id: Exp2 is GLSL.std.450
+ * instruction 29, and %29 is often the pointer to an input. */
+static bool is_id_word(const SpvInst& in, size_t w)
+{
+    switch (in.op) {
+    case 59: return w != 3;                 /* OpVariable: storage class */
+    case 61: return w < 4;                  /* OpLoad: memory operands */
+    case 62: return w < 3;                  /* OpStore: memory operands */
+    case 12: return w != 4;                 /* OpExtInst: instruction number */
+    case 79: return w < 5;                  /* OpVectorShuffle: components */
+    case 81: return w < 4;                  /* OpCompositeExtract: indices */
+    case 82: return w < 5;                  /* OpCompositeInsert: indices */
+    case 246: return w < 3;                 /* OpLoopMerge: control */
+    case 247: return w < 2;                 /* OpSelectionMerge: control */
+    default:
+        if (in.op >= 87 && in.op <= 98) {   /* image reads: operand mask */
+            const bool dref_or_component = in.op == 89 || in.op == 90 || in.op == 93 ||
+                                           in.op == 94 || in.op == 96 || in.op == 97;
+            return w != (dref_or_component ? 6u : 5u);
+        }
+        return true;
+    }
+}
+
+static bool names_id(const std::vector<unsigned int>& spv, const SpvInst& in, size_t w, u32 id)
+{
+    return spv[in.off + w] == id && is_id_word(in, w);
+}
+
 static bool is_single_index_load_chain(const std::vector<unsigned int>& spv,
                                        const std::vector<SpvInst>& insts,
                                        size_t fn_start, size_t fn_end,
@@ -95,8 +127,7 @@ static bool is_single_index_load_chain(const std::vector<unsigned int>& spv,
             /* Any other reference to ptr_id disqualifies read-only scalarization. */
             const size_t first_op = (in.op == 59 || in.op == 65 || in.op == 66) ? 3u : 1u;
             for (size_t w = first_op; w < in.wc; w++) {
-                if (in.op == 62 && w == 1 && spv[in.off + w] == ptr_id) return false;
-                if (spv[in.off + w] == ptr_id) return false;
+                if (names_id(spv, in, w, ptr_id)) return false;
             }
         }
     }
@@ -192,19 +223,21 @@ bool inline_hlsl_entry_point(std::vector<unsigned int>& spv)
     for (size_t i = callee_label + 1; i < callee.end; i++) {
         const SpvInst& in = insts[i];
         for (size_t w = 1; w < in.wc; w++) {
-            if (spv[in.off + w] == callee_label_id) return false;
+            if (names_id(spv, in, w, callee_label_id)) return false;
         }
     }
 
-    /* Verify main_fn's tail only consumes call_res_id in OpStore value operand. */
+    /* What main_fn's tail does with the result: OpStore it whole (several
+     * outputs) or OpCompositeExtract its only member (one output, what most
+     * programs are since the unused colour outputs are left out). Both take
+     * the callee's return value in its place. */
     for (size_t i = call_idx + 1; i < main_fn.end; i++) {
         const SpvInst& in = insts[i];
-        if (in.op == 62 && in.wc >= 3) {
-            if (spv[in.off + 1] == call_res_id) return false;
-        } else {
-            for (size_t w = 1; w < in.wc; w++) {
-                if (spv[in.off + w] == call_res_id) return false;
-            }
+        for (size_t w = 1; w < in.wc; w++) {
+            if (!names_id(spv, in, w, call_res_id)) continue;
+            const bool stored = in.op == 62 && w == 2;
+            const bool extracted = in.op == 81 && w == 3;
+            if (!stored && !extracted) return false;
         }
     }
 
@@ -255,8 +288,8 @@ bool inline_hlsl_entry_point(std::vector<unsigned int>& spv)
                 bool uses_in0 = false;
                 bool uses_act = false;
                 for (size_t w = 1; w < in.wc; w++) {
-                    if (spv[in.off + w] == input_0) uses_in0 = true;
-                    if (spv[in.off + w] == actual_param) uses_act = true;
+                    if (names_id(spv, in, w, input_0)) uses_in0 = true;
+                    if (names_id(spv, in, w, actual_param)) uses_act = true;
                 }
                 if (in.op == 59 && (spv[in.off + 2] == input_0 || spv[in.off + 2] == actual_param))
                     continue;
@@ -284,6 +317,7 @@ bool inline_hlsl_entry_point(std::vector<unsigned int>& spv)
                 for (size_t i = call_idx + 1; i < main_fn.end; i++) {
                     const SpvInst& in = insts[i];
                     for (size_t w = 1; w < in.wc; w++) {
+                        if (!is_id_word(in, w)) continue;
                         const u32 id = spv[in.off + w];
                         if (id == input_0 || id == actual_param || id == copy_id ||
                             marshall_ids.count(id)) {
@@ -301,7 +335,7 @@ bool inline_hlsl_entry_point(std::vector<unsigned int>& spv)
                     const SpvInst& in = insts[i];
                     bool uses_fp = false;
                     for (size_t w = 1; w < in.wc; w++) {
-                        if (spv[in.off + w] == formal_param) { uses_fp = true; break; }
+                        if (names_id(spv, in, w, formal_param)) { uses_fp = true; break; }
                     }
                     if (!uses_fp) continue;
                     if (in.op == 65 && (in.wc == 5 || in.wc == 6) &&
@@ -369,7 +403,7 @@ bool inline_hlsl_entry_point(std::vector<unsigned int>& spv)
                 const SpvInst& in = insts[i];
                 bool uses_fp = false;
                 for (size_t w = 1; w < in.wc; w++)
-                    if (spv[in.off + w] == formal_param) { uses_fp = true; break; }
+                    if (names_id(spv, in, w, formal_param)) { uses_fp = true; break; }
                 if (!uses_fp) continue;
                 if (in.op == 65 || in.op == 66 || in.op == 61 || in.op == 62 || in.op == 83) {
                     continue;
@@ -430,7 +464,8 @@ bool inline_hlsl_entry_point(std::vector<unsigned int>& spv)
                 else if (in.op == 62 && (w == 1 || w == 2))
                     word = actual_param;
             }
-            if (idx > call_idx && idx < main_fn.end && in.op == 62 && w == 2 && word == call_res_id) {
+            if (idx > call_idx && idx < main_fn.end && word == call_res_id &&
+                ((in.op == 62 && w == 2) || (in.op == 81 && w == 3))) {
                 word = ret_val_id;
             }
             out.push_back(word);
@@ -548,9 +583,16 @@ int translate(const char* hlsl, int stage, std::vector<unsigned int>& spirv,
         put_log(log, log_size, "SPIR-V generation", logger.getAllMessages().c_str());
         return -1;
     }
-#if defined(__ANDROID__)
-    if (stage == RSX_SHADER_STAGE_FRAGMENT) {
-        rsx_spv_legalize::inline_hlsl_entry_point(spirv);
+#if defined(__ANDROID__) || defined(PS3RECOMP_TEST_SPIRV_INLINE)
+    if (stage == RSX_SHADER_STAGE_FRAGMENT &&
+        !rsx_spv_legalize::inline_hlsl_entry_point(spirv)) {
+        /* The scenery is then too dark on Adreno 619/710: say so. */
+        static int said;
+        if (said < 8) {
+            said++;
+            fprintf(stderr, "[rsx] fragment shader kept its entry wrapper (%zu bytes of HLSL)\n",
+                    strlen(hlsl));
+        }
     }
 #endif
     return 0;
@@ -558,7 +600,7 @@ int translate(const char* hlsl, int stage, std::vector<unsigned int>& spirv,
 
 /* ---- translation cache ------------------------------------------------- */
 
-const u32 kCacheFormat = 2;
+const u32 kCacheFormat = 3;
 const u32 kCacheMagic = 0x56505352u;   /* "RSPV" */
 /* This file's compile time stands for translate()'s options and the binding
  * contract in rsx_shader_spirv.h: when either changes, this file is rebuilt,
@@ -664,6 +706,32 @@ void cache_store(const std::string& path, const std::string& key,
     if (!ok || rename(tmp.c_str(), path.c_str()) != 0) remove(tmp.c_str());
 }
 
+/* The file is written by a thread of its own: on a memory card it can take over 100 ms, and the
+ * caller is the thread that draws. What is still queued when the program ends is made again next time. */
+struct StoreJob { std::string path, key; std::vector<unsigned int> spirv; };
+struct StoreQueue { std::mutex lock; std::condition_variable more; std::deque<StoreJob> jobs; bool started = false; };
+void cache_store_later(const std::string& path, const std::string& key, const std::vector<unsigned int>& spirv)
+{
+    static StoreQueue* q = new StoreQueue;      /* never destroyed: its thread may outlive static objects */
+    std::unique_lock<std::mutex> guard(q->lock);
+    if (!q->started) {
+        try {
+            new std::thread([] {     /* kept: libnx has no pthread_detach */
+                for (;;) {
+                    std::unique_lock<std::mutex> g(q->lock);
+                    q->more.wait(g, [] { return !q->jobs.empty(); });
+                    StoreJob job = std::move(q->jobs.front()); q->jobs.pop_front();
+                    g.unlock();
+                    cache_store(job.path, job.key, job.spirv);
+                }
+            });
+            q->started = true;
+        } catch (...) { guard.unlock(); cache_store(path, key, spirv); return; }
+    }
+    q->jobs.push_back({path, key, spirv});
+    q->more.notify_one();
+}
+
 } // namespace
 
 extern "C" int rsx_hlsl_to_spirv_available(void) { return 1; }
@@ -699,7 +767,7 @@ extern "C" int rsx_hlsl_to_spirv(const char* hlsl, int stage,
         } else {
             if (translate(hlsl, stage, spirv, log, log_size)) return -1;
             c.stats.translations++;
-            if (!dir.empty()) cache_store(path, key, spirv);
+            if (!dir.empty()) cache_store_later(path, key, spirv);
         }
         it = c.map.emplace(key, std::move(spirv)).first;
     }
