@@ -241,7 +241,7 @@ pub fn write(path: &Path, settings: &Settings) -> io::Result<()> {
 }
 
 /// Puts `extra` over what the file has.
-#[cfg(any(target_os = "android", test))]
+#[cfg(any(target_os = "android", switch, test))]
 pub fn add(path: &Path, extra: &[(String, String)]) -> io::Result<()> {
     let mut text: String = fs::read_to_string(path)?
         .lines()

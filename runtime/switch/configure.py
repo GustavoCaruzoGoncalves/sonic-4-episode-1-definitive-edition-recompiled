@@ -47,6 +47,7 @@ p.add_argument("--registers", type=int, default=1, help="0: guest registers stay
 p.add_argument("--spu-lanes", type=int, default=1, help="0: SPU scalar stores and register copies as translated")
 p.add_argument("--train", type=Path, help="count branches instead of using a profile; the folder of libclang_rt.profile's objects")
 p.add_argument("--glslang", type=Path, help="glslang install folder, for --nvk")
+p.add_argument("--online", type=Path, help="folder of build-switch-online.sh: results and the Leaderboards menu on the project's server")
 a = p.parse_args()
 if a.native_mem is None: a.native_mem = 2 if (a.native_pass / "direct.py").exists() else 0
 here = Path(__file__).resolve().parent
@@ -65,7 +66,7 @@ run = lambda *c: subprocess.run([sys.executable, *map(str, c)], check=True, stdo
 
 # Constant game speed and wide screens: copies of the few files that hold a hooked function.
 hooked = [Path(x) for x in run(a.common / "ultrawide/apply_guest_hooks.py", "--aot", a.ppu, "--out", gen / "hooks", "--hooks", a.common / "settings_menu/guest_hooks.cpp",
-                                  "--hooks", a.common / "abilities/guest_hooks.cpp") if x]
+                                  "--hooks", a.common / "abilities/guest_hooks.cpp", *(["--hooks", a.common / "online/guest_hooks.cpp"] if a.online else [])) if x]
 lifted = [f for f in hooked if f.name.startswith("ppu_recomp") and f.suffix == ".cpp"]
 assert any(f.parent == gen / "hooks" for f in lifted)
 fast = [Path(x) for x in run(a.tree / "cmake/android_aot_fast.py", "--out", gen / "ppu", *lifted) if x]
@@ -189,7 +190,7 @@ for stage in ("vert", "frag"):
 native = [a.tree / "src" / f"{n}.cpp" for n in "native_guard module_hooks native_lle native_cri_probe native_stop native_storage native_system_manager native_usb native_scheduler native_rsxaudio native_config native_input native_gpu_memory".split()]
 native = [patch_sources.patched(f, patch_sources.LLE, gen / "patched") if f.name == "native_lle.cpp" else f for f in native]
 if a.scheduler: native = [patch_sources.patched(f, patch_sources.SCHEDULER, gen / "patched") if f.name == "native_scheduler.cpp" else f for f in native]
-common = [f for f in tree(a.common, "ultrawide/*.c", "ultrawide/guest_hooks.cpp", "frame_timing/*.c", "frame_timing/guest_hooks.cpp", "perf_overlay/*.c", "graphics_settings/*.c", "settings_menu/*.cpp", "abilities/*.c", "abilities/*.cpp") if f.name not in ("perf_overlay_vk.c", "perf_metrics.c")]
+common = [f for f in tree(a.common, "ultrawide/*.c", "ultrawide/guest_hooks.cpp", "frame_timing/*.c", "frame_timing/guest_hooks.cpp", "perf_overlay/*.c", "graphics_settings/*.c", "settings_menu/*.cpp", "abilities/*.c", "abilities/*.cpp", *(["online/*.c", "online/*.cpp"] if a.online else [])) if f.name not in ("perf_overlay_vk.c", "perf_metrics.c")]
 module = [rt / "templates/project/port_extension.cpp"] + [rt / "runtime/ppu" / f"{n}.cpp" for n in "ppu_loader ppu_hle ppu_fs ppu_sysprx".split()]
 if a.quiet > 1: module = [quiet.quiet(f, gen / "quiet", used)[0] if f.name in ("ppu_loader.cpp", "ppu_hle.cpp") else f for f in module]
 spins = {"ppu_loader.cpp": patch_sources.LOADER, "ppu_sysprx.cpp": patch_sources.SYSPRX}
@@ -206,12 +207,12 @@ if a.short_calls:
     every = with_patch(module + core, "short-calls.patch"); module, core = every[:len(module)], every[len(module):]
 if a.busy_lock_sleep: libs = with_patch(libs, "busy-lock-sleep.patch")
 fiber = [rt / "runtime/platform/host_fiber_aarch64.c", rt / "runtime/platform/host_fiber_aarch64.S"]
-own = [f for f in tree(here / "src", "*.c", "*.cpp", "*.s") if f.name != "nx_window.c"] + [here / "dev/nx_devlink.c", here / "dev/nx_devinfo.c", here / "dev/nx_virtual_pads.c", here / "touch/nx_touch.c"] + [here / f"controls/{n}.c" for n in ("nx_pads", "nx_draw", "pad_menu", "pad_text")] + [here.parent / "common/controls/pad_map.c"] + tree(a.common, "glyphs/*.c") + [here / "bench/rsx_count_backend.c"]
+own = [f for f in tree(here / "src", "*.c", "*.cpp", "*.s") if f.name != "nx_window.c"] + [here / "dev/nx_devlink.c", here / "dev/nx_devinfo.c", here / "dev/nx_virtual_pads.c", here / "touch/nx_touch.c"] + [here / f"controls/{n}.c" for n in ("nx_pads", "nx_draw", "pad_menu")] + [here.parent / f"common/controls/{n}.c" for n in ("pad_map", "pad_text")] + tree(a.common, "glyphs/*.c") + [here / "bench/rsx_count_backend.c"] + ([here / "online/nx_online.c"] if a.online else [])
 rest = libs + core + native + common + module + fiber + own + [nids, rt / "third_party/at3_stub/at3_stub.c", rt / "libs/video/rsx_shader_msl.cpp"] + spu
 
 inc = [*{f.parent for f in video.values()}, here / "include", here / "src", here / "dev", here / "touch", here / "controls", here.parent / "common/controls", a.ppu, a.tree / "src", rt / "include", *(rt / "runtime" / d for d in ("", "ppu", "spu", "platform", "memory", "syscalls")),
        *(rt / "libs" / d for d in ("", "video", "system", "spurs", "filesystem", "font", "input", "audio", "network", "sync", "codec", "misc")),
-       *spu_inc, a.common / "ultrawide", a.common / "frame_timing", a.common / "perf_overlay", a.common / "glyphs", a.common / "graphics_settings", a.common / "settings_menu", a.common / "abilities"]
+       *spu_inc, a.common / "ultrawide", a.common / "frame_timing", a.common / "perf_overlay", a.common / "glyphs", a.common / "graphics_settings", a.common / "settings_menu", a.common / "abilities", a.common / "online", here.parents[1] / "online-client/game-bridge/include"]
 if a.vmx_simd:
     (gen / "vmx").mkdir(exist_ok=True)
     subprocess.run(["patch", "-s", "-o", gen / "vmx/ppu_vmx.h", rt / "runtime/ppu/ppu_vmx.h", here / "patches/vmx-simd.patch"], check=True)
@@ -292,6 +293,7 @@ for f in rest: add(f, rule_for(f), **({"extra": special[f.name]} if f.name in sp
 if spu_regions_c: add(spu_regions_c, "clangc", extra=f"-I{here}/spu_regions -DSPU_REGIONS_NEON -O2 -frounding-math -ffp-contract=off -fno-profile-instr-use -w")
 # After the runtime: what it sets up before main() needs the SPU's map of lines, set up the same way.
 if a.native_ppu: add(whole / "nx_native.cpp", "aot")
+if a.online: objects += [(a.online / f"{n}.o").resolve() for n in ("bridge", "glc_abi")]
 gpu = ""
 if a.nvk:
     # The game with its Vulkan renderer: the same objects, except the ones that name the backend.
@@ -301,7 +303,7 @@ if a.nvk:
         link = out / "vk" / h
         if not link.exists() and Path("/usr/include", h).exists(): link.symlink_to(Path("/usr/include", h))
     swap = [rt / "templates/project/main.cpp", here / "src/nx_main.cpp", here / "bench/rsx_count_backend.c", here / "src/nx_input.cpp"]
-    keep = [o for o in objects if not any(o.endswith(f"_{f.name}.o") for f in swap)]
+    keep = [o for o in objects if not any(str(o).endswith(f"_{f.name}.o") for f in swap)]
     assert len(objects) - len(keep) == len(swap)
     gone = len(objects)
     for f in swap: add(f, rule_for(f), extra=vk + (" -Dmain=ps3_game_main" if f == swap[0] else ""))
@@ -336,7 +338,7 @@ agent = []
 for name in ("agent", "nx_devlink", "nx_devinfo"):
     agent.append(f"obj/dev_{name}.o")
     lines.append(f"build obj/dev_{name}.o: plain {here}/dev/{name}.c\n")
-if not a.train: lines.append(f"build sonic4-cpu.elf: link {' '.join(objects)}\nbuild sonic4-cpu.nro: nro sonic4-cpu.elf\n  title = Sonic 4 CPU Test\n  version = 0.1.0\nbuild sonic4-dev.elf: agent {' '.join(agent)}\nbuild sonic4-dev.nro: nro sonic4-dev.elf\n  title = Sonic 4 Dev\n  version = 0.1.0\ndefault sonic4-cpu.nro sonic4-dev.nro\n")
+if not a.train: lines.append(f"build sonic4-cpu.elf: link {' '.join(map(str, objects))}\nbuild sonic4-cpu.nro: nro sonic4-cpu.elf\n  title = Sonic 4 CPU Test\n  version = 0.1.0\nbuild sonic4-dev.elf: agent {' '.join(agent)}\nbuild sonic4-dev.nro: nro sonic4-dev.elf\n  title = Sonic 4 Dev\n  version = 0.1.0\ndefault sonic4-cpu.nro sonic4-dev.nro\n")
 lines.append(gpu)
 keep_times()
 (out / "build.ninja").write_text("\n".join(lines))

@@ -270,7 +270,7 @@ fn render_trophy(ui: &mut egui::Ui, trophy: &TrophyDef, rec: Option<&trophies::U
                 ui.label(RichText::new(&trophy.name).size(14.5).family(theme::bold()).color(color));
                 ui.label(RichText::new(&trophy.detail).size(12.5).color(theme::TEXT_SECONDARY));
                 if trophy.id == trophies::CONTENDER_ID && rec.is_none() {
-                    ui.label(RichText::new(i18n::t(if cfg!(switch) { "achievements.needs_ranking" } else { "achievements.contender_how" })).size(12.0).color(theme::TEXT_MUTED));
+                    ui.label(RichText::new(i18n::t("achievements.contender_how")).size(12.0).color(theme::TEXT_MUTED));
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().interact_size.y = 0.0;

@@ -64,5 +64,6 @@ int nx_dev_sockets(void)
     SocketInitConfig c = *socketGetDefaultInitConfig();
     c.tcp_tx_buf_size = c.tcp_rx_buf_size = 0x20000;
     c.tcp_tx_buf_max_size = c.tcp_rx_buf_max_size = 0x40000;
-    return R_SUCCEEDED(socketInitialize(&c));
+    const Result rc = socketInitialize(&c);          /* the link and the online client both ask */
+    return R_SUCCEEDED(rc) || rc == MAKERESULT(Module_Libnx, LibnxError_AlreadyInitialized);
 }

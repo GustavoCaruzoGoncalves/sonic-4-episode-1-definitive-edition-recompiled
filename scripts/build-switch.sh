@@ -27,7 +27,9 @@ gpu=()      # with the driver (build-switch-nvk.sh) and glslang for Switch there
 nvk="$out/nvk/mesa/builddir-switch/src/nouveau/vulkan"
 [[ -f "$nvk/libvulkan.a" && -d "$out/glslang/install" ]] && gpu=(--nvk "$nvk" --glslang "$out/glslang/install")
 export DEVKITPRO DEVKITA64="$DEVKITPRO/devkitA64"
+online=()   # results and the Leaderboards menu; NX_ONLINE=0 builds without
+[[ "${NX_ONLINE:-1}" == 0 ]] || { "$repo/scripts/build-switch-online.sh" "$out/online"; online=(--online "$out/online"); }
 python3 "$repo/runtime/switch/configure.py" --tree "$tree/android" --common "$tree/common" --ppu "$tree/ppu" \
-    --spu "$tree/spu" --dkp "$DEVKITPRO" --clang "$CLANG" --out "$out" --aot="${NX_AOT:--O2}" --cflags="${NX_CFLAGS:-}" --registers="${NX_REGISTERS:-1}" --profile "${NX_PROFDATA:-$repo/runtime/switch/switch.profdata}" ${NX_NATIVE:+--native-ppu "$NX_NATIVE"} ${NX_CONFIGURE:-} "${gpu[@]}"
+    --spu "$tree/spu" --dkp "$DEVKITPRO" --clang "$CLANG" --out "$out" --aot="${NX_AOT:--O2}" --cflags="${NX_CFLAGS:-}" --registers="${NX_REGISTERS:-1}" --profile "${NX_PROFDATA:-$repo/runtime/switch/switch.profdata}" ${NX_NATIVE:+--native-ppu "$NX_NATIVE"} ${NX_CONFIGURE:-} "${online[@]}" "${gpu[@]}"
 ninja -C "$out" ${NINJA_ARGS:-}
 sha256sum "$out"/*.nro

@@ -10,6 +10,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __SWITCH__
+void nx_online_begin(void);      /* runtime/switch/online */
+#endif
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
 #  include <windows.h>
@@ -37,6 +40,7 @@ static struct {
 /* Published last, read from any thread. */
 static volatile int g_ready;
 
+#ifndef __SWITCH__
 static void* library_symbol(void* lib, const char* name)
 {
 #ifdef _WIN32
@@ -58,6 +62,7 @@ static void* library_open(const char* path)
     return lib;
 #endif
 }
+#endif
 
 /* The handle holds 16 characters and an account name up to 20. The own name must be the one
  * GetNpId gives; another player's that shortens to the same is told apart. */
@@ -128,10 +133,16 @@ static void load(void)
     const char* dir = getenv("SONIC4_ONLINE_DIR");
     const char* server = getenv("SONIC4_ONLINE_API");
     const char* version = getenv("SONIC4_GAME_VERSION");
+    int whole = 1;
+#ifdef __SWITCH__
+    /* No shared libraries there: the client is part of the program. */
+    nx_online_begin();
+#define GET(field) (api.field = s4on_##field)
+#else
     void* lib = library_open(path);
     if (!lib) { fprintf(stderr, "[online] %s not loaded; playing offline\n", path); return; }
-    int whole = 1;
 #define GET(field) (*(void**)&api.field = library_symbol(lib, "s4on_" #field), whole = whole && api.field)
+#endif
     GET(abi); GET(start); GET(name); GET(act_result); GET(upload);
     GET(ranking); GET(own_entry); GET(poll); GET(drop);
 #undef GET

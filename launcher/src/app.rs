@@ -317,6 +317,8 @@ impl LauncherApp {
         self.online.game_starting();
         self.follow_the_game();
         self.write_game_menu();
+        #[cfg(switch)]
+        self.runtime.set_extra(self.online.game_variables(None));
         #[cfg(not(switch))]
         {
             let mut variables = crate::auto_graphics::play_variables(

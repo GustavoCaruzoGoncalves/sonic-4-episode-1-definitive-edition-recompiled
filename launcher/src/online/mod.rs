@@ -202,6 +202,8 @@ impl Online {
     pub fn game_variables(&self, runtime: Option<&Path>) -> Vec<(String, String)> {
         let library = if cfg!(target_os = "android") {
             Some(PathBuf::from("libsonic4launcher.so"))
+        } else if cfg!(switch) {
+            Some(PathBuf::from("built-in"))
         } else {
             let name = if cfg!(windows) { "sonic4_online.dll" } else { "libsonic4_online.so" };
             std::env::var_os("SONIC4_ONLINE_LIB")

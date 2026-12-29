@@ -46,7 +46,8 @@ static void load_env(const std::string& path)
         if (line[0] == '#' || !eq || eq == line) continue;
         *eq = 0;
         setenv(line, eq + 1, 1);
-        fprintf(stderr, "[switch] env %s=%s\n", line, eq + 1);
+        // Players show this log to others; the server's address has no place in it.
+        fprintf(stderr, "[switch] env %s=%s\n", line, strcmp(line, "SONIC4_ONLINE_API") ? eq + 1 : "(set)");
     }
     fclose(f);
 }

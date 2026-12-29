@@ -81,6 +81,10 @@ impl RuntimeController {
                 localization: &localization,
             },
         )
+        .and_then(|()| {
+            let extra = self.extra.lock().map(|mut e| std::mem::take(&mut *e)).unwrap_or_default();
+            bench_env::add(&files.join("play.env"), &extra)
+        })
         .map_err(error)?;
         fs::write(files.join(SESSION), chrono::Local::now().to_rfc3339()).map_err(error)?;
         logger.info(LogCategory::Runtime, i18n::t("runtime.log_started_android"));
