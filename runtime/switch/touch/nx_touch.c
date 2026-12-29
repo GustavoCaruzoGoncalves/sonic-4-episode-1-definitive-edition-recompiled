@@ -6,6 +6,7 @@
 #include <string.h>
 
 enum { SELECT = 1 << 0, L3 = 1 << 1, R3 = 1 << 2, START = 1 << 3, UP = 1 << 4, RIGHT = 1 << 5, DOWN = 1 << 6, LEFT = 1 << 7,
+       L1 = 1 << 10, R1 = 1 << 11,
        TRIANGLE = 1 << 12, CIRCLE = 1 << 13, CROSS = 1 << 14, SQUARE = 1 << 15 };
 #define W 1280.0f
 #define H 720.0f
@@ -14,8 +15,8 @@ enum { SELECT = 1 << 0, L3 = 1 << 1, R3 = 1 << 2, START = 1 << 3, UP = 1 << 4, R
 #define MAX_SPRITES 192
 enum { HUD = 100, PANEL };      /* what a finger holds, besides a control */
 
-static const char* const NAME[NX_TOUCH_CONTROLS] = { "dpad", "analog", "jump", "action", "b", "pause", "super" };
-static const unsigned BUTTON[NX_TOUCH_CONTROLS] = { 0, 0, CROSS, SQUARE, CIRCLE, START, TRIANGLE };
+static const char* const NAME[NX_TOUCH_CONTROLS] = { "dpad", "analog", "jump", "action", "b", "pause", "super", "l1", "r1" };
+static const unsigned BUTTON[NX_TOUCH_CONTROLS] = { 0, 0, CROSS, SQUARE, CIRCLE, START, TRIANGLE, L1, R1 };
 static const char* const MODE[] = { "auto", "always", "off", NULL };
 static const char* const REAPPEAR[] = { "touch", "time", "manual", NULL };
 static const char* const SHORTCUT[] = { "minus", "l3r3", "minus_r3", "none", NULL };
@@ -29,6 +30,7 @@ static struct {
     int combo_held, ignore_pad, tapped;     /* the shortcut itself is not "using the controller" */
     float base_x, base_y;           /* floating stick: where the finger came down */
     float pinch, pinch_scale; int pinched;
+    int shoulders;                  /* the screen of the game has a use for L1/R1 */
     unsigned was;                   /* buttons of the last update, for the vibration */
     int panel, widget, one, swallow, held_done, wants_pads;      /* options: open, what the finger is on, the control chosen */
     uint64_t hud_ms;
@@ -45,7 +47,8 @@ void nx_touch_defaults(nx_touch_config* c)
 {
     static const nx_touch_control at[NX_TOUCH_CONTROLS] = {
         {0.14f, 0.72f, 1.0f, 255, 1}, {0.14f, 0.72f, 1.0f, 255, 1}, {0.88f, 0.72f, 1.0f, 255, 1}, {0.79f, 0.84f, 1.0f, 255, 1},
-        {0.96f, 0.57f, 1.0f, 255, 1}, {0.95f, 0.12f, 0.8f, 255, 1}, {0.79f, 0.48f, 0.9f, 255, 1} };
+        {0.96f, 0.57f, 1.0f, 255, 1}, {0.95f, 0.12f, 0.8f, 255, 1}, {0.79f, 0.48f, 0.9f, 255, 1},
+        {0.14f, 0.34f, 0.9f, 255, 1}, {0.88f, 0.34f, 0.9f, 255, 1} };
     memset(c, 0, sizeof *c);
     c->hide_on_pad = 1; c->reappear_seconds = 5; c->dead_zone = 18; c->opacity = 200; c->haptic = 0; c->haptic_strength = 40;
     memcpy(c->control, at, sizeof at);
@@ -113,7 +116,8 @@ int nx_touch_save(const nx_touch_config* c, const char* path)
 
 /* ---- places, as in the Android elements ---------------------------------------------*/
 static int stick_like(int i) { return i == NX_TOUCH_DPAD || i == NX_TOUCH_ANALOG; }
-static int shown(int i) { return s_c.control[i].visible && (!stick_like(i) || i == (s_c.analog ? NX_TOUCH_ANALOG : NX_TOUCH_DPAD)); }
+static int shoulder(int i) { return i == NX_TOUCH_L1 || i == NX_TOUCH_R1; }
+static int shown(int i) { return s_c.control[i].visible && (!shoulder(i) || s.shoulders || s_c.edit) && (!stick_like(i) || i == (s_c.analog ? NX_TOUCH_ANALOG : NX_TOUCH_DPAD)); }
 static float radius(int i) { return H * (stick_like(i) ? 0.16f : 0.095f) * s_c.control[i].scale; }
 static float reach(int i) { return radius(i) * (i == NX_TOUCH_DPAD ? 1.15f : 1.25f); }
 static void centre(int i, float* x, float* y)
@@ -238,6 +242,21 @@ static float text(int label, float x, float y, unsigned rgb)               /* y:
     piece(x, roundf(y - l.h / 2.0f), l.w, l.h, rgb, 255, l);
     return x + l.w;
 }
+static void middle(int label, float x, float y, float scale, unsigned rgb, int a)
+{
+    const nx_touch_label l = s_label[label];
+    piece(x - l.w * scale / 2, y - l.h * scale / 2, l.w * scale, l.h * scale, rgb, a, l);
+}
+/* L and R: a wide key, dark with a light edge as the drawn back button. */
+static void key(int i, float x, float y, float r, int a)
+{
+    const float h = r * 0.62f, t = fmaxf(2, r * 0.06f);
+    const area b = { x - r, y - h, 2 * r, 2 * h };
+    box(b, h * 0.6f, 0xEEF4FF, a);
+    box((area){ b.x + t, b.y + t, b.w - 2 * t, b.h - 2 * t }, h * 0.6f - t, 0x0C1322, a);
+    middle(NX_L_L1 + i - NX_TOUCH_L1, x, y, r / 58, 0xFFFFFF, a);
+}
+static int name(int i) { return shoulder(i) ? NX_L_L1 + i - NX_TOUCH_L1 : NX_L_DPAD + i; }
 static void centred(int label, area b, unsigned rgb) { text(label, roundf(b.x + (b.w - s_label[label].w) / 2), b.y + b.h / 2, rgb); }
 static void percent(int label, int value, float y)
 {
@@ -277,7 +296,7 @@ static void panel(void)
     percent(all, s_c.opacity, 192); slider(AT[ALL], s_c.opacity);
     percent(one, s_c.control[s.one].opacity, 278);
     const area pick = { AT[ONE_LESS].x, AT[ONE_LESS].y, AT[ONE_LESS].w * 2, AT[ONE_LESS].h };
-    button(pick, 0); centred(NX_L_DPAD + s.one, pick, TEXT);
+    button(pick, 0); centred(name(s.one), pick, TEXT);
     text(NX_L_LESS, pick.x + 20, pick.y + pick.h / 2, LIGHT); text(NX_L_MORE, pick.x + pick.w - 20 - s_label[NX_L_MORE].w, pick.y + pick.h / 2, LIGHT);
     slider(AT[ONE], s_c.control[s.one].opacity);
     text(NX_L_EDIT, 350, AT[EDIT].y + AT[EDIT].h / 2, TEXT);
@@ -359,6 +378,7 @@ nx_touch_output nx_touch_update(const nx_touch_input* in)
     nx_touch_output out = { 0, 128, 128, 0, 0 };
     pthread_mutex_lock(&s_lock);
     shortcut(in);
+    s.shoulders = in->shoulders;
     const int pad = ((in->pad_buttons || s.tapped) && !s.ignore_pad) || in->pad_moved;
     if (pad) s.pad_ms = in->ms;
     const int usable = in->available && s_c.mode != NX_TOUCH_OFF;
@@ -434,7 +454,8 @@ nx_touch_output nx_touch_update(const nx_touch_input* in)
         if (i == NX_TOUCH_ANALOG) {
             put(NX_TOUCH_TRACK, cx, cy, 2 * r, 2 * r, 255, 255, 255, alpha);
             put(i, cx + kx, cy + ky, 1.25f * r, 1.25f * r, 255, 255, 255, lit);
-        } else put(i, cx, cy, size, size, 255, 255, 255, lit);
+        } else if (shoulder(i)) key(i, cx, cy, size / 2, clampi(lit, 0, 255));
+        else put(i, cx, cy, size, size, 255, 255, 255, lit);
         if (s_c.edit) put(NX_TOUCH_RING, cx, cy, 2.3f * r, 2.3f * r, 255, 200, 50, 220);
         else if (on && i != NX_TOUCH_ANALOG) put(NX_TOUCH_RING, cx, cy, 2.16f * r, 2.16f * r, 255, 255, 255, alpha);
     }

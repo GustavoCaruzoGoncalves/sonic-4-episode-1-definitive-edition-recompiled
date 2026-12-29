@@ -39,10 +39,10 @@ public class TouchControlsView extends View {
     static final int RIGHT   = 1 << 5;   // 32
     static final int DOWN    = 1 << 6;   // 64
     static final int LEFT    = 1 << 7;   // 128
-    static final int L1      = 1 << 8;   // 256
-    static final int R1      = 1 << 9;   // 512
-    static final int L2      = 1 << 10;  // 1024
-    static final int R2      = 1 << 11;  // 2048
+    static final int L2      = 1 << 8;   // 256
+    static final int R2      = 1 << 9;   // 512
+    static final int L1      = 1 << 10;  // 1024
+    static final int R1      = 1 << 11;  // 2048
     static final int TRIANGLE = 1 << 12; // 4096
     static final int CIRCLE   = 1 << 13; // 8192
     static final int CROSS    = 1 << 14; // 16384
@@ -67,6 +67,7 @@ public class TouchControlsView extends View {
     private Context texts;
     private int lookTold = -1;
     private boolean away;
+    private boolean shoulders;      // the game shows L1/R1 now: the leaderboards, the stage select
     private TouchVisibility visibility = new TouchVisibility(new TouchControlsConfig());
     private Vibrator vibrator;
     private int pulsed;             // buttons of the last output, for the vibration
@@ -187,8 +188,22 @@ public class TouchControlsView extends View {
             saveConfig();
             if (isOff()) Toast.makeText(getContext(), text(R.string.touch_off_hint), Toast.LENGTH_LONG).show();
         }
+        offerShoulders(Sonic4Activity.nativeShouldersWanted());
         show(visibility.shown());
         postDelayed(lookRunnable, LOOK_EVERY_MS);
+    }
+
+    /** L1 and R1 come and go with the screens of the game that use them; to be arranged, they are there. */
+    boolean offers(int id) {
+        return shoulders || editMode || (id != TouchControlsConfig.ID_L1 && id != TouchControlsConfig.ID_R1);
+    }
+
+    private void offerShoulders(boolean wanted) {
+        if (wanted == shoulders) return;
+        shoulders = wanted;
+        for (TouchControlElement element : elements) if (!element.isVisible()) element.forceRelease();
+        publishInput();
+        invalidate();
     }
 
     /** Transparent, not gone: where a touch brings them back, it also presses the button under it. */
@@ -264,6 +279,8 @@ public class TouchControlsView extends View {
         addButton(TouchControlsConfig.ID_B);
         addButton(TouchControlsConfig.ID_PAUSE);
         addButton(TouchControlsConfig.ID_SUPER);
+        addButton(TouchControlsConfig.ID_L1);
+        addButton(TouchControlsConfig.ID_R1);
         layoutElements();
         publishInput();
     }

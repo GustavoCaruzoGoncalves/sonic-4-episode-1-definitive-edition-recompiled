@@ -415,6 +415,9 @@ public class Sonic4Activity extends SDLActivity {
     /** CELL_PAD_CTRL_* bits held on the controllers, plus TouchVisibility.STICK. */
     static native int nativePadHeld();
 
+    /** The game shows L1 or R1 on the screen it is on. */
+    static native boolean nativeShouldersWanted();
+
     private static native void nativeSetPowerSave(boolean on);
 
     private static native void nativeSetCutout(int left, int right);

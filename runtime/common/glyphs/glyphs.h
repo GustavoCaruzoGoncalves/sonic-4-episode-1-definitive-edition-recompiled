@@ -108,6 +108,11 @@ int glyph_prompt_match(const uint8_t* px, uint32_t row_bytes, uint32_t w, uint32
  * next call). 0: use the original. One caller at a time (the renderer). */
 int glyph_prompt_draw(int prompt, const uint8_t* px, uint32_t row_bytes, uint32_t w, uint32_t h, int bc3, const uint8_t sel[4],
                       const uint8_t** out, uint32_t* ow, uint32_t* oh);
+/* L1/R1 on a touchscreen are only offered where the game itself shows them (the leaderboards, the
+ * stage select): the renderer says when it uses such a picture, the touch controls ask. Any thread. */
+int  glyph_prompt_shoulders(int prompt);                    /* 1: L1 or R1 is on it */
+void glyph_shoulders_shown(void);
+int  glyph_shoulders_wanted(void);                          /* 1: shown within the last half second */
 /* More prompts, written by the localization step: docs/global-localization/CONTRACT.md. */
 int glyph_prompts_load(const char* path);
 

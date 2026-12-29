@@ -60,12 +60,18 @@ int main(void)
     /* Docked, asleep or out of focus. */
     reset(); nx_touch_start(&c); down(1, JX, JY); OK(go(16).buttons == 0x4000); in.available = 0; o = go(16); OK(o.buttons == 0 && o.lx == 128 && seen() == 0);
     in.available = 1; in.fingers = 0; go(16); OK(seen() == 6);
+    /* L and R: only while the game shows them, or to arrange them. */
+    const float LX = 0.14f * 1280, RX = 0.88f * 1280, SY = 0.34f * 720;
+    reset(); nx_touch_start(&c); down(1, LX, SY); OK(go(16).buttons == 0); in.fingers = 0; go(16); const int plain = pieces();
+    in.shoulders = 1; go(16); OK(pieces() > plain && seen() == 6); down(2, LX, SY); OK(go(16).buttons == 1 << 10); down(3, RX, SY); OK(go(16).buttons == 3 << 10);
+    in.shoulders = 0; OK(go(16).buttons == 0 && pieces() == plain); in.fingers = 0; go(16);
+    c.edit = 1; nx_touch_start(&c); go(16); OK(seen() == 14); down(4, RX, SY); go(16); in.finger[0].x -= 128; go(16); OK(nx_touch_current()->control[NX_TOUCH_R1].x < 0.79f);
     /* Stick: fixed and floating. */
     reset(); c.analog = 1; nx_touch_start(&c); go(16); OK(seen() == 7); down(1, DX + 200, DY); o = go(16); OK(o.buttons == 0 && o.lx == 128 && nx_touch_current()->analog);
     in.fingers = 0; go(16); down(2, DX + 100, DY); o = go(16); OK(o.lx == 255 && o.ly == 128); in.finger[0].x = DX - 100; OK(go(16).lx == 1); in.fingers = 0; OK(go(16).lx == 128);
     reset(); c.analog = 1; c.floating = 1; nx_touch_start(&c); down(1, 400, 300); OK(go(16).lx == 128); in.finger[0].y = 200; o = go(16); OK(o.lx == 128 && o.ly == 1);
     /* Arranging: drag, pinch, nothing reaches the game, saved and read back. */
-    reset(); nx_touch_start(&c); down(70, 50, 80); o = go(16); OK(!o.buttons); go(300); OK(!nx_touch_current()->edit); go(300); OK(nx_touch_current()->edit); go(900); OK(nx_touch_current()->edit); in.fingers = 0; go(16); OK(nx_touch_current()->edit && pieces() < 8);
+    reset(); nx_touch_start(&c); down(70, 50, 80); o = go(16); OK(!o.buttons); go(300); OK(!nx_touch_current()->edit); go(300); OK(nx_touch_current()->edit); go(900); OK(nx_touch_current()->edit); in.fingers = 0; go(16); OK(nx_touch_current()->edit && pieces() < 40);
     down(1, JX, JY); o = go(16); OK(o.buttons == 0 && o.swallow_pad); in.finger[0].x -= 128; go(16); OK(nx_touch_current()->control[NX_TOUCH_JUMP].x < 0.79f && nx_touch_current()->control[NX_TOUCH_JUMP].x > 0.77f);
     in.finger[0].x -= 0; down(2, JX - 128, JY + 40); go(16); in.finger[1].y += 40; go(16); OK(nx_touch_current()->control[NX_TOUCH_JUMP].scale > 1.9f);
     in.fingers = 0; go(16); OK(nx_touch_changed()); tap(50, 80); OK(!nx_touch_current()->edit && pieces() < 8); tap(50, 80); OK(pieces() > 40);
@@ -73,7 +79,8 @@ int main(void)
     o = tap(JX, JY); OK(!o.buttons && o.swallow_pad); tap(600, 142); OK(nx_touch_current()->analog); tap(600, 142); OK(!nx_touch_current()->analog);
     down(80, 640, 230); go(16); OK(nx_touch_current()->opacity == 128); in.finger[0].x = 5; go(16); OK(nx_touch_current()->opacity == 0); in.finger[0].x = 1200; go(16); OK(nx_touch_current()->opacity == 255); in.fingers = 0; go(16);
     tap(800, 322); tap(800, 322); tap(640, 378); OK(nx_touch_current()->control[NX_TOUCH_JUMP].opacity == 128 && nx_touch_current()->control[NX_TOUCH_ACTION].opacity == 255);
-    tap(400, 322); tap(400, 322); tap(400, 322); tap(364, 378); OK(nx_touch_current()->control[NX_TOUCH_SUPER].opacity == 0);
+    for (int i = 0; i < 5; ++i) tap(400, 322);
+    tap(364, 378); OK(nx_touch_current()->control[NX_TOUCH_SUPER].opacity == 0);
     tap(900, 442); OK(nx_touch_current()->edit); tap(900, 442); OK(!nx_touch_current()->edit);
     const nx_touch_config kept = *nx_touch_current(); tap(400, 602); OK(nx_touch_current()->opacity == 200 && nx_touch_current()->control[NX_TOUCH_SUPER].opacity == 255); nx_touch_changed();
     tap(800, 602); OK(pieces() < 8); go(16); OK(tap(JX, JY).buttons == 0x4000);

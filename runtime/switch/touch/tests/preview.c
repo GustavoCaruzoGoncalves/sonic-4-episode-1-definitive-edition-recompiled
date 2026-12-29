@@ -42,7 +42,7 @@ int main(int argc, char** argv)
         if (!nx_touch_text(atlas, labels, codes[i], fonts, n)) { printf("%s: does not fit\n", codes[i]); return 1; }
         nx_touch_labels(labels);
         nx_touch_config c; nx_touch_defaults(&c); nx_touch_start(&c);
-        nx_touch_input in = { .available = 1, .ms = 1000 };
+        nx_touch_input in = { .available = 1, .shoulders = 1, .ms = 1000 };
         nx_touch_update(&in);
         for (int y = 0; y < 720; ++y) for (int x = 0; x < 1280; ++x) { uint8_t* d = screen + (y * 1280 + x) * 3; d[0] = 60; d[1] = (uint8_t)(120 + y / 8); d[2] = 200; }
         if (codes[i][0] != 'x') { in.fingers = 1; in.finger[0] = (nx_finger){ 1, 50, 80 }; in.ms += 16; nx_touch_update(&in); in.fingers = 0; in.ms += 16; nx_touch_update(&in); }

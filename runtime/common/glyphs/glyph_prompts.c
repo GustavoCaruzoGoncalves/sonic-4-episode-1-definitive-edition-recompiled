@@ -307,6 +307,14 @@ int glyph_prompt_match(const uint8_t* px, uint32_t row_bytes, uint32_t w, uint32
     return 0;
 }
 
+int glyph_prompt_shoulders(int id)
+{
+    if (id < 1 || id > n_prompts) return 0;
+    for (int i = 0; i < prompts[id].n; i++)
+        if (prompts[id].r[i].glyph == GLYPH_L1 || prompts[id].r[i].glyph == GLYPH_R1) return 1;
+    return 0;
+}
+
 static void bc3_block(const uint8_t* b, uint8_t out[16][4])
 {
     uint8_t a[8] = { b[0], b[1] };

@@ -83,6 +83,8 @@ abstract class TouchControlElement {
             case TouchControlsConfig.ID_B: return "b";
             case TouchControlsConfig.ID_PAUSE: return "pause";
             case TouchControlsConfig.ID_SUPER: return "super";
+            case TouchControlsConfig.ID_L1: return "l1";
+            case TouchControlsConfig.ID_R1: return "r1";
             default: return "unknown";
         }
     }
@@ -96,6 +98,8 @@ abstract class TouchControlElement {
             case TouchControlsConfig.ID_B: return host.text(R.string.touch_back);
             case TouchControlsConfig.ID_PAUSE: return host.text(R.string.touch_pause);
             case TouchControlsConfig.ID_SUPER: return host.text(R.string.touch_super);
+            case TouchControlsConfig.ID_L1: return ButtonLook.shoulder(host.getDesign(), false);
+            case TouchControlsConfig.ID_R1: return ButtonLook.shoulder(host.getDesign(), true);
             default: return "";
         }
     }
@@ -181,7 +185,7 @@ abstract class TouchControlElement {
     public float getRelY() { return relY; }
     public float getScale() { return scale; }
     public int getOpacity() { return opacity; }
-    public boolean isVisible() { return visible; }
+    public boolean isVisible() { return visible && host.offers(id); }
     public boolean isActive() { return active; }
     public int getOutButtons() { return outButtons; }
     public int getOutLx() { return outLx; }

@@ -218,6 +218,10 @@ static bool copy_asset(const char* name, const char* path)
 
 extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** argv)
 {
+    /* The game ends in exit(). What was registered after this runs as always; then the process is
+     * gone, before the destructors of the system's libraries take away what their threads and
+     * the game's still use ("pthread_mutex_lock called on a destroyed mutex"). */
+    atexit([] { fflush(nullptr); _exit(0); });
     char root[1024];
     const char* internal = SDL_AndroidGetInternalStoragePath();
     if (!internal || !internal[0]) internal = "/data/local/tmp/sonic4";
@@ -679,16 +683,14 @@ extern "C" void ps3_android_thread_started(const char* name)
 }
 
 namespace {
-std::atomic<uint32_t> g_touch_buttons{0};
-std::atomic<uint32_t> g_touch_axes{0x00800080u};
+/* buttons | x << 16 | y << 24: one word, so that the game never reads half of a change. */
+std::atomic<uint32_t> g_touch{128u << 16 | 128u << 24};
 }
 
 extern "C" void ps3_touch_pad_state(uint16_t* buttons, uint8_t* lx, uint8_t* ly, int* active)
 {
-    const uint32_t bits = g_touch_buttons.load(std::memory_order_relaxed);
-    const uint32_t axes = g_touch_axes.load(std::memory_order_relaxed);
-    const uint8_t x = (uint8_t)(axes & 255u);
-    const uint8_t y = (uint8_t)((axes >> 8) & 255u);
+    const uint32_t now = g_touch.load(std::memory_order_relaxed), bits = now & 0xFFFFu;
+    const uint8_t x = (uint8_t)(now >> 16), y = (uint8_t)(now >> 24);
     if (buttons) *buttons = (uint16_t)bits;
     if (lx) *lx = x;
     if (ly) *ly = y;
@@ -767,8 +769,7 @@ Java_com_sonic4recomp_Sonic4Activity_nativeSetPad(JNIEnv*, jclass, jint buttons,
     unsigned x = (unsigned)lx, y = (unsigned)ly;
     if (x > 255u) x = 255u;
     if (y > 255u) y = 255u;
-    g_touch_axes.store(x | (y << 8), std::memory_order_relaxed);
-    g_touch_buttons.store((uint32_t)buttons & 0xFFFFu, std::memory_order_relaxed);
+    g_touch.store(((uint32_t)buttons & 0xFFFFu) | x << 16 | y << 24, std::memory_order_relaxed);
     timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);       /* the clock of cellPad.c */
     glyph_input(GSRC_TOUCH, (uint32_t)buttons & 0xFFFFu, x != 128u || y != 128u,
@@ -816,6 +817,12 @@ Java_com_sonic4recomp_Sonic4Activity_nativeButtonLook(JNIEnv*, jclass)
     glyph_get_prefs(&style, &touch);
     if (source == GSRC_KEYBOARD) return -1;     /* before glyph_init: nothing is known yet */
     return touch * 2 + (source < GSRC_PADS ? 1 : 0);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_sonic4recomp_Sonic4Activity_nativeShouldersWanted(JNIEnv*, jclass)
+{
+    return glyph_shoulders_wanted() ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jint JNICALL

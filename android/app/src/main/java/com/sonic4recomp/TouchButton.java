@@ -30,7 +30,12 @@ class TouchButton extends TouchControlElement {
 
     @Override
     void draw(Canvas canvas) {
-        if (!visible) return;
+        if (!isVisible()) return;
+        if (id == TouchControlsConfig.ID_L1 || id == TouchControlsConfig.ID_R1) {
+            drawShoulder(canvas, active && outActive);
+            if (host.isEditMode()) drawEditDecoration(canvas, displayName());
+            return;
+        }
         if (active && outActive) {
             android.graphics.Paint stroke = host.getStrokePaint();
             stroke.setStyle(android.graphics.Paint.Style.STROKE);
@@ -45,6 +50,29 @@ class TouchButton extends TouchControlElement {
             drawIcon(canvas, radius * 2.0f, radius * 2.0f, active && outActive);
         }
         if (host.isEditMode()) drawEditDecoration(canvas, displayName());
+    }
+
+    /** L1 and R1: a wide key, dark with a light edge as the back button. */
+    private void drawShoulder(Canvas canvas, boolean pressed) {
+        Paint fill = host.getFillPaint();
+        Paint stroke = host.getStrokePaint();
+        Paint text = host.getTextPaint();
+        float half = radius * (pressed ? 0.94f : 1.0f), high = half * 0.62f, round = high * 0.6f;
+        int alpha = pressed ? Math.min(255, effectiveOpacity() + 24) : effectiveOpacity();
+
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor(Color.argb(alpha * 210 / 255, 12, 19, 34));
+        canvas.drawRoundRect(centerX - half, centerY - high, centerX + half, centerY + high, round, round, fill);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(Math.max(2f, radius * (pressed ? 0.1f : 0.06f)));
+        stroke.setColor(Color.argb(alpha, 238, 244, 255));
+        canvas.drawRoundRect(centerX - half, centerY - high, centerX + half, centerY + high, round, round, stroke);
+        stroke.setStyle(Paint.Style.FILL);
+
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setTextSize(half * 0.72f);
+        text.setColor(Color.argb(alpha, 255, 255, 255));
+        canvas.drawText(displayName(), centerX, centerY - (text.ascent() + text.descent()) / 2, text);
     }
 
     private void drawBackArrow(Canvas canvas, boolean pressed) {
@@ -138,6 +166,12 @@ class TouchButton extends TouchControlElement {
                 break;
             case TouchControlsConfig.ID_SUPER:
                 outButtons = host.TRIANGLE;
+                break;
+            case TouchControlsConfig.ID_L1:
+                outButtons = host.L1;
+                break;
+            case TouchControlsConfig.ID_R1:
+                outButtons = host.R1;
                 break;
             default:
                 outButtons = 0;

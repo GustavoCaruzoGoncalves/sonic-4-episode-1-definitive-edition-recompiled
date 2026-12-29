@@ -9,8 +9,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-enum { NX_TOUCH_DPAD, NX_TOUCH_ANALOG, NX_TOUCH_JUMP, NX_TOUCH_ACTION, NX_TOUCH_B, NX_TOUCH_PAUSE, NX_TOUCH_SUPER, NX_TOUCH_CONTROLS,
-       NX_TOUCH_TRACK = NX_TOUCH_CONTROLS, NX_TOUCH_RING, NX_TOUCH_IMAGES,
+enum { NX_TOUCH_DPAD, NX_TOUCH_ANALOG, NX_TOUCH_JUMP, NX_TOUCH_ACTION, NX_TOUCH_B, NX_TOUCH_PAUSE, NX_TOUCH_SUPER, NX_TOUCH_L1, NX_TOUCH_R1, NX_TOUCH_CONTROLS,
+       NX_TOUCH_TRACK = NX_TOUCH_L1 /* those two are drawn, not pictures */, NX_TOUCH_RING, NX_TOUCH_IMAGES,
        NX_TOUCH_PIECE = NX_TOUCH_IMAGES };                              /* a sprite with its own place in the picture */
 enum { NX_TOUCH_AUTO, NX_TOUCH_ALWAYS, NX_TOUCH_OFF };
 enum { NX_TOUCH_ON_TOUCH, NX_TOUCH_ON_TIME, NX_TOUCH_MANUAL };
@@ -26,6 +26,7 @@ typedef struct {
     unsigned pad_buttons;       /* CELL_PAD_CTRL_* bits held on a controller */
     int pad_moved;              /* a stick is past its dead zone */
     int available;              /* handheld and in focus */
+    int shoulders;              /* the game shows L1/R1: glyph_shoulders_wanted() */
     uint64_t ms;
 } nx_touch_input;
 typedef struct { unsigned buttons; uint8_t lx, ly; int pulse, swallow_pad; } nx_touch_output;
@@ -37,7 +38,7 @@ enum { NX_HUD_CLASSIC, NX_HUD_DARK, NX_HUD_LIGHT };                    /* looks 
 typedef struct { uint16_t u, v, w, h; } nx_touch_label;
 enum { NX_L_TITLE, NX_L_LAYOUT, NX_L_DPAD, NX_L_ANALOG, NX_L_JUMP, NX_L_ACTION, NX_L_BACK, NX_L_PAUSE, NX_L_SUPER,     /* the seven names in the order of the controls */
        NX_L_ALL, NX_L_ALL_END, NX_L_ONE, NX_L_ONE_END, NX_L_EDIT, NX_L_HINT, NX_L_RESET, NX_L_DONE, NX_L_TEXTS,
-       NX_L_HUD = NX_L_TEXTS, NX_L_HUD_DONE, NX_L_LESS, NX_L_MORE, NX_L_DIGIT, NX_L_COUNT = NX_L_DIGIT + 10, NX_L_PADS = NX_L_COUNT, NX_L_ROOM };
+       NX_L_HUD = NX_L_TEXTS, NX_L_HUD_DONE, NX_L_LESS, NX_L_MORE, NX_L_L1, NX_L_R1, NX_L_DIGIT, NX_L_COUNT = NX_L_DIGIT + 10, NX_L_PADS = NX_L_COUNT, NX_L_ROOM };
 
 void nx_touch_defaults(nx_touch_config* c);
 int  nx_touch_load(nx_touch_config* c, const char* path);           /* 0: no file, defaults */

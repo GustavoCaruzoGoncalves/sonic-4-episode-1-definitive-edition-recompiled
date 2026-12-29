@@ -347,6 +347,7 @@ void nx_input_update(void)
         // Minus alone is the shortcut of the touch controls; with Plus it opens the options.
         in.pad_buttons = (buttons & (SELECT | START)) == (SELECT | START) ? buttons & ~SELECT : buttons;
         in.pad_moved = pad.moved || lx != 128 || ly != 128; in.ms = now / 1000000;
+        in.shoulders = glyph_shoulders_wanted();
         out = nx_touch_update(&in);
         two_finger_taps(in, out);
         touched = &out;

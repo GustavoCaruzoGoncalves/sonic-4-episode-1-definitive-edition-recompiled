@@ -84,6 +84,12 @@ final class ButtonLook {
         return bitmap(context, design, PICTURES[design][id - 1]);
     }
 
+    /** What is printed on L1 and R1, which are drawn by hand. */
+    static String shoulder(int design, boolean right) {
+        String side = right ? "R" : "L";
+        return "nintendo".equals(TOUCH[design]) ? side : "xbox".equals(TOUCH[design]) ? side + "B" : side + "1";
+    }
+
     static Bitmap hud(Context context, int design, boolean editing) {
         return bitmap(context, design, HUD[design < 0 || design >= HUD.length ? CLASSIC : design][editing ? 1 : 0]);
     }

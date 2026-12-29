@@ -107,6 +107,9 @@ public final class TouchControlsConfig {
     public static final int ID_B = 5;
     public static final int ID_PAUSE = 6;
     public static final int ID_SUPER = 7;
+    /** Only on the screen while the game has a use for them: TouchControlsView.offers. */
+    public static final int ID_L1 = 8;
+    public static final int ID_R1 = 9;
 
     public TouchControlsConfig() {
         setDefaults();
@@ -133,6 +136,8 @@ public final class TouchControlsConfig {
         putDefault(ID_B, "b", 0.96f, 0.57f, 1.0f);
         putDefault(ID_PAUSE, "pause", 0.95f, 0.12f, 0.8f);
         putDefault(ID_SUPER, "super", 0.79f, 0.48f, 0.9f);
+        putDefault(ID_L1, "l1", 0.14f, 0.34f, 0.9f);
+        putDefault(ID_R1, "r1", 0.88f, 0.34f, 0.9f);
     }
 
     private void putDefault(int id, String name, float x, float y, float scale) {
@@ -250,6 +255,8 @@ public final class TouchControlsConfig {
             case "b": return ID_B;
             case "pause": return ID_PAUSE;
             case "super": return ID_SUPER;
+            case "l1": return ID_L1;
+            case "r1": return ID_R1;
             default: return 0;
         }
     }

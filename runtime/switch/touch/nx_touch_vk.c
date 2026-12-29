@@ -113,12 +113,12 @@ static int picture(void)
 }
 /* The seven controls in another design: the icons of the controller they stand for, in grey like
  * the rest of the picture. The colours of the Xbox ones come with each sprite (tint). */
-static const unsigned char CONTROL[NX_TOUCH_CONTROLS] = { GLYPH_DPAD, GLYPH_STICK, GLYPH_SOUTH, GLYPH_WEST, GLYPH_EAST, GLYPH_START, GLYPH_NORTH };
+static const unsigned char CONTROL[NX_TOUCH_TRACK] = { GLYPH_DPAD, GLYPH_STICK, GLYPH_SOUTH, GLYPH_WEST, GLYPH_EAST, GLYPH_START, GLYPH_NORTH };
 static void redraw(int design)
 {
     static const int set[GTOUCH_COUNT] = { GSET_TOUCH, GSET_SWITCH, GSET_XBOX, GSET_PS5, GSET_GENERIC };
     static unsigned char icon[GLYPH_CELL * GLYPH_CELL * 4];
-    for (int i = 0; i < NX_TOUCH_CONTROLS; ++i) {
+    for (int i = 0; i < NX_TOUCH_TRACK; ++i) {
         const uint32_t cx = (uint32_t)i % 3 * 256, cy = (uint32_t)i / 3 * 256;
         const int drawn = design != GTOUCH_CLASSIC && glyph_icon(set[design], CONTROL[i], icon);
         for (uint32_t y = 0; y < 256; ++y) {

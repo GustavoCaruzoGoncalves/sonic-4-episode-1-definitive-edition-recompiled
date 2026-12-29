@@ -38,7 +38,9 @@ public class TouchControlsSettingsActivity extends Activity {
             TouchControlsConfig.ID_ACTION,
             TouchControlsConfig.ID_B,
             TouchControlsConfig.ID_PAUSE,
-            TouchControlsConfig.ID_SUPER
+            TouchControlsConfig.ID_SUPER,
+            TouchControlsConfig.ID_L1,
+            TouchControlsConfig.ID_R1
     };
 
     private Context texts;
@@ -150,7 +152,7 @@ public class TouchControlsSettingsActivity extends Activity {
                         texts.getString(R.string.touch_dpad), texts.getString(R.string.touch_analog),
                         texts.getString(R.string.touch_jump), texts.getString(R.string.touch_time),
                         texts.getString(R.string.touch_back), texts.getString(R.string.touch_pause),
-                        texts.getString(R.string.touch_super)}));
+                        texts.getString(R.string.touch_super), "L1", "R1"}));
         controls.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {

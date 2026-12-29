@@ -4,6 +4,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
+#ifdef _WIN32
+__declspec(dllimport) unsigned long long __stdcall GetTickCount64(void);
+#endif
 #if defined(_MSC_VER) && !defined(__clang__)   /* the launcher built with Microsoft's compiler */
 #include <intrin.h>
 #define __ATOMIC_RELAXED 0
@@ -267,6 +271,25 @@ uint32_t glyph_pads_held(int* stick)
     unlock();
     if (stick) *stick = moved != 0;
     return held;
+}
+
+/* The renderer's thread writes, the one that reads the touchscreen asks. */
+static uint32_t s_shoulders_ms;
+static uint32_t clock_ms(void)          /* never 0; wraps, which the difference survives */
+{
+#ifdef _WIN32
+    return (uint32_t)GetTickCount64() | 1u;
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)((uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u) | 1u;
+#endif
+}
+void glyph_shoulders_shown(void) { __atomic_store_n(&s_shoulders_ms, clock_ms(), __ATOMIC_RELAXED); }
+int glyph_shoulders_wanted(void)
+{
+    const uint32_t at = __atomic_load_n(&s_shoulders_ms, __ATOMIC_RELAXED);
+    return at && clock_ms() - at + 1u < 500u;
 }
 
 int glyph_source(void) { lock(); const int v = s.source; unlock(); return v; }

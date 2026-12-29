@@ -153,8 +153,8 @@ int nx_touch_text(uint8_t* rg, nx_touch_label labels[NX_L_ROOM], const char* lan
     int ok = s_faces > 0;
     s_x = 0; s_y = NX_TOUCH_ICONS; s_row = 0;
     for (int i = 0; ok && i < NX_L_TEXTS; ++i) ok = write_text(rg, &labels[i], t[i], i == NX_L_TITLE ? 28 : i == NX_L_HINT ? 17 : i == NX_L_LAYOUT || (i >= NX_L_ALL && i <= NX_L_ONE_END) ? 19 : 21, 575);
-    static const char* const more[] = { "HUD", "DONE", "<", ">", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
-    for (int i = NX_L_HUD; ok && i < NX_L_COUNT; ++i) ok = write_text(rg, &labels[i], more[i - NX_L_HUD], i >= NX_L_DIGIT ? 19 : i <= NX_L_HUD_DONE ? 20 : 24, 575);
+    static const char* const more[] = { "HUD", "DONE", "<", ">", "L", "R", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
+    for (int i = NX_L_HUD; ok && i < NX_L_COUNT; ++i) ok = write_text(rg, &labels[i], more[i - NX_L_HUD], i >= NX_L_DIGIT ? 19 : i <= NX_L_HUD_DONE ? 20 : i >= NX_L_L1 ? 40 : 24, 575);
     pad_text_language(language);
     ok = ok && write_text(rg, &labels[NX_L_PADS], pad_text[T_TOUCH_BUTTON], 21, 575);
     ok = ok && letters(rg);
