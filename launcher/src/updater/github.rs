@@ -37,6 +37,7 @@ pub fn platform_asset_name(version: &str, kind: InstallKind) -> String {
         InstallKind::LinuxDeb => format!("Sonic4-Recompiled-Linux-x86_64-v{version}.deb"),
         InstallKind::LinuxRpm => format!("Sonic4-Recompiled-Linux-x86_64-v{version}.rpm"),
         InstallKind::AndroidApk => format!("Sonic4-Recompiled-Android-ARM64-v{version}.apk"),
+        InstallKind::SwitchCard => format!("Sonic4-Recompiled-Nintendo-Switch-v{version}.zip"),
     }
 }
 
@@ -46,7 +47,7 @@ pub fn legacy_windows_asset_name(version: &str) -> String {
 
 pub fn tag_matches_kind(tag: &str, kind: InstallKind) -> bool {
     let lower = tag.to_ascii_lowercase();
-    if lower.ends_with("-linux") || lower.ends_with("-windows") || lower.ends_with("-android") {
+    if lower.ends_with("-linux") || lower.ends_with("-windows") || lower.ends_with("-android") || lower.ends_with("-switch") {
         return lower.ends_with(&format!("-{}", kind.platform_suffix()));
     }
     // Legacy Alpha tags published Windows packages, plus one Android APK on alpha.1.

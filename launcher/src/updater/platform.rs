@@ -12,6 +12,7 @@ pub enum InstallKind {
     LinuxDeb,
     LinuxRpm,
     AndroidApk,
+    SwitchCard,
 }
 
 impl InstallKind {
@@ -25,6 +26,7 @@ impl InstallKind {
             Self::LinuxDeb => "linux-deb",
             Self::LinuxRpm => "linux-rpm",
             Self::AndroidApk => "android-apk",
+            Self::SwitchCard => "switch-card",
         }
     }
 
@@ -33,6 +35,7 @@ impl InstallKind {
             Self::WindowsPortable | Self::WindowsInstalled => "windows",
             Self::LinuxPortable | Self::LinuxAppImage | Self::LinuxDeb | Self::LinuxRpm => "linux",
             Self::AndroidApk => "android",
+            Self::SwitchCard => "switch",
         }
     }
 
@@ -45,6 +48,9 @@ impl InstallKind {
 pub fn detect() -> InstallKind {
     if crate::platform::IS_ANDROID {
         return InstallKind::AndroidApk;
+    }
+    if crate::platform::IS_SWITCH {
+        return InstallKind::SwitchCard;
     }
     detect_from(
         std::env::var_os("SONIC4_INSTALL_KIND").as_deref().and_then(|v| v.to_str()),

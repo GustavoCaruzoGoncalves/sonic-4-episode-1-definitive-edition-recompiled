@@ -24,9 +24,9 @@ pub fn render_audio_input(app: &mut LauncherApp, ui: &mut egui::Ui) {
             app.request_launch();
         }
         ui.add_space(8.0);
-        super::controls_switch::section(ui);
-        ui.add_space(8.0);
     }
+    super::controls::section(app, ui);
+    ui.add_space(8.0);
 
     let any_connected = snapshots.iter().any(|s| s.connected);
     if any_connected {
@@ -209,18 +209,7 @@ fn input_card(input: &mut InputConfig, ui: &mut egui::Ui) -> bool {
     let mut changed = false;
     ui.label(RichText::new(i18n::t("audio.input_section")).size(16.0).family(theme::bold()));
     ui.add_space(8.0);
-    // The console's runtime reads controllers only.
-    ui.add_enabled_ui(!crate::platform::IS_SWITCH, |ui| {
-        changed |= layout::toggle(
-            ui,
-            &mut input.keyboard_enabled,
-            &i18n::t("audio.keyboard"),
-            None,
-        );
-    });
-    if crate::platform::IS_SWITCH {
-        ui.label(RichText::new(i18n::t("audio.keyboard_na")).size(12.5).color(theme::TEXT_SECONDARY));
-    }
+    changed |= layout::toggle(ui, &mut input.keyboard_enabled, &i18n::t("audio.keyboard"), None);
     ui.add_space(6.0);
     changed |= layout::field(ui, &i18n::t("audio.enter"), None, 120.0, |ui, w| {
         let current = input.enter_button.label_pt();

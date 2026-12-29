@@ -17,11 +17,11 @@ As telas do launcher têm tabela própria em [LAUNCHER.md](LAUNCHER.md).
 | Som | SDL | Saída própria do console | Testado pelo usuário: em dia; falha quando o FPS cai |
 | Mudo | `PS3_MUTE` | igual | Compilado |
 | Controles físicos | SDL | Portátil, Joy-Con em par, Pro Controller | Testado com teclas enviadas pelo PC; falta com as mãos |
-| Vibração do jogo | não chega ao controle | sim | Pedidos do jogo chegam ao controle; falta sentir na mão |
+| Vibração do jogo | sim, não sentida com um controle real | sim | Pedidos do jogo chegam ao controle; falta sentir na mão |
 | Toque: botões, direcional, analógico, multitoque | sim | sim, mesmas imagens, posições e áreas | Testado com toque simulado |
 | Toque: esconder ao usar o controle, reaparecer, atalho | não | sim | Testado |
 | Toque: botão HUD, opções e edição | botão HUD e tela de opções | iguais, em 16 idiomas; botão do controle fecha | Testado; redimensionar com dois dedos: só no PC |
-| Toque: vibração | não | opção, desligada por padrão a pedido do usuário | Testado pelo usuário |
+| Toque: vibração | opção, desligada por padrão | opção, desligada por padrão a pedido do usuário | Testado pelo usuário |
 | Painel de desempenho | dois toques com dois dedos | igual | Testado; CPU, RAM e temperatura compilados |
 | Painel: temperatura da bateria | sim | não | O console não a oferece por uma função documentada na libnx que usamos; a do chip aparece no lugar |
 | Troféus no jogo, aviso, som e animação | sim | mesmo código | Lista carrega no console; aviso na tela ainda não visto |

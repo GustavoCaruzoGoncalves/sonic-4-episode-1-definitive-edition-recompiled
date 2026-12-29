@@ -25,7 +25,7 @@ A lista completa, recurso por recurso, está em [ANDROID_PARITY.md](ANDROID_PARI
 
 ## Do projeto
 - A versão publicada fica em `/switch/Sonic4Recompiled`. Compilações de desenvolvimento usam `sonic4-probe`.
-- Não tem ranking dentro do jogo.
-- O launcher avisa que há versão nova, mas não a instala.
+- O menu Classificações do jogo abre; a lista com uma conta e o envio de resultados não foram testados no console.
+- O launcher instala versões novas; baixar do GitHub só poderá ser provado quando houver uma versão depois da 1.0.0.
 - Pode haver quedas curtas de FPS no segundo chefe e no fim do chefe final, e uma pausa isolada de cerca de 0,3 s ainda sem explicação.
 - Voltar direto ao launcher ao sair do jogo depende de um atalho dele na tela inicial.

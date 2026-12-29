@@ -7,7 +7,7 @@ use sonic4_launcher::app::LauncherApp;
 use sonic4_launcher::platform::switch;
 use sonic4_launcher::ui::{pad_nav, theme};
 use sonic4_launcher::{config::LauncherConfig, i18n, paths::AppPaths};
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -190,8 +190,8 @@ fn ask_text(request: switch::TextRequest) {
     }
 }
 
-/// True when everything of this program has ended and the loader will open the game.
-fn hand_over() -> Result<(), String> {
+/// True when everything of this program has ended and the loader will open `program`.
+fn hand_over(program: std::path::PathBuf, args: &CStr) -> Result<(), String> {
     // Work in progress, such as a request to the server, gets a moment to finish.
     let limit = Instant::now() + Duration::from_secs(20);
     while unsafe { nxl_threads() } > 0 {
@@ -201,8 +201,8 @@ fn hand_over() -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let path = CString::new(switch::game_program().to_string_lossy().into_owned()).unwrap_or_default();
-    match unsafe { nxl_open_next(path.as_ptr(), c"play restart".as_ptr()) } {
+    let path = CString::new(program.to_string_lossy().into_owned()).unwrap_or_default();
+    match unsafe { nxl_open_next(path.as_ptr(), args.as_ptr()) } {
         0 => Ok(()),
         _ => Err(i18n::tf("launch.start_fail", &[("err", "envSetNextLoad")])),
     }
@@ -292,9 +292,17 @@ pub extern "C" fn nxl_launcher_main(_dev: c_int) -> c_int {
         if requests.quit {
             break false;
         }
+        if requests.restart {
+            sonic4_launcher::ui::stage_video::stop(&ctx);
+            match hand_over(switch::launcher_program(), c"") {
+                Ok(()) => break true,
+                // The new version is in place all the same; it opens next time.
+                Err(why) => switch::report_failure(why),
+            }
+        }
         if requests.start_game {
             sonic4_launcher::ui::stage_video::stop(&ctx);
-            match hand_over() {
+            match hand_over(switch::game_program(), c"play restart") {
                 Ok(()) => break true,
                 Err(why) => {
                     app.launch_failed();

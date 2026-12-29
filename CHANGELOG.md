@@ -22,6 +22,8 @@ published; `0.9.0-beta.3` existed only in the source and was never released.
 - **Drop Dash, Peel Out and Super Sonic music**, on every platform. Drop Dash as in Sonic Mania, Peel Out as in Sonic CD, and a choice to
   keep the stage music while Super Sonic. The *Original Game* mode turns all of them off. Results made with the
   new moves do not enter the leaderboards.
+- **Controller settings on every platform**: remap buttons, sensitivity, dead zone, inverted axes, vibration strength and
+  a pause when the controller disconnects. On PC and Android they are in the launcher; on the Switch also inside the game.
 - **Achievements**: the 12 trophies of the game, read from your own copy, unlock while you play with a notification on
   the screen, and have a page of their own in the launcher. Names and descriptions in the 16 languages. A RetroAchievements
   account can be connected; its set for this version of the game is still empty, so nothing is sent there.
@@ -29,6 +31,8 @@ published; `0.9.0-beta.3` existed only in the source and was never released.
   with the look, sounds and controls of the original menus. Picture, quality, performance, overlay, sound, controls, gameplay and
   advanced options, about 70 on PC; each platform shows only what it has. The same settings as the launcher, which follows
   the changes. Options that need a new start of the game say so.
+- **Switch: the same online features as the other platforms**, with the game's own Leaderboards menu, plus USB keyboard and
+  updates installed by the launcher.
 - **Switch: a warning before leaving the default graphics**, which are the ones tuned for the console.
 - **Performance overlay**: FPS, frame time, CPU, GPU, memory and temperatures. Shift+F3 on PC, two-finger double tap
   on Android and Switch.
@@ -56,6 +60,9 @@ published; `0.9.0-beta.3` existed only in the source and was never released.
   both orientations.
 - Vulkan only. The OpenGL ES path was removed.
 - The same graphics options as the PC.
+- Controller vibration.
+- Touch controls: show always, never or automatically, hide when a controller is used, a shortcut to show them,
+  fixed or floating stick and dead zone, the same as on the Switch.
 - Faster game code, sound and presentation. Measured on real devices in Splash Hill 1: Moto G52 59.9 FPS at 660p and
   Moto G9 Play 59.7 FPS at 600p with automatic settings.
 

@@ -66,8 +66,8 @@ inteira da linha. A busca do egui, em cone, pulava botões e chaves fora do alin
 
 ### Controles físicos do jogo
 
-A página "Áudio & Controle" edita `game/controls.conf` por `launcher/switch/native/nxl_controls.c`, que usa
-o código do próprio jogo (`runtime/common/controls/pad_map.c`, `runtime/switch/controls/pad_text.c`):
+A página "Áudio & Controle" edita `game/controls.conf` por `launcher/native/controls.c`, que usa
+o código do próprio jogo (`runtime/common/controls/pad_map.c`, `pad_text.c`):
 mesmos padrões, limites, formato e textos. Combinações de botões e o atalho da tela de opções só mudam
 dentro do jogo; aqui são mostrados. Testado: valores salvos, presentes ao reabrir o launcher e, com um Pro
 Controller virtual, pular em Y em vez de B (bloco gravado para o portátil e copiado para `[pro]` pelo PC).
@@ -90,13 +90,13 @@ Controller virtual, pular em Y em vez de B (bloco gravado para o portátil e cop
 | Modo de janela | sim | não | não | O jogo ocupa sempre a tela inteira; a tela explica |
 | Áudio | sim | sim | sim | console (tela) |
 | Teste de controles | sim | sim | sim | console |
-| Teclado como controle | sim | não | não | Mostrado como indisponível, com o motivo |
-| Controles físicos do jogo | – | não | página própria e `controls.conf` | console: salva, reaparece e muda o botão de pular |
+| Teclado como controle | sim | sim | sim, USB | |
+| Controles físicos do jogo | página própria | página própria | página própria e `controls.conf` | console: salva, reaparece e muda o botão de pular |
 | Controles de toque | – | editor nativo | página própria e `touch.conf` | console: modo, direcional e opacidade mudam o jogo |
 | Overlay de desempenho | sim | sim | sim | console (tela); no jogo, dois toques com dois dedos |
 | 16 idiomas | sim | sim | sim | console em inglês, português e russo; nomes em japonês, coreano e chinês |
 | Verificar versão nova | sim | sim | sim | console; ver "Relógio" |
-| Instalar versão nova | sim | sim | não | Copie a pasta `switch` do ZIP novo por cima da antiga |
+| Instalar versão nova | sim | sim | sim | Também dá para copiar a pasta `switch` do ZIP novo por cima da antiga |
 | Links | navegador | navegador | janela com QR code | console |
 | Digitar texto | teclado | teclado do sistema | teclado do console | console: usado pelo usuário para entrar na conta |
 | Diagnóstico em ZIP | escolher a pasta | compartilhar | salvo em `game/Launcher/` | console |

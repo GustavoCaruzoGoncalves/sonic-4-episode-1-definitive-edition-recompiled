@@ -557,11 +557,9 @@ fn controls(b: &mut Builder, look: Look) {
         let looks = (0..glyphs::TOUCH_LOOKS).map(|s| (crate::ui::button_look::touch_name(s), vec![format!("touch={}", glyphs::touch_key(s))]));
         b.conf(GLYPHS, "touch_style", "list", t("glyphs.touch"), t("glyphs.touch_hint"), 0, look.touch as usize, looks.collect());
     }
-    if !IS_SWITCH {
-        b.option("keyboard", true, "toggle", "none", t("audio.keyboard"), t("recomp.h_keyboard"), &[],
-            off_on(|c, on| c.global_input.keyboard_enabled = on),
-            |c| vec![if c.global_input.keyboard_enabled { "-PAD_NO_KEYBOARD".into() } else { "PAD_NO_KEYBOARD=1".into() }]);
-    }
+    b.option("keyboard", true, "toggle", "none", t("audio.keyboard"), t("recomp.h_keyboard"), &[],
+        off_on(|c, on| c.global_input.keyboard_enabled = on),
+        |c| vec![if c.global_input.keyboard_enabled { "-PAD_NO_KEYBOARD".into() } else { "PAD_NO_KEYBOARD=1".into() }]);
 }
 
 fn game(b: &mut Builder) {

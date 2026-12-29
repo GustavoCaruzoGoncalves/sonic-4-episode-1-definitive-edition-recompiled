@@ -21,15 +21,6 @@ pub fn render_updates(app: &mut LauncherApp, ui: &mut egui::Ui) {
         return;
     }
 
-    if crate::platform::IS_SWITCH {
-        // There is no Switch package among the releases, and a program cannot replace itself
-        // while it runs from the card. The check still tells what the newest version is.
-        theme::card(ui, |ui| {
-            ui.label(i18n::t("updates.switch"));
-        });
-        ui.add_space(12.0);
-    }
-
     let color = status_color(&snap.status);
     theme::card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
@@ -108,7 +99,7 @@ pub fn render_updates(app: &mut LauncherApp, ui: &mut egui::Ui) {
         {
             app.updates.check_now(&app.config.update, &app.logger);
         }
-        let can_install = !crate::platform::IS_SWITCH && snap.status == UpdateStatus::UpdateAvailable && snap.asset_ready;
+        let can_install = snap.status == UpdateStatus::UpdateAvailable && snap.asset_ready;
         if can_install {
             let width = layout::action_size(ui, Vec2::new(180.0, 36.0)).x;
             layout::fit(ui, width);

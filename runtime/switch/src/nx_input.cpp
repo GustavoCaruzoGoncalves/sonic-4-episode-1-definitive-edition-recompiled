@@ -200,6 +200,25 @@ static void icons(const pad_view* v, bool moved, const nx_touch_output* touch, u
     if (touch) glyph_input(GSRC_TOUCH, touch->buttons, touch->lx != 128 || touch->ly != 128, ms);
 }
 struct held { unsigned buttons = 0, lx = 128, ly = 128; bool moved = false; };
+
+// ---- a USB keyboard ------------------------------------------------------------------
+// The keys of the PC (cellPad.c). Here it plays beside the controllers: the handheld ones
+// never go away. Read on every pass, because the game's menu switches it at any time.
+static unsigned keyboard()
+{
+    static const struct { u8 key; u16 button; } map[] = {
+        {HidKeyboardKey_UpArrow, 0x10},  {HidKeyboardKey_RightArrow, 0x20}, {HidKeyboardKey_DownArrow, 0x40}, {HidKeyboardKey_LeftArrow, 0x80},
+        {HidKeyboardKey_Z, 0x4000},      {HidKeyboardKey_X, 0x2000},        {HidKeyboardKey_A, 0x8000},       {HidKeyboardKey_S, 0x1000},
+        {HidKeyboardKey_Q, 0x400},       {HidKeyboardKey_W, 0x800},         {HidKeyboardKey_D1, 0x100},       {HidKeyboardKey_D2, 0x200},
+        {HidKeyboardKey_Return, START},  {HidKeyboardKey_Tab, SELECT}};
+    HidKeyboardState k = {};
+    if (!hidGetKeyboardStates(&k, 1) || !(k.keys[0] | k.keys[1]) || getenv("PAD_NO_KEYBOARD")) return 0;
+    unsigned out = 0;
+    for (const auto& m : map) if (hidKeyboardStateGetKey(&k, (HidKeyboardKey)m.key)) out |= m.button;
+    static bool said;
+    if (out && !said) { said = true; fprintf(stderr, "[switch-input] a keyboard plays\n"); }
+    return out;
+}
 // Everything of the controllers: who plays, its table, and the options on top of the game.
 static held controllers(bool focus, const nx_finger* finger, int fingers, bool docked, u64 now, int* pulse)
 {
@@ -262,7 +281,7 @@ void nx_input_start(const char* folder, bool play)
     s_touch = play || getenv("NX_TOUCH");                       // NX_TOUCH: drawn during a recording, to measure it
     s_touch_file.path = std::string(folder) + "/touch.conf";
     s_pads_file.path = std::string(folder) + "/controls.conf";
-    if (play) nx_pads_start(); else padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    if (play) { nx_pads_start(); hidInitializeKeyboard(); } else padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     pad_defaults(&s_config);
     glyph_init((std::string(folder) + "/glyphs.conf").c_str(), GSRC_TOUCH);
     if (R_SUCCEEDED(setsysInitialize())) {
@@ -308,7 +327,14 @@ void nx_input_update(void)
     }
     if (!focus || docked) in.fingers = 0;
     if (s_play) pad = controllers(focus, in.finger, in.fingers, docked, now, &pulse);
-    unsigned buttons = pad.buttons | sent, lx = pad.lx, ly = pad.ly;
+    // What closes the controller options with a key still down is not also the game's.
+    static bool keys_wait;
+    unsigned keys = s_play && focus ? keyboard() : 0;
+    if (pad_menu_is_open()) keys_wait = true; else if (!keys) keys_wait = false;
+    if (keys_wait) keys = 0;
+    unsigned buttons = pad.buttons | sent | keys, lx = pad.lx, ly = pad.ly;
+    if (keys & 0xa0) lx = keys & 0x80 ? 0 : 255;
+    if (keys & 0x50) ly = keys & 0x10 ? 0 : 255;
     if (sent_x != 128) lx = sent_x;
     if (sent_y != 128) ly = sent_y;
     nx_touch_output out = {0, 128, 128, 0, 0};
@@ -328,6 +354,7 @@ void nx_input_update(void)
         if (out.swallow_pad) { buttons = 0; lx = ly = 128; }
     }
     if (s_play && focus) icons(s_pads.active >= 0 ? &s_pads.pad[s_pads.active] : nullptr, pad.moved, touched, now);
+    if (s_play && focus) glyph_input(GSRC_KEYBOARD, keys, 0, now / 1000000);
     buttons |= out.buttons;
     if (out.lx != 128 || out.ly != 128) { lx = out.lx; ly = out.ly; }
     s_state = focus ? (buttons & 0xffff) | (u64)lx << 16 | (u64)ly << 24 : REST;

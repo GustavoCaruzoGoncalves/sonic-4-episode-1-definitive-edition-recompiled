@@ -6,6 +6,8 @@
 
 #[cfg_attr(any(target_os = "android", switch), allow(dead_code))] // Android installs one APK
 mod archive;
+#[cfg(any(switch, test))]
+mod card;
 mod checksum;
 mod github;
 mod http;
@@ -145,6 +147,16 @@ pub struct UpdateController {
 
 impl UpdateController {
     pub fn new(updates_dir: PathBuf, install_dir: PathBuf, settings: &UpdateSettings) -> Self {
+        // An installation that was interrupted ends before anything else.
+        #[cfg(switch)]
+        let install_dir = {
+            let _ = install_dir;
+            let root = PathBuf::from(crate::platform::switch::ROOT);
+            if let Some(result) = card::resume(&updates_dir, &root) {
+                let _ = install::write_result(&updates_dir.join("last_result.json"), &result);
+            }
+            root
+        };
         let (installed, note) = resolve_installed(&install_dir);
         let mut snapshot = UpdateSnapshot {
             installed: installed.display(),
@@ -360,7 +372,9 @@ impl UpdateController {
                             guard.snapshot.progress = None;
                         } else {
                             guard.snapshot.detail = crate::i18n::t("updates.install_close");
-                            guard.exit_requested = true;
+                            #[cfg(switch)]
+                            crate::platform::switch::restart_launcher();
+                            guard.exit_requested = !crate::platform::IS_SWITCH;
                         }
                     }
                     Err(message) => {
@@ -742,11 +756,21 @@ fn download_and_stage(
         let _ = install;
         return crate::platform::android::install_apk(&final_zip);
     }
-    // No package for the console is published; its page only tells about new versions.
     #[cfg(switch)]
     {
-        let _ = install;
-        return Err(crate::i18n::t("updates.switch"));
+        let files = card::stage(&final_zip, updates, crate::platform::switch::ROOT)?;
+        card::commit(updates, &files)?;
+        let result = card::resume(updates, install);
+        let _ = fs::remove_file(&final_zip);
+        return match result {
+            Some(result) if !result.ok => Err(crate::i18n::tf("pipeline.error", &[("err", &result.message)])),
+            result => {
+                if let Some(result) = result {
+                    let _ = install::write_result(&updates.join("last_result.json"), &result);
+                }
+                Ok(())
+            }
+        };
     }
     #[cfg(not(any(target_os = "android", switch)))]
     stage_desktop(offer, updates, install, &final_zip, logger)
@@ -804,7 +828,7 @@ fn stage_desktop(
             )
             .map_err(|e| crate::i18n::tf("updates.helper_fail", &[("err", &e.to_string())]))?;
         }
-        crate::updater::platform::InstallKind::AndroidApk => {
+        crate::updater::platform::InstallKind::AndroidApk | crate::updater::platform::InstallKind::SwitchCard => {
             return Err(crate::i18n::t("updates.zip_missing"));
         }
         crate::updater::platform::InstallKind::WindowsPortable => {

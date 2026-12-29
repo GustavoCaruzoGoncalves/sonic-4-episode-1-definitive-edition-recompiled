@@ -12,12 +12,30 @@ static HiddbgHdlsSessionId s_session;
 static HiddbgHdlsHandle s_handle[4];
 static int s_used[4], s_open;
 static void* s_memory;
-/* "add left|right|pro" -> its number, "set N BUTTONS LX LY RX RY", "remove N" */
+static int s_keys;
+/* "keys 29,79": these keys of a USB keyboard are down (HidKeyboardKey); "keys" alone lets go. */
+static int keys(const char* arg, char* out, size_t size)
+{
+    HiddbgKeyboardAutoPilotState k = {0};
+    Result r = s_keys ? 0 : hiddbgInitialize();
+    if (R_FAILED(r)) { snprintf(out, size, "service: %x", r); return -1; }
+    s_keys = 1;
+    for (char* end; *arg; arg = *end ? end + 1 : end) {
+        const unsigned long key = strtoul(arg, &end, 10);
+        if (end == arg || key > 255) { snprintf(out, size, "what?"); return -1; }
+        k.keys[key / 64] |= 1ull << key % 64;
+    }
+    r = hiddbgSetKeyboardAutoPilotState(&k);
+    snprintf(out, size, "keys: %x", r);
+    return R_FAILED(r) ? -1 : 0;
+}
+/* "add left|right|pro" -> its number, "set N BUTTONS LX LY RX RY", "remove N", "keys ..." */
 int nx_virtual_pad(const char* arg, char* out, size_t size)
 {
     char what[16] = "";
     int n = -1, lx = 0, ly = 0, rx = 0, ry = 0;
     unsigned long long buttons = 0;
+    if (!strncmp(arg, "keys", 4)) return keys(arg + 4 + (arg[4] == ' '), out, size);
     if (!s_open) {
         Result r = hiddbgInitialize();
         if (R_FAILED(r)) { snprintf(out, size, "service: %x", r); return -1; }
@@ -52,6 +70,7 @@ int nx_virtual_pad(const char* arg, char* out, size_t size)
 }
 void nx_virtual_pads_close(void)
 {
+    if (s_keys) { hiddbgUnsetKeyboardAutoPilotState(); hiddbgExit(); s_keys = 0; }
     if (!s_open) return;
     for (int i = 0; i < 4; ++i) if (s_used[i]) hiddbgDetachHdlsVirtualDevice(s_handle[i]);
     const Result r = hiddbgReleaseHdlsWorkBuffer(s_session);

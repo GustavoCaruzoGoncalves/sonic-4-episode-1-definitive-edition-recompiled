@@ -66,10 +66,12 @@ pub struct TextRequest {
 pub struct Requests {
     pub text: Option<TextRequest>,
     pub start_game: bool,
+    /// Another version was put in place: open it.
+    pub restart: bool,
     pub quit: bool,
 }
 
-static REQUESTS: Mutex<Requests> = Mutex::new(Requests { text: None, start_game: false, quit: false });
+static REQUESTS: Mutex<Requests> = Mutex::new(Requests { text: None, start_game: false, restart: false, quit: false });
 static EDITED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 static BACK: AtomicBool = AtomicBool::new(false);
 /// An address to show, because there is no browser to open it.
@@ -118,6 +120,11 @@ pub(crate) fn start_game() -> Result<(), String> {
     REQUESTS.lock().map_err(|e| e.to_string())?.start_game = true;
     Ok(())
 }
+pub fn restart_launcher() {
+    if let Ok(mut r) = REQUESTS.lock() {
+        r.restart = true;
+    }
+}
 /// The loop could not hand the console over to the game.
 pub fn report_failure(why: String) {
     if let Ok(mut f) = FAILURE.lock() {
@@ -137,6 +144,10 @@ pub fn files_dir() -> PathBuf {
 
 pub fn game_program() -> PathBuf {
     Path::new(ROOT).join(GAME)
+}
+
+pub fn launcher_program() -> PathBuf {
+    Path::new(ROOT).join("sonic4-launcher.nro")
 }
 
 pub fn runtime_library() -> Option<PathBuf> {
