@@ -15,13 +15,18 @@ if [ ! -x "$RUNTIME" ]; then
     exit 1
 fi
 
+# Packages for systems without SPIRV-Cross bring the library.
+if [ -d "$PREFIX/Runtime/lib" ]; then
+    export LD_LIBRARY_PATH="$PREFIX/Runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+
 missing="$(ldd "$RUNTIME" 2>/dev/null | awk '/not found/ {print $1}' || true)"
 if [ -n "$missing" ]; then
     echo "Sonic 4 Recompiled cannot start because required libraries are missing:" >&2
     echo "$missing" | sed 's/^/  - /' >&2
     echo "Install the missing packages with your distribution package manager and try again." >&2
     echo "Debian/Ubuntu/Mint: sudo apt install libsdl2-2.0-0 libvulkan1 libgl1 libopengl0 libspirv-cross-c-shared0" >&2
-    echo "Fedora: sudo dnf install SDL2 vulkan-loader mesa-libGL spirv-cross" >&2
+    echo "Fedora: sudo dnf install SDL2 vulkan-loader libglvnd-opengl mesa-libGL alsa-lib" >&2
     exit 1
 fi
 

@@ -50,7 +50,8 @@ sudo apt remove sonic4-recompiled
 sudo dnf install ./Sonic4-Recompiled-Linux-x86_64-v1.0.1.rpm
 ```
 
-Dependencies: `SDL2`, `vulkan-loader`, `mesa-libGL`, `spirv-cross`.
+`dnf` brings the dependencies. SPIRV-Cross, which Fedora does not have, is in the package; for that reason use the `.rpm` on Fedora,
+not the AppImage or the tar.gz.
 
 ## Windows portable
 

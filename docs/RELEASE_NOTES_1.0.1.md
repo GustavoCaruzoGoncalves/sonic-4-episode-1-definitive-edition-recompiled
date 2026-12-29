@@ -47,6 +47,8 @@ Step by step: [installation](https://github.com/GustavoCaruzoGoncalves/sonic-4-e
 - Launcher: the Controls page showed old values after a change made inside the game.
 - Updates: the portable packages (Windows ZIP, Linux tar.gz) and the Switch launcher can install new versions by themselves.
 - Switch: *Restore defaults* put the volumes at the wrong value.
+- Linux: **the `.rpm` could not be installed on Fedora**: it asked for a `spirv-cross` package that Fedora does not have. The library is
+  now in the package. (The `.rpm` of 1.0.1 was replaced on 2026-12-29, about an hour after the release, to fix this.)
 
 ### New
 

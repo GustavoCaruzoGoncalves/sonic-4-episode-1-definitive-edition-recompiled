@@ -12,7 +12,7 @@ RUNTIME_EXE="${RUNTIME_EXE:-$REPO_DIR/build/linux-runtime-aot/ps3-native}"
 VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$LAUNCHER_DIR/Cargo.toml" | head -1)"
 DEB_VERSION="${VERSION/-/\~}"
 RPM_VERSION="${VERSION%%-*}"
-RPM_RELEASE=1
+RPM_RELEASE="${RPM_RELEASE:-1}"   # raise it to publish the same version again
 [[ "$VERSION" == *-* ]] && RPM_RELEASE="0.${VERSION#*-}"
 
 if [[ ! -x "$RUNTIME_EXE" ]]; then
@@ -102,6 +102,14 @@ EOF
     fi
 }
 
+# Fedora has no SPIRV-Cross library: the packages meant for it bring their own, and their start script points to it.
+SPIRV_LIB="${SPIRV_LIB:-$(ldd "$RUNTIME_EXE" | awk '/libspirv-cross-c-shared/ {print $3}')}"
+[[ -f "$SPIRV_LIB" ]] || { echo "ERROR: libspirv-cross-c-shared.so.0 not found (set SPIRV_LIB)" >&2; exit 1; }
+bundle_spirv() {
+    install -d "$1/Runtime/lib"
+    install -m 0644 "$SPIRV_LIB" "$1/Runtime/lib/libspirv-cross-c-shared.so.0"
+}
+
 mkdir -p "$OUT_DIR"
 WORKDIR="$REPO_DIR/build/linux-pack"
 rm -rf "$WORKDIR"
@@ -115,6 +123,7 @@ tar -C "$WORKDIR" -czf "$OUT_DIR/${PORTABLE_NAME}.tar.gz" "$PORTABLE_NAME"
 echo "=== AppImage ==="
 APPDIR="$WORKDIR/Sonic4Recompiled.AppDir"
 stage_common "$APPDIR/usr/bin" "linux-appimage"
+bundle_spirv "$APPDIR/usr/bin"
 install -m 0755 "$PACK_DIR/AppRun" "$APPDIR/AppRun"
 install -m 0644 "$REPO_DIR/recomplauncher.json" "$APPDIR/recomplauncher.json"
 python3 - "$APPDIR/recomplauncher.json" "Sonic4-Recompiled-Linux-x86_64-v${VERSION}.AppImage" <<'PY'
@@ -189,6 +198,7 @@ rm -rf "$RPM_TOP"
 mkdir -p "$RPM_TOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 RPM_ROOT="$WORKDIR/rpm-root"
 install_tree "$RPM_ROOT" "linux-rpm"
+bundle_spirv "$RPM_ROOT/opt/sonic4-recompiled"
 cat > "$RPM_TOP/SPECS/sonic4-recompiled.spec" <<EOF
 Name: sonic4-recompiled
 Version: $RPM_VERSION
@@ -196,7 +206,7 @@ Release: $RPM_RELEASE
 Summary: Sonic the Hedgehog 4 Episode I recompilation
 License: MIT
 BuildArch: x86_64
-Requires: SDL2, vulkan-loader, mesa-libGL, spirv-cross
+Requires: libSDL2-2.0.so.0()(64bit), libvulkan.so.1()(64bit), libGLX.so.0()(64bit), libOpenGL.so.0()(64bit), libasound.so.2()(64bit), libstdc++.so.6()(64bit)
 AutoReqProv: no
 
 %description

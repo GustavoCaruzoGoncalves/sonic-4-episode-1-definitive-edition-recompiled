@@ -62,7 +62,7 @@ no emulator and no JIT at run time.
 
 - Your copy of Sonic the Hedgehog 4: Episode I EU (`NPEB00153`) and its `.rap`.
 - **Windows**: Windows 10/11 x64, a GPU with Vulkan or OpenGL 3.3, and the [VC++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-- **Linux**: x86-64, SDL2, Vulkan loader, OpenGL, SPIRV-Cross. See `packaging/linux/check-deps.sh`.
+- **Linux**: x86-64, SDL2, Vulkan loader, OpenGL, SPIRV-Cross. See `packaging/linux/check-deps.sh`. On Fedora use the `.rpm`, which brings SPIRV-Cross.
 - **Android**: Android 10+, ARM64, Vulkan. A mid-range phone or better for 60 FPS.
 - **Nintendo Switch**: a console that already runs homebrew, with full memory. Only the first model (V1) was tested.
 

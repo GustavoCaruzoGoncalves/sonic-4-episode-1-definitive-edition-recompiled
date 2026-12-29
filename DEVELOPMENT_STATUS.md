@@ -96,6 +96,9 @@ Five different things, not to be confused:
   about 3 seconds, and an effect that appears for the first time can stop it for 0.1 to 0.2 seconds.
 - Translations to languages the original game lacks were not reviewed by native speakers. A few technical terms are the same as
   in English.
-- Update from the launcher: the AppImage was tested from beta.2 to 1.0.0. Installer, `.deb`, `.rpm` and APK were not tested to the end.
+- Update from the launcher, 1.0.0 to 1.0.1: tested to the end with the AppImage and with the Windows installer (in Wine). For the
+  `.deb` the package manager's step was tested on Ubuntu 24.04, not the password window. The APK was not tested to the end. The
+  portable packages and the Switch can only be tested once a version after 1.0.1 exists.
+- Fedora has no SPIRV-Cross package: only the `.rpm` brings it, so the AppImage and the tar.gz of 1.0.1 cannot run the game there.
 - `.deb` and `.rpm` updates ask for the system password. An APK signed with another key cannot update an install.
 - RecompLauncher Easy Setup reaches players only after the store reads the release.

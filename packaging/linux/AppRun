@@ -5,4 +5,7 @@ export SONIC4_INSTALL_KIND=linux-appimage
 if [ -n "${APPIMAGE:-}" ]; then
     export SONIC4_APPIMAGE="$APPIMAGE"
 fi
+if [ -d "$HERE/usr/bin/Runtime/lib" ]; then
+    export LD_LIBRARY_PATH="$HERE/usr/bin/Runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 exec "$HERE/usr/bin/Sonic4RecompLauncher" "$@"
