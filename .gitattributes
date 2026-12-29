@@ -5,6 +5,9 @@
 *.cmd text eol=crlf
 *.sh text eol=lf
 gradlew text eol=lf
+# Known by their hash (launcher test shader_seed_matches_the_generators).
+rsx_vp_decompiler.c text eol=lf
+rsx_fp_decompiler.c text eol=lf
 
 *.jar binary
 *.png binary
