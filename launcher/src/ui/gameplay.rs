@@ -1,7 +1,7 @@
-//! The gameplay page: the original game, the new features, or a choice of each. PC only.
+//! The gameplay page: the original game, the new features, or a choice of each.
 use super::{layout, theme};
 use crate::app::LauncherApp;
-use crate::gameplay::{DropDash, GameplayConfig, Mode, SuperMusic};
+use crate::gameplay::{BUTTONS_TEXT, DropDash, GameplayConfig, Mode, SuperMusic};
 use crate::i18n::t;
 use eframe::egui::{RichText, Ui};
 
@@ -53,7 +53,13 @@ fn mode(g: &mut GameplayConfig, ui: &mut Ui) {
     if mode == Mode::Custom {
         options.push((Mode::Custom, t("preset.custom")));
     }
-    if layout::segments(ui, &mut mode, &options) {
+    // Three names do not fit side by side on a phone held upright.
+    let changed = if options.len() > 2 && ui.available_width() < 480.0 {
+        options.iter().fold(false, |c, (m, name)| ui.radio_value(&mut mode, *m, RichText::new(name).size(14.0)).changed() | c)
+    } else {
+        layout::segments(ui, &mut mode, &options)
+    };
+    if changed {
         g.apply(mode);
     }
     note(ui, match g.mode() {
@@ -77,7 +83,7 @@ fn drop_dash(g: &mut GameplayConfig, ui: &mut Ui) {
         DropDash::OnCross => note(ui, "gameplay.drop_cross_how"),
     }
     if g.drop_dash != DropDash::Off {
-        note(ui, "gameplay.buttons");
+        note(ui, BUTTONS_TEXT);
     }
 }
 

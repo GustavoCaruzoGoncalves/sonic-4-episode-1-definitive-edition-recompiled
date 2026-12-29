@@ -19,7 +19,7 @@ published; `0.9.0-beta.3` existed only in the source and was never released.
 - **Online account, optional.** Profile, progress sync between devices, achievements, reviews, comments and
   reports. The game's own **Leaderboards** menu works again, on a server run by the project. The *Contender*
   achievement, which needs leaderboards, can be earned.
-- **Drop Dash, Peel Out and Super Sonic music** (PC). Drop Dash as in Sonic Mania, Peel Out as in Sonic CD, and a choice to
+- **Drop Dash, Peel Out and Super Sonic music**, on every platform. Drop Dash as in Sonic Mania, Peel Out as in Sonic CD, and a choice to
   keep the stage music while Super Sonic. The *Original Game* mode turns all of them off. Results made with the
   new moves do not enter the leaderboards.
 - **Recomp Options inside the game**: a new entry in the game's own Help & Options, in the main menu and in the pause menu,

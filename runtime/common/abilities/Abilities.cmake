@@ -1,5 +1,5 @@
 # Abilities.cmake -- Drop Dash, Peel Out and the Super Sonic music option.
-# PC only (Linux and Windows). docs/NEW_SONIC_ABILITIES/.
+# Linux, Windows and Android; the Switch has its own list in runtime/switch/configure.py. docs/NEW_SONIC_ABILITIES/.
 #
 #   sonic4_abilities(<target of the runtime library>)
 #

@@ -7,9 +7,8 @@ use crate::ui::{icons, layout, theme};
 use eframe::egui::{self, Align2, FontId, Rect, Sense, Ui, Vec2};
 
 /// (page, icon, name, what is in it).
-const PAGES: [(NavTab, icons::Lines, &str, &str); if cfg!(any(switch, target_os = "android")) { 8 } else { 9 }] = [
+const PAGES: [(NavTab, icons::Lines, &str, &str); 9] = [
     (NavTab::Games, icons::PACKAGE, "settings.game", "settings.game_d"),
-    #[cfg(not(any(switch, target_os = "android")))]
     (NavTab::Gameplay, icons::PLAY, "gameplay.title", "gameplay.about"),
     (NavTab::Graphics, icons::MONITOR, "nav.graphics", "settings.graphics_d"),
     (NavTab::AudioInput, icons::GAMEPAD_2, "nav.audio", "settings.audio_d"),
@@ -22,7 +21,7 @@ const PAGES: [(NavTab, icons::Lines, &str, &str); if cfg!(any(switch, target_os 
 
 /// The pages in the order of the list.
 #[cfg(switch)]
-pub fn pages() -> [NavTab; 8] {
+pub fn pages() -> [NavTab; 9] {
     PAGES.map(|(page, ..)| page)
 }
 

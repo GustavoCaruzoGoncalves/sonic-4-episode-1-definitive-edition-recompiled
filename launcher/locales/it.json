@@ -1239,6 +1239,7 @@
   "gameplay.drop_square_how": "Salta e tieni premuto Quadrato in aria finché Sonic non atterra.",
   "gameplay.drop_cross_how": "Salta, premi di nuovo Croce in aria e tieni premuto finché Sonic non atterra. L’attacco a ricerca passa su Quadrato.",
   "gameplay.buttons": "Croce è A su un controller Xbox e Z sulla tastiera. Quadrato è X su un controller Xbox e A sulla tastiera.",
+  "gameplay.buttons_touch": "Sul touch screen, Croce è il pulsante del salto e Quadrato quello con la stella. Su un controller Switch sono B e Y; su uno Xbox, A e X.",
   "gameplay.peel_out": "Attivato",
   "gameplay.peel_out_how": "Da fermo, tieni premuto Su e premi Croce. Continua a tenere Su per prendere velocità, poi rilascia per partire.",
   "gameplay.super_button": "Con il Drop Dash attivo, Triangolo trasforma Sonic in Super Sonic. Quadrato non lo fa più.",

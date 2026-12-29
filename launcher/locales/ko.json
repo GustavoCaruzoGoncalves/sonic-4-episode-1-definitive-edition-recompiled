@@ -1239,6 +1239,7 @@
   "gameplay.drop_square_how": "점프한 뒤 공중에서 소닉이 착지할 때까지 □를 누르고 있으세요.",
   "gameplay.drop_cross_how": "점프한 뒤 공중에서 ×를 다시 눌러 소닉이 착지할 때까지 누르고 있으세요. 호밍 어택은 □입니다.",
   "gameplay.buttons": "×는 Xbox 컨트롤러의 A, 키보드의 Z입니다. □는 Xbox 컨트롤러의 X, 키보드의 A입니다.",
+  "gameplay.buttons_touch": "터치 화면에서 ×는 점프 버튼, □는 별 버튼입니다. Switch 컨트롤러에서는 B와 Y, Xbox 컨트롤러에서는 A와 X입니다.",
   "gameplay.peel_out": "켬",
   "gameplay.peel_out_how": "멈춘 상태에서 위를 누른 채 ×를 누르세요. 위를 계속 눌러 속도를 모으고, 놓으면 달려 나갑니다.",
   "gameplay.super_button": "드롭 대시가 켜져 있으면 △로 슈퍼 소닉이 됩니다. □로는 변신하지 않습니다.",

@@ -566,30 +566,28 @@ fn controls(b: &mut Builder, look: Look) {
 
 fn game(b: &mut Builder) {
     b.category("game", t("recomp.game"));
-    if !HANDHELD {
-        let env = |c: &LauncherConfig| {
-            let on = c.global_input.gameplay.variables();
-            ["SONIC4_DROP_DASH", "SONIC4_PEEL_OUT", "SONIC4_SUPER_MUSIC"]
-                .map(|k| on.iter().find(|v| v.0 == k).map_or(format!("-{k}"), |v| format!("{k}={}", v.1)))
-        };
-        // Only the variable of the option itself: the others may have changed in the game since.
-        let only = move |at: usize| move |c: &LauncherConfig| vec![env(c)[at].clone()];
-        let drops = [
-            (DropDash::Off, "perf_overlay.off", "gameplay.mode_original_d"),
-            (DropDash::OnSquare, "recomp.drop_square", "gameplay.drop_square_how"),
-            (DropDash::OnCross, "recomp.drop_cross", "gameplay.drop_cross_how"),
-        ]
-        .map(|(d, name, how)| {
-            let c: Change = (t(name), t(how), Box::new(move |c: &mut LauncherConfig| c.global_input.gameplay.drop_dash = d));
-            c
-        });
-        b.option("drop_dash", true, "list", "abilities", "Drop Dash".into(), t("gameplay.buttons"), &[], drops.into(), only(0));
-        b.option("peel_out", true, "toggle", "abilities", "Peel Out".into(), t("gameplay.peel_out_how"), &[],
-            off_on(|c, on| c.global_input.gameplay.peel_out = on), only(1));
-        let music = [(SuperMusic::SpecialTheme, "gameplay.music_special"), (SuperMusic::KeepStageMusic, "gameplay.music_stage")]
-            .map(|(m, name)| change(t(name), move |c| c.global_input.gameplay.super_sonic_music = m));
-        b.option("super_music", true, "list", "abilities", t("gameplay.music"), t("gameplay.music_hint"), &[], music.into(), only(2));
-    }
+    let env = |c: &LauncherConfig| {
+        let on = c.global_input.gameplay.variables();
+        ["SONIC4_DROP_DASH", "SONIC4_PEEL_OUT", "SONIC4_SUPER_MUSIC"]
+            .map(|k| on.iter().find(|v| v.0 == k).map_or(format!("-{k}"), |v| format!("{k}={}", v.1)))
+    };
+    // Only the variable of the option itself: the others may have changed in the game since.
+    let only = move |at: usize| move |c: &LauncherConfig| vec![env(c)[at].clone()];
+    let drops = [
+        (DropDash::Off, "perf_overlay.off", "gameplay.mode_original_d"),
+        (DropDash::OnSquare, "recomp.drop_square", "gameplay.drop_square_how"),
+        (DropDash::OnCross, "recomp.drop_cross", "gameplay.drop_cross_how"),
+    ]
+    .map(|(d, name, how)| {
+        let c: Change = (t(name), t(how), Box::new(move |c: &mut LauncherConfig| c.global_input.gameplay.drop_dash = d));
+        c
+    });
+    b.option("drop_dash", true, "list", "abilities", "Drop Dash".into(), t(crate::gameplay::BUTTONS_TEXT), &[], drops.into(), only(0));
+    b.option("peel_out", true, "toggle", "abilities", "Peel Out".into(), t("gameplay.peel_out_how"), &[],
+        off_on(|c, on| c.global_input.gameplay.peel_out = on), only(1));
+    let music = [(SuperMusic::SpecialTheme, "gameplay.music_special"), (SuperMusic::KeepStageMusic, "gameplay.music_stage")]
+        .map(|(m, name)| change(t(name), move |c| c.global_input.gameplay.super_sonic_music = m));
+    b.option("super_music", true, "list", "abilities", t("gameplay.music"), t("gameplay.music_hint"), &[], music.into(), only(2));
     let languages = i18n::supported_languages().iter().map(|(code, name)| {
         let c: Change = ((*name).to_string(), String::new(), Box::new(move |c: &mut LauncherConfig| c.language = Some((*code).to_string())));
         c
@@ -1068,6 +1066,14 @@ mod tests {
             i18n::set_language(lang);
             let (_, pictures) = describe(&all(&LauncherConfig::default(), &caps), &[], true);
             let fonts = text::Fonts::new(lang);
+            // A build has one of the two: the letters of the other platforms count as well.
+            for (name, _) in &pictures.0 {
+                let role = style::style(name).unwrap().role;
+                for key in ["gameplay.buttons", "gameplay.buttons_touch"] {
+                    let missing = fonts.missing(role, &t(key));
+                    assert!(missing.is_empty(), "{lang}: {missing:?} in {key}");
+                }
+            }
             for (name, words) in &pictures.0 {
                 if i18n::supported_languages().iter().any(|(_, n)| n == words) {
                     continue;

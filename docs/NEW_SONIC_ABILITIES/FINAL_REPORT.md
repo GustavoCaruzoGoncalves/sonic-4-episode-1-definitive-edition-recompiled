@@ -1,6 +1,6 @@
 # Drop Dash, Peel Out and Super Sonic music
 
-Sonic 4 Episode I Recompiled has a Drop Dash as in Sonic Mania, a Peel Out as in Sonic CD, and an option to keep the stage music while Super Sonic. PC only.
+Sonic 4 Episode I Recompiled has a Drop Dash as in Sonic Mania, a Peel Out as in Sonic CD, and an option to keep the stage music while Super Sonic. All platforms.
 
 ## What a player can do
 
@@ -28,7 +28,7 @@ This replaces a first version with its own poses and its own keys, which did not
 
 ## Limits
 
-- Switch and Android do not compile the module.
+- Android and Switch compile the same module since 1.0.0. The runs in TEST_RESULTS.md were on the PC.
 - The Windows build was played under Wine, not on a real Windows machine.
 - The New Features mode is the default, also for people who already use the launcher.
 - The lab driver (`SONIC4_ABILITIES_LAB`) is for tests and is off in a normal build.

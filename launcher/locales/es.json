@@ -1239,6 +1239,7 @@
   "gameplay.drop_square_how": "Salta y mantén Cuadrado en el aire hasta que Sonic toque el suelo.",
   "gameplay.drop_cross_how": "Salta, pulsa X otra vez en el aire y mantenlo hasta que Sonic toque el suelo. El ataque teledirigido queda en Cuadrado.",
   "gameplay.buttons": "Aquí, X y Cuadrado son los botones de PlayStation. En un mando de Xbox son A y X; en el teclado, Z y A.",
+  "gameplay.buttons_touch": "En la pantalla táctil, X es el botón de saltar y Cuadrado es el de la estrella. En un mando de Switch son B e Y; en uno de Xbox, A y X.",
   "gameplay.peel_out": "Activado",
   "gameplay.peel_out_how": "Sin moverte, mantén arriba y pulsa X. Sigue manteniendo arriba para ganar velocidad y suelta para salir disparado.",
   "gameplay.super_button": "Con el Drop Dash activado, Triángulo transforma a Sonic en Super Sonic. Cuadrado deja de hacerlo.",

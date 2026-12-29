@@ -1239,6 +1239,7 @@
   "gameplay.drop_square_how": "ジャンプして、空中で□を着地するまで押し続けます。",
   "gameplay.drop_cross_how": "ジャンプして、空中でもう一度×を押し、着地するまで押し続けます。ホーミングアタックは□です。",
   "gameplay.buttons": "×は Xbox コントローラーの A、キーボードの Z です。□は Xbox コントローラーの X、キーボードの A です。",
+  "gameplay.buttons_touch": "タッチ操作では、×はジャンプボタン、□は星のボタンです。Switch のコントローラーでは B と Y、Xbox では A と X です。",
   "gameplay.peel_out": "オン",
   "gameplay.peel_out_how": "立ち止まって上を押しながら×を押します。上を押し続けて加速し、離すと走り出します。",
   "gameplay.super_button": "ドロップダッシュがオンの間は、△でスーパーソニックに変身します。□では変身しません。",

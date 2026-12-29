@@ -1239,6 +1239,7 @@
   "gameplay.drop_square_how": "Spring en houd Vierkant in de lucht ingedrukt tot Sonic landt.",
   "gameplay.drop_cross_how": "Spring, druk in de lucht opnieuw op Kruis en houd vast tot Sonic landt. De homing attack zit op Vierkant.",
   "gameplay.buttons": "Kruis is A op een Xbox-controller en Z op het toetsenbord. Vierkant is X op een Xbox-controller en A op het toetsenbord.",
+  "gameplay.buttons_touch": "Op het touchscreen is Kruis de springknop en Vierkant de ster. Op een Switch-controller zijn dat B en Y, op een Xbox-controller A en X.",
   "gameplay.peel_out": "Ingeschakeld",
   "gameplay.peel_out_how": "Sta stil, houd Omhoog vast en druk op Kruis. Blijf Omhoog vasthouden om snelheid op te bouwen en laat los om weg te schieten.",
   "gameplay.super_button": "Als de Drop Dash aanstaat, verandert Driehoek Sonic in Super Sonic. Vierkant doet dat niet meer.",

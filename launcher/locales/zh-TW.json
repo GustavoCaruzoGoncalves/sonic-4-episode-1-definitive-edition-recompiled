@@ -1239,6 +1239,7 @@
   "gameplay.drop_square_how": "跳起後在空中按住 □，直到索尼克落地。",
   "gameplay.drop_cross_how": "跳起後在空中再次按下 × 並按住，直到索尼克落地。追蹤攻擊改用 □。",
   "gameplay.buttons": "× 對應 Xbox 手把的 A 和鍵盤的 Z。□ 對應 Xbox 手把的 X 和鍵盤的 A。",
+  "gameplay.buttons_touch": "觸控螢幕上，× 是跳躍按鈕，□ 是星形按鈕。在 Switch 手把上對應 B 和 Y，在 Xbox 手把上對應 A 和 X。",
   "gameplay.peel_out": "開啟",
   "gameplay.peel_out_how": "站定時按住上並按 ×。繼續按住上來累積速度，放開即可衝出。",
   "gameplay.super_button": "開啟 Drop Dash 時，用 △ 變身超級索尼克，□ 不再觸發變身。",

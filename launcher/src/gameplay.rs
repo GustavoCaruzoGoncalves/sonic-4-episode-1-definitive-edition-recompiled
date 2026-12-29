@@ -1,6 +1,6 @@
 //! What the player adds to the original game: Drop Dash, Peel Out and the Super Sonic music.
 //!
-//! The variables are read by `runtime/common/abilities/abilities.c`. PC only.
+//! The variables are read by `runtime/common/abilities/abilities.c`.
 //! See docs/NEW_SONIC_ABILITIES/CONTROL_MAPPING.md.
 
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,9 @@ impl Default for GameplayConfig {
         Self { drop_dash: DropDash::OnSquare, peel_out: true, super_sonic_music: SuperMusic::SpecialTheme }
     }
 }
+
+/// Which buttons the texts mean, for the controls of this platform.
+pub const BUTTONS_TEXT: &str = if crate::platform::HANDHELD { "gameplay.buttons_touch" } else { "gameplay.buttons" };
 
 impl GameplayConfig {
     /// The game exactly as it was.

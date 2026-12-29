@@ -1239,6 +1239,7 @@
   "gameplay.drop_square_how": "Jump, then hold Square in the air until Sonic lands.",
   "gameplay.drop_cross_how": "Jump, then press Cross again in the air and hold it until Sonic lands. The homing attack is on Square.",
   "gameplay.buttons": "Cross is A on an Xbox controller and Z on the keyboard. Square is X on an Xbox controller and A on the keyboard.",
+  "gameplay.buttons_touch": "On the touch screen, Cross is the jump button and Square is the star. On a Switch controller they are B and Y; on an Xbox controller, A and X.",
   "gameplay.peel_out": "Enabled",
   "gameplay.peel_out_how": "Standing still, hold Up and press Cross. Keep holding Up to build speed, then let go to take off.",
   "gameplay.super_button": "While the Drop Dash is on, Triangle turns Sonic into Super Sonic. Square no longer does.",

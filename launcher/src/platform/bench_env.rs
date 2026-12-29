@@ -59,6 +59,9 @@ const MANAGED: &[&str] = &[
     "PS3RECOMP_AUDIO_EXPERIMENTAL_DOWNMIXER1",
     "PS3_ENTER_BUTTON",
     "PAD_NO_KEYBOARD",
+    "SONIC4_DROP_DASH",
+    "SONIC4_PEEL_OUT",
+    "SONIC4_SUPER_MUSIC",
     "SONIC4_TROPHY_NOTIFY",
     "SONIC4_TROPHY_NOTIFY_MS",
     "SONIC4_TROPHY_SOUND",
@@ -202,6 +205,7 @@ fn entries(s: &Settings) -> Vec<(&'static str, String)> {
     if !s.input.keyboard_enabled {
         out.push(("PAD_NO_KEYBOARD", "1".into()));
     }
+    out.extend(s.input.gameplay.variables().into_iter().map(|(k, v)| (k, v.to_string())));
     if let Some(path) = s.trophy_supplement {
         out.push(("SONIC4_TROPHY_SUPPLEMENTARY", path.to_string_lossy().into_owned()));
     }
@@ -257,6 +261,10 @@ mod tests {
     use super::*;
 
     fn lines(existing: &str, change: impl FnOnce(&mut GraphicsConfig, &mut AudioConfig)) -> Vec<String> {
+        lines_with(existing, &InputConfig::default(), change)
+    }
+
+    fn lines_with(existing: &str, input: &InputConfig, change: impl FnOnce(&mut GraphicsConfig, &mut AudioConfig)) -> Vec<String> {
         let mut graphics = GraphicsConfig::default();
         let mut audio = AudioConfig::default();
         change(&mut graphics, &mut audio);
@@ -267,7 +275,7 @@ mod tests {
                 menu_file: None,
                 graphics: &graphics,
                 audio: &audio,
-                input: &InputConfig::default(),
+                input,
                 achievements: &AchievementConfig::default(),
                 language: "pt-BR",
                 trophy_supplement: None,
@@ -387,6 +395,19 @@ mod tests {
         assert!(new.contains(&"PS3_LANG=es".to_string()));
         assert!(new.contains(&"SONIC4_LANG=pt-BR".to_string()));
         assert!(!new.iter().any(|l| l.contains("ko") || l == "PS3_LANG=de"));
+    }
+
+    /// Off is a missing variable: the line of an earlier start may not stay.
+    #[test]
+    fn a_move_turned_off_leaves_the_file() {
+        let old = "SONIC4_DROP_DASH=jump\nSONIC4_PEEL_OUT=1\nSONIC4_SUPER_MUSIC=stage\n";
+        let on = lines(old, |_, _| {});
+        assert!(on.contains(&"SONIC4_DROP_DASH=square".to_string()) && on.contains(&"SONIC4_PEEL_OUT=1".to_string()), "{on:?}");
+        assert!(!on.iter().any(|l| l.contains("SUPER_MUSIC") || l.contains("jump")), "{on:?}");
+        let mut input = InputConfig::default();
+        input.gameplay = crate::gameplay::GameplayConfig::original();
+        let off = lines_with(old, &input, |_, _| {});
+        assert!(!off.iter().any(|l| l.contains("DROP_DASH") || l.contains("PEEL_OUT") || l.contains("SUPER_MUSIC")), "{off:?}");
     }
 
     #[test]

@@ -7,7 +7,6 @@ pub mod button_look;
 pub mod diagnostics_view;
 #[cfg(switch)]
 pub mod file_browser;
-#[cfg(not(any(switch, target_os = "android")))]
 pub mod gameplay;
 pub mod games;
 pub mod graphics;

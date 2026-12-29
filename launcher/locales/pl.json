@@ -1239,6 +1239,7 @@
   "gameplay.drop_square_how": "Skocz i przytrzymaj Kwadrat w powietrzu, aż Sonic wyląduje.",
   "gameplay.drop_cross_how": "Skocz, naciśnij Krzyżyk ponownie w powietrzu i trzymaj, aż Sonic wyląduje. Homing attack jest na Kwadracie.",
   "gameplay.buttons": "Krzyżyk to A na kontrolerze Xbox i Z na klawiaturze. Kwadrat to X na kontrolerze Xbox i A na klawiaturze.",
+  "gameplay.buttons_touch": "Na ekranie dotykowym Krzyżyk to przycisk skoku, a Kwadrat to gwiazda. Na kontrolerze Switch to B i Y, a na kontrolerze Xbox A i X.",
   "gameplay.peel_out": "Włączony",
   "gameplay.peel_out_how": "Stojąc w miejscu, przytrzymaj górę i naciśnij Krzyżyk. Trzymaj górę, aby nabrać prędkości, i puść, aby ruszyć.",
   "gameplay.super_button": "Gdy Drop Dash jest włączony, w Super Sonica zmienia Trójkąt. Kwadrat już tego nie robi.",

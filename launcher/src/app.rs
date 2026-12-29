@@ -28,7 +28,6 @@ pub enum NavTab {
     Graphics,
     PerfOverlay,
     AudioInput,
-    #[cfg(not(any(switch, target_os = "android")))]
     Gameplay,
     Games,
     Achievements,
@@ -564,7 +563,6 @@ impl LauncherApp {
             NavTab::Graphics => graphics::render_graphics(self, ui),
             NavTab::PerfOverlay => perf_overlay::render_perf_overlay(self, ui),
             NavTab::AudioInput => audio_input::render_audio_input(self, ui),
-            #[cfg(not(any(switch, target_os = "android")))]
             NavTab::Gameplay => crate::ui::gameplay::render(self, ui),
             NavTab::Games => games::render_games(self, ui),
             NavTab::Achievements => achievements::render_achievements(self, ui),

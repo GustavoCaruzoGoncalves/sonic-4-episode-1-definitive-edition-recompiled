@@ -79,6 +79,12 @@ sonic4_glyphs(ps3recomp_runtime)
 # Results and rankings on the project's server, likewise shared.
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/online/Online.cmake")
 sonic4_online(ps3recomp_runtime)
+# Drop Dash, Peel Out and the Super Sonic music, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/abilities/Abilities.cmake")
+sonic4_abilities(ps3recomp_runtime)
+if(NOT ANDROID)
+    sonic4_abilities_tests()
+endif()
 # Graphics options, likewise shared.
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/graphics_settings/GraphicsSettings.cmake")
 sonic4_graphics_settings(ps3recomp_runtime)

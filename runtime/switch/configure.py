@@ -64,7 +64,8 @@ def keep_times():
 run = lambda *c: subprocess.run([sys.executable, *map(str, c)], check=True, stdout=subprocess.PIPE, text=True).stdout.split("\n")
 
 # Constant game speed and wide screens: copies of the few files that hold a hooked function.
-hooked = [Path(x) for x in run(a.common / "ultrawide/apply_guest_hooks.py", "--aot", a.ppu, "--out", gen / "hooks", "--hooks", a.common / "settings_menu/guest_hooks.cpp") if x]
+hooked = [Path(x) for x in run(a.common / "ultrawide/apply_guest_hooks.py", "--aot", a.ppu, "--out", gen / "hooks", "--hooks", a.common / "settings_menu/guest_hooks.cpp",
+                                  "--hooks", a.common / "abilities/guest_hooks.cpp") if x]
 lifted = [f for f in hooked if f.name.startswith("ppu_recomp") and f.suffix == ".cpp"]
 assert any(f.parent == gen / "hooks" for f in lifted)
 fast = [Path(x) for x in run(a.tree / "cmake/android_aot_fast.py", "--out", gen / "ppu", *lifted) if x]
@@ -188,7 +189,7 @@ for stage in ("vert", "frag"):
 native = [a.tree / "src" / f"{n}.cpp" for n in "native_guard module_hooks native_lle native_cri_probe native_stop native_storage native_system_manager native_usb native_scheduler native_rsxaudio native_config native_input native_gpu_memory".split()]
 native = [patch_sources.patched(f, patch_sources.LLE, gen / "patched") if f.name == "native_lle.cpp" else f for f in native]
 if a.scheduler: native = [patch_sources.patched(f, patch_sources.SCHEDULER, gen / "patched") if f.name == "native_scheduler.cpp" else f for f in native]
-common = [f for f in tree(a.common, "ultrawide/*.c", "ultrawide/guest_hooks.cpp", "frame_timing/*.c", "frame_timing/guest_hooks.cpp", "perf_overlay/*.c", "graphics_settings/*.c", "settings_menu/*.cpp") if f.name not in ("perf_overlay_vk.c", "perf_metrics.c")]
+common = [f for f in tree(a.common, "ultrawide/*.c", "ultrawide/guest_hooks.cpp", "frame_timing/*.c", "frame_timing/guest_hooks.cpp", "perf_overlay/*.c", "graphics_settings/*.c", "settings_menu/*.cpp", "abilities/*.c", "abilities/*.cpp") if f.name not in ("perf_overlay_vk.c", "perf_metrics.c")]
 module = [rt / "templates/project/port_extension.cpp"] + [rt / "runtime/ppu" / f"{n}.cpp" for n in "ppu_loader ppu_hle ppu_fs ppu_sysprx".split()]
 if a.quiet > 1: module = [quiet.quiet(f, gen / "quiet", used)[0] if f.name in ("ppu_loader.cpp", "ppu_hle.cpp") else f for f in module]
 spins = {"ppu_loader.cpp": patch_sources.LOADER, "ppu_sysprx.cpp": patch_sources.SYSPRX}
@@ -210,13 +211,13 @@ rest = libs + core + native + common + module + fiber + own + [nids, rt / "third
 
 inc = [*{f.parent for f in video.values()}, here / "include", here / "src", here / "dev", here / "touch", here / "controls", here.parent / "common/controls", a.ppu, a.tree / "src", rt / "include", *(rt / "runtime" / d for d in ("", "ppu", "spu", "platform", "memory", "syscalls")),
        *(rt / "libs" / d for d in ("", "video", "system", "spurs", "filesystem", "font", "input", "audio", "network", "sync", "codec", "misc")),
-       *spu_inc, a.common / "ultrawide", a.common / "frame_timing", a.common / "perf_overlay", a.common / "glyphs", a.common / "graphics_settings", a.common / "settings_menu"]
+       *spu_inc, a.common / "ultrawide", a.common / "frame_timing", a.common / "perf_overlay", a.common / "glyphs", a.common / "graphics_settings", a.common / "settings_menu", a.common / "abilities"]
 if a.vmx_simd:
     (gen / "vmx").mkdir(exist_ok=True)
     subprocess.run(["patch", "-s", "-o", gen / "vmx/ppu_vmx.h", rt / "runtime/ppu/ppu_vmx.h", here / "patches/vmx-simd.patch"], check=True)
     inc.insert(0, gen / "vmx")
 I = " ".join(f"-I{x}" for x in inc) + f" -isystem {a.dkp}/libnx/include -isystem {a.dkp}/portlibs/switch/include -isystem {a.dkp}/portlibs/switch/include/SDL2"
-D = ("-DNX_TRAIN " if a.train else "") + (f"-DNX_APP_ROOT='\"{a.app_root}\"' " if a.app_root else "") + "-D__SWITCH__ -D__ANDROID__ -D__ANDROID_API__=35 -D_GNU_SOURCE -DPS3_NATIVE_STRICT -DSONIC4_MENU_RUNTIME=1 -DPS3RECOMP_FIBER_HOST_AARCH64=1 -DNDEBUG -DSPU_DIRECT_TAILCALLS=1"
+D = ("-DNX_TRAIN " if a.train else "") + (f"-DNX_APP_ROOT='\"{a.app_root}\"' " if a.app_root else "") + "-D__SWITCH__ -D__ANDROID__ -D__ANDROID_API__=35 -D_GNU_SOURCE -DPS3_NATIVE_STRICT -DSONIC4_MENU_RUNTIME=1 -DSONIC4_ABILITIES=1 -DPS3RECOMP_FIBER_HOST_AARCH64=1 -DNDEBUG -DSPU_DIRECT_TAILCALLS=1"
 base = f"-g1 -ffunction-sections -fdata-sections -fwrapv -fno-strict-aliasing -ffp-contract=off -fPIE -w {D} -include {here}/include/nx_compat.h"
 cxxv = next((a.dkp / "devkitA64/aarch64-none-elf/include/c++").iterdir())
 sysinc = f"-nostdinc++ -nostdlibinc -isystem {cxxv} -isystem {cxxv}/aarch64-none-elf -isystem {a.dkp}/devkitA64/aarch64-none-elf/include"

@@ -1239,6 +1239,7 @@
   "gameplay.drop_square_how": "Springe und halte Quadrat in der Luft, bis Sonic landet.",
   "gameplay.drop_cross_how": "Springe, drücke in der Luft erneut Kreuz und halte es, bis Sonic landet. Der Homing Attack liegt auf Quadrat.",
   "gameplay.buttons": "Kreuz ist A auf einem Xbox-Controller und Z auf der Tastatur. Quadrat ist X auf einem Xbox-Controller und A auf der Tastatur.",
+  "gameplay.buttons_touch": "Auf dem Touchscreen ist Kreuz die Sprungtaste und Quadrat der Stern. Auf einem Switch-Controller sind es B und Y, auf einem Xbox-Controller A und X.",
   "gameplay.peel_out": "Aktiviert",
   "gameplay.peel_out_how": "Halte im Stand Oben und drücke Kreuz. Halte Oben weiter, um Tempo aufzubauen, und lass los, um loszurennen.",
   "gameplay.super_button": "Solange der Drop Dash an ist, verwandelt Dreieck Sonic in Super Sonic. Quadrat tut das nicht mehr.",
