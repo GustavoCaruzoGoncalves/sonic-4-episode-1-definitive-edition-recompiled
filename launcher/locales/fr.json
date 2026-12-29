@@ -1283,6 +1283,7 @@
   "recomp.h_downmix": "Joue le son surround du jeu sur deux haut-parleurs.",
   "recomp.h_confirm": "Le bouton qui valide dans les menus du jeu.",
   "recomp.h_keyboard": "Permet de jouer au clavier.",
+  "recomp.h_pads": "S'applique à toutes les manettes connectées.",
   "recomp.h_language": "La langue du jeu, de ses succès et du launcher.",
   "recomp.h_frame_wait": "Attend plus longtemps à chaque image, pour les tests. 0 ms convient à ce jeu.",
   "recomp.h_tests": "Pour les tests : plus lent, et ce jeu n'en a pas besoin.",

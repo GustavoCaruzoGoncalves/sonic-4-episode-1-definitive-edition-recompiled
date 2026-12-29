@@ -146,15 +146,73 @@ fn action(ui: &mut Ui, kind: c_int, action: c_int) -> bool {
     changed
 }
 
+/// The settings that the menu inside the game changes too, as they are in the file: names of the
+/// values, what each writes, the usual one and the one set (None: not in the list).
+#[cfg(not(switch))]
+pub struct InGame {
+    pub id: &'static str,
+    pub label: String,
+    pub toggle: bool,
+    pub values: Vec<(String, String)>,
+    pub usual: usize,
+    pub now: Option<usize>,
+}
+
+/// On the Switch the game has a screen of its own for all of this.
+#[cfg(not(switch))]
+pub fn in_game(file: &Path) -> Vec<InGame> {
+    let language = CString::new(i18n::current_language()).unwrap_or_default();
+    unsafe { controls_language(language.as_ptr()) };
+    if !file.is_file() {
+        // The game changes single lines, so what it changes has to be there.
+        read(file);
+        let _ = write(file);
+    }
+    unsafe { controls_reset(OTHER) };
+    let dead_zone = get(OTHER, Field::DeadL);
+    read(file);
+    let named = |id, label: Text, key: &str, name: Text, words: &[&str], field| InGame {
+        id, label: text(label, 0), toggle: false, usual: 0, now: usize::try_from(get(OTHER, field)).ok().filter(|n| *n < words.len()),
+        values: words.iter().enumerate().map(|(n, w)| (text(name, n as c_int), format!("{key}={w}"))).collect(),
+    };
+    let percent = |id, label: Text, key: &str, all: std::iter::StepBy<std::ops::RangeInclusive<c_int>>, usual: c_int, (l, r): (Field, Option<Field>)| {
+        let (left, right) = (get(OTHER, l), get(OTHER, r.unwrap_or(l)));
+        let mut all: Vec<c_int> = all.chain([usual, left]).collect();
+        all.sort_unstable();
+        all.dedup();
+        InGame {
+            id, label: text(label, 0), toggle: false, usual: all.iter().position(|v| *v == usual).unwrap_or(0),
+            now: all.iter().position(|v| *v == left && left == right),
+            values: all.iter().map(|v| (format!("{v}%"), if r.is_some() { format!("{key}={v} {v}") } else { format!("{key}={v}") })).collect(),
+        }
+    };
+    let switch = |id, label: Text, key: &str, usual, now: c_int| InGame {
+        id, label: text(label, 0), toggle: true, usual, now: Some(now as usize),
+        values: [("perf_overlay.off", 0), ("perf_overlay.on", 1)].map(|(k, v)| (i18n::t(k), format!("{key}={v}"))).into(),
+    };
+    vec![
+        switch("pad_loss", Text::OnLoss, "pause_on_loss", 1, get(0, Field::OnLoss)),
+        named("pad_preset", Text::Preset, "preset", Text::PresetName, &["position", "letters"], Field::Preset),
+        named("pad_stick", Text::Stick, "stick", Text::StickName, &["left", "right", "both"], Field::Stick),
+        percent("pad_sensitivity", Text::SensitivityOne, "sensitivity", (50..=200).step_by(10), 100, (Field::SensitivityL, Some(Field::SensitivityR))),
+        percent("pad_dead_zone", Text::DeadOne, "dead_zone", (0..=60).step_by(5), dead_zone, (Field::DeadL, Some(Field::DeadR))),
+        switch("pad_invert_x", Text::InvertX, "invert_x", 0, get(OTHER, Field::InvertX)),
+        switch("pad_invert_y", Text::InvertY, "invert_y", 0, get(OTHER, Field::InvertY)),
+        percent("pad_vibration", Text::Vibration, "vibration", (0..=100).step_by(10), 100, (Field::Vibration, None)),
+    ]
+}
+
 pub fn section(app: &mut LauncherApp, ui: &mut Ui) {
     let file = path(&app.paths.glyphs_file());
     let id = egui::Id::unique("controls_conf");
     let language = CString::new(i18n::current_language()).unwrap_or_default();
-    // The kind of controller on the page; none yet: the file was not read.
-    let mut kind: c_int = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| {
+    // The kind of controller on the page, and the file it shows: the menu in the game writes it too.
+    let written = || std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    let (mut kind, seen): (c_int, Option<std::time::SystemTime>) =
+        ui.data(|d| d.get_temp(id)).unwrap_or((if IS_SWITCH { 0 } else { OTHER }, Some(std::time::UNIX_EPOCH)));
+    if seen != written() {
         read(&file);
-        if IS_SWITCH { 0 } else { OTHER }
-    });
+    }
     unsafe { controls_language(language.as_ptr()) };
     let single = |kind| kind == ONLY_LEFT || kind == ONLY_RIGHT;
     let mut changed = false;
@@ -211,5 +269,5 @@ pub fn section(app: &mut LauncherApp, ui: &mut Ui) {
             app.show_toast(&format!("controls.conf: {e}"), true);
         }
     }
-    ui.data_mut(|d| d.insert_temp(id, kind));
+    ui.data_mut(|d| d.insert_temp(id, (kind, written())));
 }

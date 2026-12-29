@@ -1283,6 +1283,7 @@
   "recomp.h_downmix": "Toca o som surround do jogo em duas caixas.",
   "recomp.h_confirm": "O botão que confirma nos menus do jogo.",
   "recomp.h_keyboard": "Permite jogar com o teclado.",
+  "recomp.h_pads": "Vale para todos os controles conectados.",
   "recomp.h_language": "O idioma do jogo, das conquistas e do launcher.",
   "recomp.h_frame_wait": "Espera mais em cada quadro, para testes. 0 ms é o certo para este jogo.",
   "recomp.h_tests": "Só para testes: é mais lento, e este jogo não precisa.",

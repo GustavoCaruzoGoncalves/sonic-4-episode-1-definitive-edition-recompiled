@@ -1283,6 +1283,7 @@
   "recomp.h_downmix": "用两个扬声器播放游戏的环绕声。",
   "recomp.h_confirm": "在游戏菜单中用于确认的按键。",
   "recomp.h_keyboard": "允许用键盘玩游戏。",
+  "recomp.h_pads": "适用于所有已连接的手柄。",
   "recomp.h_language": "游戏、成就和启动器的语言。",
   "recomp.h_frame_wait": "每帧多等待一段时间，用于测试。此游戏应为 0 ms。",
   "recomp.h_tests": "仅用于测试：速度更慢，此游戏不需要。",

@@ -1283,6 +1283,7 @@
   "recomp.h_downmix": "Speelt het surroundgeluid van het spel op twee luidsprekers.",
   "recomp.h_confirm": "De knop die in de menu's van het spel bevestigt.",
   "recomp.h_keyboard": "Laat je het spel met het toetsenbord spelen.",
+  "recomp.h_pads": "Geldt voor alle aangesloten controllers.",
   "recomp.h_language": "De taal van het spel, de prestaties en de launcher.",
   "recomp.h_frame_wait": "Wacht langer bij elk beeld, voor tests. 0 ms is goed voor dit spel.",
   "recomp.h_tests": "Alleen voor tests: trager, en dit spel heeft het niet nodig.",

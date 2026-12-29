@@ -39,8 +39,7 @@ pub fn card(app: &mut LauncherApp, ui: &mut Ui) -> bool {
         let g = &mut app.config.global_graphics;
         let mut mode = g.auto_mode;
         if layout::segments(ui, &mut mode, &AutoMode::ALL.map(|m| (m, t(m.key())))) {
-            g.auto_mode = mode;
-            auto::apply(g, &app.auto.profile);
+            auto::set_mode(g, mode, &app.auto.profile);
             changed = true;
         }
         note(ui, t(match g.auto_mode {
@@ -52,7 +51,9 @@ pub fn card(app: &mut LauncherApp, ui: &mut Ui) -> bool {
         ui.add_space(6.0);
         facts(app, ui);
         if uses_opengl(&app.config.global_graphics) {
-            note(ui, t("auto.opengl"));
+            if app.config.global_graphics.auto_mode != AutoMode::Manual {
+                note(ui, t("auto.opengl"));
+            }
             return;
         }
         results(app, ui);
@@ -132,19 +133,34 @@ fn results(app: &LauncherApp, ui: &mut Ui) {
     ui.label(RichText::new(format!("{}: {}", t("auto.state"), t(key))).color(colour));
 }
 
+/// The lines of the scene when they are the player's to choose. What was measured is the start.
+fn by_hand(g: &mut crate::config::GraphicsConfig, ui: &mut Ui) -> bool {
+    let top = if crate::platform::HANDHELD { 1080 } else { 2160 };
+    let text = |h: u32| if h == 0 { t("auto.as_configured") } else { format!("{h}p") };
+    let mut list: Vec<u32> = auto::HEIGHTS.into_iter().filter(|h| *h <= top).chain([0, g.manual_height]).collect();
+    list.sort_unstable();
+    list.dedup();
+    let mut height = g.manual_height;
+    let current = text(height);
+    let changed = layout::field(ui, &t("auto.internal"), None, 220.0, |ui, w| {
+        layout::choice(ui, "manual_height", w, &mut height, current, list.into_iter().map(|h| (h, text(h), true)))
+    });
+    if changed {
+        auto::set_height(g, height);
+    }
+    changed
+}
+
 fn options(app: &mut LauncherApp, ui: &mut Ui) -> bool {
     let limits = auto::limits(&app.config.global_graphics, &app.auto.device);
     let g = &mut app.config.global_graphics;
     let mut changed = false;
-    if g.auto_mode == AutoMode::Manual {
-        return false;
-    }
-    if !g.auto_released.is_empty() {
+    if g.auto_mode != AutoMode::Manual && !g.auto_released.is_empty() {
         let names: Vec<_> = g.auto_released.iter().map(|p| p.label()).collect();
         ui.label(RichText::new(tf("auto.released", &[("names", &names.join(", "))])).color(theme::WARN_AMBER));
     }
     if !auto::controls(g, Param::Resolution) {
-        return false;
+        return by_hand(g, ui);
     }
     changed |= layout::toggle(ui, &mut g.auto_dynamic, &t("auto.dynamic"), Some(&t("auto.dynamic_hint")));
     let top = if crate::platform::HANDHELD { 1080 } else { 2160 };

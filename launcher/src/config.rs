@@ -433,6 +433,10 @@ pub struct GraphicsConfig {
     /// Lines the scene is drawn with, as measured; 0 = not measured yet.
     #[cfg(not(switch))]
     pub auto_height: u32,
+    /// Lines the scene keeps when the player, and not the measurement, is in charge of them;
+    /// 0 = what the other options say. What was measured moves here instead of being lost.
+    #[cfg(not(switch))]
+    pub manual_height: u32,
     /// Limits for it; 0 = chosen for the screen.
     #[cfg(not(switch))]
     pub auto_min: u32,
@@ -487,6 +491,8 @@ impl Default for GraphicsConfig {
             #[cfg(not(switch))]
             auto_height: 0,
             #[cfg(not(switch))]
+            manual_height: 0,
+            #[cfg(not(switch))]
             auto_min: 0,
             #[cfg(not(switch))]
             auto_max: 0,
@@ -510,6 +516,10 @@ impl GraphicsConfig {
 
     pub fn apply_preset(&mut self, preset: GraphicsPreset) {
         self.preset = preset;
+        #[cfg(not(switch))]
+        {
+            self.manual_height = 0;
+        }
         match preset {
             GraphicsPreset::Performance => {
                 self.display_mode = DisplayMode::Windowed;

@@ -1283,6 +1283,7 @@
   "recomp.h_downmix": "Gibt den Raumklang des Spiels auf zwei Lautsprechern wieder.",
   "recomp.h_confirm": "Die Taste, die in den Menüs des Spiels bestätigt.",
   "recomp.h_keyboard": "Das Spiel lässt sich mit der Tastatur spielen.",
+  "recomp.h_pads": "Gilt für alle angeschlossenen Controller.",
   "recomp.h_language": "Die Sprache des Spiels, seiner Erfolge und des Launchers.",
   "recomp.h_frame_wait": "Wartet in jedem Bild länger, für Tests. 0 ms ist für dieses Spiel richtig.",
   "recomp.h_tests": "Nur für Tests: langsamer, und dieses Spiel braucht es nicht.",

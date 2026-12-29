@@ -1283,6 +1283,7 @@
   "recomp.h_downmix": "Plays the surround sound of the game on two speakers.",
   "recomp.h_confirm": "The button that confirms in the game's menus.",
   "recomp.h_keyboard": "Lets the keyboard play the game.",
+  "recomp.h_pads": "Applies to every connected controller.",
   "recomp.h_language": "The language of the game, of its achievements and of the launcher.",
   "recomp.h_frame_wait": "Waits longer in every frame, for tests. 0 ms is right for this game.",
   "recomp.h_tests": "For tests only: slower, and this game does not need it.",

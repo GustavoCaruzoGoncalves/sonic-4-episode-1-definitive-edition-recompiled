@@ -1283,6 +1283,7 @@
   "recomp.h_downmix": "Odtwarza dźwięk przestrzenny gry na dwóch głośnikach.",
   "recomp.h_confirm": "Przycisk, który zatwierdza w menu gry.",
   "recomp.h_keyboard": "Pozwala grać na klawiaturze.",
+  "recomp.h_pads": "Dotyczy wszystkich podłączonych kontrolerów.",
   "recomp.h_language": "Język gry, osiągnięć i launchera.",
   "recomp.h_frame_wait": "Czeka dłużej w każdej klatce, do testów. Dla tej gry właściwe jest 0 ms.",
   "recomp.h_tests": "Tylko do testów: wolniejsze, a ta gra tego nie potrzebuje.",

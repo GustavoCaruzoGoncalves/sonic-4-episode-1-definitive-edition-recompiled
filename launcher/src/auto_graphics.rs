@@ -21,7 +21,7 @@ const FRAME_MS: f32 = 1001.0 / 60.0;
 pub const MAX_RUNS: usize = 5;
 const BENCH: &str = include_str!("../../runtime/common/auto_graphics/bench/splash_hill_1.txt");
 /// `kHeights` of auto_control.c.
-const HEIGHTS: [u32; 11] = [480, 540, 600, 660, 720, 810, 900, 990, 1080, 1440, 2160];
+pub const HEIGHTS: [u32; 11] = [480, 540, 600, 660, 720, 810, 900, 990, 1080, 1440, 2160];
 const HISTORY: usize = 40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -335,6 +335,8 @@ pub fn limits(g: &GraphicsConfig, device: &Device) -> (u32, u32) {
     let screen = device.screen_lines().unwrap_or(1080).max(1080);
     let top = if HANDHELD { 1080 } else if g.auto_mode == AutoMode::Quality { 2160 } else { screen.min(2160) };
     let max = if g.auto_max > 0 { g.auto_max.min(if HANDHELD { 1080 } else { 2160 }) } else { top };
+    // The picture of a phone is never drawn with more lines than the player gave it.
+    let max = if HANDHELD { max.min(g.height.max(480)) } else { max };
     let min = if g.auto_min > 0 { g.auto_min } else { 540 };
     (min.clamp(480, max), max)
 }
@@ -392,6 +394,21 @@ pub struct Profile {
 impl Profile {
     pub fn choice(&self, mode: AutoMode) -> Option<&Choice> {
         self.choices.iter().find(|c| c.mode == mode)
+    }
+
+    /// The picture for a mode. One that was not measured itself starts from what the runs for
+    /// another mode showed about this machine, not from the standard settings.
+    pub fn rung(&self, mode: AutoMode) -> Option<Rung> {
+        if let Some(choice) = self.choice(mode) {
+            return Some(choice.rung);
+        }
+        self.choices.first()?;
+        let runs = self.history.iter().filter(|e| e.what == "evaluation");
+        let heaviest = |a: &Rung, b: &Rung| a.cost().total_cmp(&b.cost());
+        let kept = runs.filter(|e| e.report.holds(mode, None)).map(|e| e.rung);
+        kept.chain(self.choices.iter().filter(|c| c.report.holds(mode, None)).map(|c| c.rung))
+            .max_by(heaviest)
+            .or_else(|| self.choices.iter().map(|c| c.rung).min_by(heaviest))
     }
 
     pub fn stale(&self, now: &Device) -> Option<Stale> {
@@ -494,19 +511,50 @@ fn set_rung(g: &mut GraphicsConfig, rung: Rung) {
 /// Puts what was measured for the current mode into the settings.
 pub fn apply(g: &mut GraphicsConfig, profile: &Profile) {
     g.auto_height = 0;
-    if let Some(choice) = profile.choice(g.auto_mode).filter(|_| active(g)) {
-        set_rung(g, choice.rung);
+    if let Some(rung) = profile.rung(g.auto_mode).filter(|_| active(g)) {
+        set_rung(g, rung);
     }
+    if controls(g, Param::Resolution) {
+        g.manual_height = 0;
+    }
+}
+
+/// Another mode. Manual starts from the picture on the screen: only what the player then
+/// changes is different.
+pub fn set_mode(g: &mut GraphicsConfig, mode: AutoMode, profile: &Profile) {
+    if mode == AutoMode::Manual && controls(g, Param::Resolution) {
+        g.manual_height = g.auto_height;
+    }
+    g.auto_mode = mode;
+    if mode == AutoMode::Manual {
+        g.auto_height = 0;
+        g.auto_released.clear();
+    } else {
+        apply(g, profile);
+    }
+}
+
+/// The lines of the scene, set by hand; 0 = what the other options say.
+pub fn set_height(g: &mut GraphicsConfig, height: u32) {
+    if controls(g, Param::Resolution) {
+        g.auto_released.push(Param::Resolution);
+    }
+    g.auto_height = 0;
+    g.manual_height = height;
 }
 
 /// The options the player just changed by hand leave the automatic control.
 pub fn release_changed(before: &GraphicsConfig, g: &mut GraphicsConfig) -> Vec<Param> {
+    if HANDHELD && before.scene_resolution != g.scene_resolution {
+        g.manual_height = 0;
+    }
     if !active(before) || before.auto_mode != g.auto_mode {
         return Vec::new();
     }
     let changed = |p: &Param| match p {
         // On the desktop `width` and `height` are the window, which nothing automatic touches.
-        Param::Resolution => HANDHELD && (before.height, before.scene_resolution) != (g.height, g.scene_resolution),
+        // The size of the whole picture is a limit for it, not a replacement.
+        Param::Resolution => HANDHELD && before.scene_resolution != g.scene_resolution,
         Param::AntiAliasing => before.anti_aliasing != g.anti_aliasing,
         Param::Anisotropy => before.anisotropic_filter != g.anisotropic_filter,
     };
@@ -531,8 +579,13 @@ pub fn take_back(g: &mut GraphicsConfig, profile: &Profile) {
 
 /// `PS3RECOMP_AUTO_*` of a normal session.
 pub fn play_variables(g: &GraphicsConfig, device: &Device, paths: &AppPaths) -> Vec<(String, String)> {
-    if !active(g) {
+    if uses_opengl(g) {
         return Vec::new();
+    }
+    let by_hand = !controls(g, Param::Resolution) && g.manual_height > 0;
+    let kept = by_hand.then(|| ("PS3RECOMP_AUTO_RES_START".to_string(), g.manual_height.to_string()));
+    if !active(g) {
+        return kept.into_iter().collect();
     }
     let mut out = vec![("PS3RECOMP_AUTO_REPORT".to_string(), text(&session_report(paths)))];
     if controls(g, Param::Resolution) {
@@ -545,6 +598,7 @@ pub fn play_variables(g: &GraphicsConfig, device: &Device, paths: &AppPaths) -> 
             out.extend(moving(min, top, g.auto_mode));
         }
     }
+    out.extend(kept);
     out
 }
 
@@ -953,5 +1007,69 @@ mod tests {
             assert!(module.contains(&format!("\"{key}\"")), "{key}");
         }
         assert!(BENCH.contains("\nclock ") && BENCH.lines().count() > 100);
+    }
+
+    /// A machine measured in one mode.
+    fn measured(mode: AutoMode, height: u32) -> Profile {
+        let rung = Rung { height, msaa: 1, aniso: 16 };
+        let report = Report { complete: true, frames: 3600, late: 3, gpu_ms: 11.0, height, ..Report::default() };
+        Profile {
+            choices: vec![Choice { mode, rung, reached: true, report: report.clone() }],
+            history: vec![Event { date: String::new(), what: "evaluation".into(), rung, report }],
+            ..Profile::default()
+        }
+    }
+
+    #[test]
+    fn manual_keeps_the_measured_picture_and_only_what_the_player_changes_is_different() {
+        let profile = measured(AutoMode::Auto, 660);
+        let mut g = config(AutoMode::Auto);
+        apply(&mut g, &profile);
+        assert_eq!((g.auto_height, g.anisotropic_filter), (660, 16));
+        let paths = AppPaths::new(std::env::temp_dir());
+        set_mode(&mut g, AutoMode::Manual, &profile);
+        assert_eq!((g.manual_height, g.anisotropic_filter), (660, 16));
+        g.fps_limit = 30;
+        assert_eq!(play_variables(&g, &device("1920x1080"), &paths), [("PS3RECOMP_AUTO_RES_START".to_string(), "660".to_string())]);
+        set_mode(&mut g, AutoMode::Auto, &profile);
+        assert_eq!((g.auto_height, g.manual_height, g.fps_limit), (660, 0, 30));
+    }
+
+    #[test]
+    fn another_option_does_not_touch_what_was_measured() {
+        let profile = measured(AutoMode::Auto, 660);
+        let mut g = config(AutoMode::Auto);
+        apply(&mut g, &profile);
+        let before = g.clone();
+        g.anti_aliasing = AntiAliasingSetting::Msaa4x;
+        g.fps_limit = 0;
+        g.height = 1080;
+        assert_eq!(release_changed(&before, &mut g), [Param::AntiAliasing]);
+        assert_eq!((g.auto_height, g.anisotropic_filter), (660, 16));
+        assert!(controls(&g, Param::Resolution));
+    }
+
+    #[test]
+    fn a_mode_not_measured_yet_starts_from_the_runs_there_are() {
+        let profile = measured(AutoMode::Auto, 660);
+        let mut g = config(AutoMode::Auto);
+        for mode in [AutoMode::Quality, AutoMode::Performance] {
+            set_mode(&mut g, mode, &profile);
+            assert_eq!((g.auto_height, g.anisotropic_filter), (660, 16), "{mode:?}");
+        }
+        set_mode(&mut g, AutoMode::Quality, &Profile::default());
+        assert_eq!(g.auto_height, 0);
+    }
+
+    #[test]
+    fn the_scene_by_hand_leaves_the_rest_automatic() {
+        let profile = measured(AutoMode::Auto, 660);
+        let mut g = config(AutoMode::Auto);
+        apply(&mut g, &profile);
+        set_height(&mut g, 900);
+        assert_eq!((g.auto_released.as_slice(), g.auto_height, g.manual_height), ([Param::Resolution].as_slice(), 0, 900));
+        assert!(controls(&g, Param::Anisotropy));
+        take_back(&mut g, &profile);
+        assert_eq!((g.auto_height, g.manual_height), (660, 0));
     }
 }

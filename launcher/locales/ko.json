@@ -1283,6 +1283,7 @@
   "recomp.h_downmix": "게임의 서라운드 소리를 스피커 두 개로 재생합니다.",
   "recomp.h_confirm": "게임 메뉴에서 확인에 쓰는 버튼입니다.",
   "recomp.h_keyboard": "키보드로 게임을 할 수 있게 합니다.",
+  "recomp.h_pads": "연결된 모든 컨트롤러에 적용됩니다.",
   "recomp.h_language": "게임, 업적, 런처의 언어입니다.",
   "recomp.h_frame_wait": "테스트용으로 프레임마다 더 기다립니다. 이 게임에는 0 ms가 알맞습니다.",
   "recomp.h_tests": "테스트 전용입니다. 더 느리며 이 게임에는 필요 없습니다.",

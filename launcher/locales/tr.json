@@ -1283,6 +1283,7 @@
   "recomp.h_downmix": "Oyunun surround sesini iki hoparlörde çalar.",
   "recomp.h_confirm": "Oyunun menülerinde onaylayan düğme.",
   "recomp.h_keyboard": "Oyunun klavyeyle oynanmasını sağlar.",
+  "recomp.h_pads": "Bağlı tüm oyun kollarına uygulanır.",
   "recomp.h_language": "Oyunun, başarılarının ve launcher'ın dili.",
   "recomp.h_frame_wait": "Testler için her karede daha uzun bekler. Bu oyun için 0 ms doğrudur.",
   "recomp.h_tests": "Yalnızca testler için: daha yavaştır ve bu oyunun ihtiyacı yoktur.",

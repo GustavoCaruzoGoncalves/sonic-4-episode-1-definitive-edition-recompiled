@@ -72,6 +72,9 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut Ui) {
     ui.add_space(10.0);
     if layout::button(ui, i18n::t("graphics.restore")).clicked() {
         app.config.global_graphics.restore_defaults();
+        // Automatic is the standard: with what was measured on this device.
+        #[cfg(not(switch))]
+        crate::auto_graphics::apply(&mut app.config.global_graphics, &app.auto.profile);
         commit(app);
         app.show_toast(&i18n::t("graphics.restored"), false);
     }

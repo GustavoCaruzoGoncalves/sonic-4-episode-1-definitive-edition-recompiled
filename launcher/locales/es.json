@@ -1283,6 +1283,7 @@
   "recomp.h_downmix": "Reproduce el sonido envolvente del juego en dos altavoces.",
   "recomp.h_confirm": "El botón que confirma en los menús del juego.",
   "recomp.h_keyboard": "Permite jugar con el teclado.",
+  "recomp.h_pads": "Se aplica a todos los mandos conectados.",
   "recomp.h_language": "El idioma del juego, de sus logros y del launcher.",
   "recomp.h_frame_wait": "Espera más en cada fotograma, para pruebas. 0 ms es lo correcto para este juego.",
   "recomp.h_tests": "Solo para pruebas: es más lento y este juego no lo necesita.",

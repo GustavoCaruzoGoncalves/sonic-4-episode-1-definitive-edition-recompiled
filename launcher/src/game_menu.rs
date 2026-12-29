@@ -49,6 +49,9 @@ pub struct Facts<'a> {
     pub profile: &'a Profile,
     #[cfg(not(switch))]
     pub limits: (u32, u32),
+    /// Settings of the controllers.
+    #[cfg(not(switch))]
+    pub pads: Vec<crate::ui::controls::InGame>,
 }
 
 // Order of the `S` lines.
@@ -57,6 +60,8 @@ const OVERLAY: usize = 1;
 const GLYPHS: usize = 2;
 const GAME: usize = 3;
 const LIVE: usize = 4;
+#[cfg(not(switch))]
+const PADS: usize = 5;
 const SEP: char = '\u{1f}';
 
 type Sets = BTreeMap<(String, String), String>;
@@ -204,7 +209,7 @@ impl Builder<'_> {
         for (i, ((sets, config), (label, help, _))) in results.iter().zip(&values).enumerate() {
             let mut lines = Vec::new();
             for key in &keys {
-                let kept = id == "auto_mode" && !is_own(key) && key.1 != "auto_height" && !self.measured(config);
+                let kept = id == "auto_mode" && !is_own(key) && !["auto_height", "manual_height", "auto_released"].contains(&key.1.as_str()) && !self.measured(config);
                 if let Some(v) = sets.get(key).filter(|_| !kept) {
                     lines.push(format!("{}{CONFIG}:{}:{}={v}", if is_own(key) { "" } else { "!" }, key.0, key.1));
                 }
@@ -240,7 +245,7 @@ impl Builder<'_> {
         let all: &[Param] = match id {
             "aa" => &[Param::AntiAliasing],
             "aniso" => &[Param::Anisotropy],
-            "target_res" | "scene_res" if HANDHELD => &[Param::Resolution],
+            "scene_res" if HANDHELD => &[Param::Resolution],
             "preset" if HANDHELD => &[Param::Resolution, Param::Anisotropy],
             "preset" => &[Param::Anisotropy],
             _ => &[],
@@ -256,7 +261,7 @@ impl Builder<'_> {
     /// Whether choosing this automatic mode brings values of its own.
     #[cfg(not(switch))]
     fn measured(&self, c: &LauncherConfig) -> bool {
-        self.facts.profile.choice(c.global_graphics.auto_mode).is_some()
+        self.facts.profile.rung(c.global_graphics.auto_mode).is_some()
     }
 
     #[cfg(switch)]
@@ -344,7 +349,10 @@ fn picture(b: &mut Builder) {
         }
         b.gfx(Opt::TargetResolution, t("graphics.target_res_android_hint"), list);
         let scenes = [SceneResolution::Auto, SceneResolution::Native, SceneResolution::P720];
-        b.gfx(Opt::SceneResolution, t("graphics.scene_res_hint"), scenes.map(|s| graphics(s.label(), move |g| g.scene_resolution = s)).into());
+        b.gfx(Opt::SceneResolution, t("graphics.scene_res_hint"), scenes.map(|s| graphics(s.label(), move |g| {
+            g.scene_resolution = s;
+            g.manual_height = 0;
+        })).into());
     } else {
         let mut sizes = vec![(1280u32, 720u32), (1600, 900), (1920, 1080), (2560, 1440), (3440, 1440), (3840, 2160)];
         if !sizes.contains(&(g.width, g.height)) {
@@ -386,8 +394,7 @@ fn automatic(b: &mut Builder, g: &GraphicsConfig) {
             AutoMode::Performance => "auto.intro_performance",
         };
         let f = move |c: &mut LauncherConfig| {
-            c.global_graphics.auto_mode = m;
-            auto::apply(&mut c.global_graphics, profile);
+            auto::set_mode(&mut c.global_graphics, m, profile);
         };
         let c: Change = (t(m.key()), t(about), Box::new(f));
         c
@@ -517,7 +524,7 @@ fn audio(b: &mut Builder) {
     for (id, name) in [("music", "recomp.music"), ("effects", "recomp.effects")] {
         let values = (0..=10).map(|v| Value { label: v.to_string(), sets: vec![format!("{GAME}::{id}={v}")], ..Value::default() });
         b.add(Choice {
-            id: id.into(), live: true, kind: "level", group: "game", now: None, standard: None, label: t(name),
+            id: id.into(), live: true, kind: "level", group: "game", now: None, standard: Some(10), label: t(name),
             help: t("recomp.h_volume"), values: values.collect(),
         });
     }
@@ -560,6 +567,11 @@ fn controls(b: &mut Builder, look: Look) {
     b.option("keyboard", true, "toggle", "none", t("audio.keyboard"), t("recomp.h_keyboard"), &[],
         off_on(|c, on| c.global_input.keyboard_enabled = on),
         |c| vec![if c.global_input.keyboard_enabled { "-PAD_NO_KEYBOARD".into() } else { "PAD_NO_KEYBOARD=1".into() }]);
+    #[cfg(not(switch))]
+    for p in &b.facts.pads {
+        let values = p.values.iter().map(|(name, set)| (name.clone(), vec![set.clone()])).collect();
+        b.conf(PADS, p.id, if p.toggle { "toggle" } else { "list" }, p.label.clone(), t("recomp.h_pads"), p.usual, p.now.unwrap_or(usize::MAX), values);
+    }
 }
 
 fn game(b: &mut Builder) {
@@ -820,6 +832,8 @@ pub fn prepare(
         profile: &measured.profile,
         #[cfg(not(switch))]
         limits: auto::limits(&config.global_graphics, &measured.device),
+        #[cfg(not(switch))]
+        pads: crate::ui::controls::in_game(&crate::ui::controls::path(&paths.glyphs_file())),
     };
     if let Err(e) = write(paths, config, &facts) {
         let _ = fs::remove_file(file(paths));
@@ -855,6 +869,7 @@ fn write_as(paths: &AppPaths, config: &LauncherConfig, facts: &Facts, ask: bool)
     ];
     if !IS_SWITCH {
         stores.push(("ini", path(paths.live_graphics_file())));
+        stores.push(("ini", path(crate::ui::controls::path(&paths.glyphs_file()))));
     }
     let (mut text, pictures) = describe(&build(config, facts, &overlay, look, !IS_SWITCH), &stores, ask);
     let lang = i18n::current_language();
@@ -890,9 +905,37 @@ pub fn take_over(config: &mut LauncherConfig, saved: LauncherConfig) {
 mod tests {
     use super::*;
 
+    #[cfg(not(switch))]
+    fn tests_pads() -> Vec<crate::ui::controls::InGame> {
+        use std::sync::OnceLock;
+        // The C side keeps one state for the whole program: ask it once.
+        static READ: OnceLock<Vec<(&str, usize, usize)>> = OnceLock::new();
+        READ.get_or_init(|| {
+            let folder = std::env::temp_dir().join(format!("s4_pads_{}", std::process::id()));
+            std::fs::create_dir_all(&folder).unwrap();
+            let file = folder.join("controls.conf");
+            let first = crate::ui::controls::in_game(&file);
+            let text = std::fs::read_to_string(&file).unwrap();
+            for p in &first {
+                // Every setting has its line in the file, and what is usual is what a new file has.
+                let set = &p.values[p.usual].1;
+                assert!(text.lines().any(|l| l.replace(" = ", "=").trim() == set), "{set} in {text}");
+                assert_eq!(p.now, Some(p.usual), "{}", p.id);
+            }
+            std::fs::remove_dir_all(folder).unwrap();
+            first.iter().map(|p| (p.id, p.values.len(), p.usual)).collect()
+        })
+        .iter()
+        .map(|&(id, count, usual)| crate::ui::controls::InGame {
+            id, label: id.into(), toggle: count == 2, usual, now: Some(usual),
+            values: (0..count).map(|n| (n.to_string(), format!("{id}={n}"))).collect(),
+        })
+        .collect()
+    }
+
     fn all(config: &LauncherConfig, caps: &Capabilities) -> Vec<Category> {
         let profile = Default::default();
-        let facts = Facts { caps, gpus: vec!["One".into(), "Two".into()], profile: &profile, limits: (540, 1080) };
+        let facts = Facts { caps, gpus: vec!["One".into(), "Two".into()], profile: &profile, limits: (540, 1080), #[cfg(not(switch))] pads: tests_pads() };
         build(config, &facts, &Overlay::default(), Look::default(), true)
     }
 
@@ -940,7 +983,7 @@ mod tests {
             for o in menu.iter().flat_map(|c| &c.options) {
                 assert!(seen.insert(o.id.clone()), "{} twice", o.id);
                 assert!(o.values.len() > 1 && !o.label.is_empty() && !o.help.is_empty(), "{}", o.id);
-                if o.id != "language" && o.group != "game" {
+                if o.id != "language" {
                     assert!(o.standard.is_some(), "{} has no standard value", o.id);
                 }
                 for (i, v) in o.values.iter().enumerate() {
@@ -1091,7 +1134,7 @@ mod tests {
             config.save_atomic(&paths.config_file()).unwrap();
             graphics_options::write_live(&paths.live_graphics_file(), &config.global_graphics).unwrap();
             let profile = Default::default();
-            let facts = Facts { caps: &caps, gpus: vec![], profile: &profile, limits: (540, 1080) };
+            let facts = Facts { caps: &caps, gpus: vec![], profile: &profile, limits: (540, 1080), #[cfg(not(switch))] pads: crate::ui::controls::in_game(&crate::ui::controls::path(&paths.glyphs_file())) };
             write_as(&paths, &config, &facts, std::env::var("MENU_ASK").is_ok()).unwrap();
         }
         i18n::set_language(&before);
