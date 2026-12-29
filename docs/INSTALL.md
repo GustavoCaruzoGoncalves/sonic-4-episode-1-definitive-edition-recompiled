@@ -78,6 +78,8 @@ first model (V1) was tested.
    does not give enough memory.
 4. Open **Sonic 4 Recompiled**, import the two files and press Play.
 
+The game may not take you back to the launcher when it closes: open it again.
+
 To update, copy the new `switch` folder over the old one. To uninstall, delete
 `/switch/Sonic4Recompiled`; the saves are in `game/gamedata` inside it.
 

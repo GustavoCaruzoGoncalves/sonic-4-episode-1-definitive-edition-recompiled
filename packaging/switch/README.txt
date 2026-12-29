@@ -19,6 +19,7 @@ INSTALL
 3. Open the homebrew menu with FULL MEMORY: hold R while you start any
    installed game. From the album it has too little memory.
 4. Open "Sonic 4 Recompiled", import the two files, and press Play.
+The game may not take you back to the launcher when it closes: open it again.
 
 UPDATE
 ------
