@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.0.1
+
+Fixes for 1.0.0. Saves, settings and the imported game stay.
+
+### Fixed
+
+- **Android: dark or black scenery on some devices** (seen on a Moto G75, Adreno 710). 1.0.0 fixed only part of the shaders.
+- **Android and Windows: Sonic kept walking, or menus kept moving, after the button was released.** With *Keyboard Controls* on, the
+  end of a touch or key press could never reach the game, and short touches could be lost or repeated.
+- **Android and Windows: the vertical axis of a controller's stick was inverted.** Up and down are now right.
+- **Stutter with a frame limit above 60 that the device cannot keep.** Frames came 8 and 24 ms apart in turns while the counter
+  still said 60. The game now shows an even 60 in that case and tries the higher limit again later. Every platform.
+- **Automatic graphics were turned off by changing any other setting.** Only choosing a resolution yourself leaves them now.
+- Android and Switch: **L1 and R1 were missing from the touch controls.** They appear on the screens that ask for them, such as
+  Leaderboards and stage selection, and nowhere else.
+- Android: a crash could be reported when the game closed.
+- Launcher: the Controls page showed old values after a change made inside the game.
+- Updates: the portable packages (Windows ZIP, Linux tar.gz) and the Switch launcher can install new versions by themselves.
+- Switch: *Restore defaults* put the volumes at the wrong value.
+
+### New
+
+- Windows, Linux and Android: controller sensitivity, dead zone, inverted axes, vibration and the pause on disconnection are also in
+  *Recomp Options*, inside the game, as they already were on the Switch. Buttons are remapped in the launcher.
+
+### Performance
+
+- Less processor time in the renderer and in vector code, on every platform.
+- Android: less work for the graphics chip in full-screen copies and animated models, and shaders are saved without
+  stopping the game.
+- Shorter stops when a scene loads new models: memory for them is now prepared in smaller parts.
+
 ## 1.0.0
 
 The first stable release. Everything below is compared with `0.9.0-beta.2`, the last version that was
