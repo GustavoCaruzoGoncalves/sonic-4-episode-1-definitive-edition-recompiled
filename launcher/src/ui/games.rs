@@ -30,7 +30,10 @@ pub fn render_games(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 ui.label(RichText::new(i18n::tf("home.last_error", &[("err", err)])).color(theme::ERR_CRIMSON));
             }
             ui.add_space(6.0);
-            detail_row(ui, &i18n::t("games.version"), &format!("{} · {}", rec.app_version, rec.region.display_name()));
+            detail_row(ui, &i18n::t("games.version"), &match rec.app_version.trim() {
+                "" => rec.region.display_name().to_string(),
+                version => format!("{version} · {}", rec.region.display_name()),
+            });
             detail_row(ui, &i18n::t("games.prepared_at"), &i18n::format_datetime_local(&rec.prepared_at));
             ui.collapsing(i18n::t("settings.advanced"), |ui| {
                 let absent = i18n::t("games.rap_absent");

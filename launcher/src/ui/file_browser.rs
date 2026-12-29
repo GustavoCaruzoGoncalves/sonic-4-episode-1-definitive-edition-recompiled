@@ -95,7 +95,7 @@ pub fn show(ctx: &egui::Context) {
         layout::scroll_area().id_salt(browser.dir.clone()).max_height(room).min_scrolled_height(room).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             for entry in &browser.entries {
-                let text = if entry.is_dir { entry.name.clone() } else { format!("{}   ·   {} MiB", entry.name, entry.size.div_ceil(1 << 20)) };
+                let text = if entry.is_dir { entry.name.clone() } else { format!("{}   ·   {}", entry.name, size_text(entry.size)) };
                 ui.horizontal(|ui| {
                     let (icon, color) = if entry.is_dir { (icons::PACKAGE, theme::TEXT_MUTED) } else { (icons::DOWNLOAD, theme::RING_GOLD) };
                     icons::show(ui, icon, 20.0, color);
@@ -140,5 +140,13 @@ pub fn show(ctx: &egui::Context) {
     if close {
         *open = None;
         switch::take_back();
+    }
+}
+
+fn size_text(bytes: u64) -> String {
+    match bytes {
+        0..1024 => format!("{bytes} B"),
+        1024..1_048_576 => format!("{} KiB", bytes.div_ceil(1 << 10)),
+        _ => format!("{} MiB", bytes.div_ceil(1 << 20)),
     }
 }
