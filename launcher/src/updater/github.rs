@@ -541,11 +541,10 @@ mod tests {
         assert!(body.contains("v0.1.0-alpha.1"));
         let installed = SemVer::parse("0.1.0-alpha.1").unwrap();
         let stable = evaluate_releases(&body, &installed, false).unwrap();
-        assert_eq!(stable.kind, DecisionKind::UpToDate);
-        if let Some(skipped) = &stable.skipped_prerelease {
-            assert!(skipped.experimental);
-            assert!(skipped.version > installed);
-        }
+        // 1.0.0 is the first stable release, so an alpha is always offered one.
+        let offer = stable.release.as_ref().expect("a stable release");
+        assert!(!offer.experimental);
+        assert!(offer.version >= SemVer::parse("1.0.0").unwrap());
         let with_pre = evaluate_releases(&body, &installed, true).unwrap();
         if let Some(rel) = &with_pre.release {
             assert!(rel.version > installed);
