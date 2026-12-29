@@ -50,7 +50,7 @@ int main(void)
             hold(way[i].kind, way[i].upright, (float)s, (float)t);
             for (int k = 0; k < 40; ++k) { nx_motion_read(&p, way[i].upright, 1, ms += 8); rest(8); }
             motion_packet(motion_now(), w);
-            const int want = 512 + (int)lroundf(113 * sinf((float)s * 0.0174533f));
+            const int want = 512 + (int)lroundf((way[i].kind == PAD_HANDHELD ? 1.4f : 1.0f) * 113 * sinf((float)s * 0.0174533f));
             if (abs(w[0] - want) > 1) { printf("%s, %d down, %d up: X is %u, not %d\n", name, s, t, w[0], want); bad = 1; }
         }
         CHECK(started == (way[i].kind == PAD_PAIR ? 2 : 1));

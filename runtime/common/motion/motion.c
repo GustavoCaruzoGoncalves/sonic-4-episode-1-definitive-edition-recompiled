@@ -18,6 +18,7 @@
 #define NOTICE_NS       (2000 * MS)     /* a controller gets this long to turn up */
 #define PITCH_TAU_NS    (500.0f * 1e6f) /* how fast MOTION_ANY_PITCH follows the hands */
 #define PITCH_MIN_G     0.25f           /* less than this between Y and Z says nothing */
+#define SCREEN_GAIN     1.4f            /* MOTION_SCREEN: all of the speed at 46 degrees, not at 90 */
 #define SEARCHING       0xFFFFFFFFu
 
 #define LOAD(p)     __atomic_load_n(p, __ATOMIC_ACQUIRE)
@@ -107,6 +108,7 @@ int motion_publish(const motion_sample* s)
         const float y = a[1] * s_in.cos + a[2] * s_in.sin, z = a[2] * s_in.cos - a[1] * s_in.sin;
         a[1] = y; a[2] = z;
     }
+    if (s->flags & MOTION_SCREEN) a[0] *= SCREEN_GAIN;
     s_in.last = s->time_ns;
 
     const uint64_t age = s->time_ns - s_in.start;

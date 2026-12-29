@@ -8,13 +8,13 @@ chegam ao jogo, que faz o resto com o próprio código.
 
 | Plataforma | Fonte | Situação |
 |---|---|---|
-| Switch portátil | Joy-Con encaixados | Compila; eixos testados com um serviço simulado. **Falta testar no console** |
-| Switch na TV ou na mesa | Par de Joy-Con, um só (deitado ou em pé), Pro Controller | Idem |
-| Android | Sensores do aparelho (Android 10+) ou do controle (Android 12+), à escolha do jogador | Compila. **Falta testar em um aparelho** |
+| Switch portátil | Joy-Con encaixados | **Testado na mão** no console em 2026-12-29: gira e pula certo. A sensibilidade nova falta testar |
+| Switch na TV ou na mesa | Par de Joy-Con, um só (deitado ou em pé), Pro Controller | Compila; eixos testados com um serviço simulado. **Falta testar no console** |
+| Android | Sensores do aparelho (Android 10+) ou do controle (Android 12+), à escolha do jogador | Aparelho **testado na mão** (Moto G75) em 2026-12-29. Falta a sensibilidade nova e um controle com sensor |
 | Windows | DualShock 4, DualSense, Switch Pro e Joy-Con, USB ou Bluetooth | Jogo iniciado no Wine; adaptador testado com SDL simulada. **Falta testar com controle real** |
 | Linux | Qualquer controle que a SDL 2 informe ter acelerômetro | Jogo real testado com um controle simulado. **Falta testar com controle real** |
 
-Nenhum teste físico foi feito.
+Só os dois modos marcados foram testados com hardware.
 
 ## O que o original faz
 
@@ -78,6 +78,10 @@ Não há suavização na inclinação lateral, para não criar atraso. Existe ap
 - para aparelhos segurados em qualquer ângulo (celular, Joy-Con, portátil), a posição da gravidade entre Y e Z é tomada
   como "plana", com filtro de 500 ms. A inclinação lateral não é alterada.
 
+No celular e no Switch portátil, a inclinação lateral conta 1,4 vez: a velocidade máxima vem com 46°, e não com os 90° do
+original. A tela está junto com o controle, e inclinar tanto atrapalha ver o jogo. Pedido depois do teste na mão. Controles
+soltos seguem o original, e o puxão do pulo não muda.
+
 Não há tela de calibração. O acelerômetro tem a gravidade como referência e não acumula erro.
 
 ## Por plataforma
@@ -125,9 +129,11 @@ Custo medido no PC: 17 a 29 ns por amostra publicada e cerca de 2 ns por leitura
 
 Pendentes, todos com hardware:
 
-- [ ] Switch: portátil, par, cada Joy-Con sozinho (deitado e em pé), Pro, troca durante a fase, TV e mesa. Confirmar que o
+- [x] Switch portátil e Moto G75, na mão, com a sensibilidade original.
+- [ ] Switch portátil e Moto G75 com a sensibilidade nova.
+- [ ] Switch: par, cada Joy-Con sozinho (deitado e em pé), Pro, troca durante a fase, TV e mesa. Confirmar que o
       sistema não gira os eixos do Joy-Con deitado: isso foi suposto.
-- [ ] Android: aparelho com e sem giroscópio, as duas orientações, segundo plano; controle com sensor e troca da fonte.
+- [ ] Android: aparelho sem giroscópio, as duas orientações, segundo plano; controle com sensor e troca da fonte.
 - [ ] Windows e Linux: DualShock 4, DualSense e Switch Pro, por USB e Bluetooth; Steam Input ligado e desligado.
 - [ ] Percurso completo do carrinho em Lost Labyrinth 2, e um Special Stage do início ao fim.
 - [ ] Efeito da opção nos Leaderboards.

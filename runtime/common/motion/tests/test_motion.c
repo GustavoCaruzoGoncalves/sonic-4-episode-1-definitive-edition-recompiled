@@ -142,6 +142,8 @@ static void any_pitch(void)
     }
     /* Gravity all on X: the angle says nothing and nothing jumps about. */
     restart(1);
+    run(400, 1, MOTION_SCREEN, 0.5f, 0.8f, 0, 0);           /* more to the sides, a jump as it was */
+    CHECK(is(433, 422, 512, 512));
     run(400, 1, MOTION_ANY_PITCH, 0, 1, 0, 0);
     run(4000, 1, MOTION_ANY_PITCH, -1, 0.001f, -0.002f, 0);
     CHECK(w[0] == 625 && abs(w[1] - 512) <= 1 && abs(w[2] - 512) <= 1);

@@ -809,7 +809,7 @@ Java_com_sonic4recomp_MotionSensors_nativeSample(JNIEnv*, jclass, jint source, j
     s.source = (uint32_t)source;
     s.flags = MOTION_ACCEL | (has_gyro ? MOTION_GYRO : 0);
     if (rotation >= 0) {                        /* the phone itself */
-        s.flags |= MOTION_ANY_PITCH;
+        s.flags |= MOTION_ANY_PITCH | MOTION_SCREEN;
         motion_from_screen(rotation, a, s.accel);
         motion_from_screen(rotation, w, s.gyro);
     } else {                                    /* a controller: Android has its axes as the kernel, the shared ones */

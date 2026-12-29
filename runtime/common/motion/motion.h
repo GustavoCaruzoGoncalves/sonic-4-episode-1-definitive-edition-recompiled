@@ -17,6 +17,9 @@ enum { MOTION_ACCEL = 1, MOTION_GYRO = 2 };
  * Y and Z is taken as its flat position. The tilt to the sides is never touched. */
 enum { MOTION_ANY_PITCH = 4 };
 
+/* The screen is held too, and cannot be turned as far as a pad: the same lean counts for more to the sides. */
+enum { MOTION_SCREEN = 8 };
+
 enum { MOTION_NO_SOURCE = 0 };
 
 typedef struct motion_sample {

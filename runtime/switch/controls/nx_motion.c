@@ -71,5 +71,6 @@ void nx_motion_read(const nx_pads* p, int upright, int focus, uint64_t ms)
         }
     }
     if (v->kind != PAD_PRO) m.flags |= MOTION_ANY_PITCH;
+    if (v->kind == PAD_HANDHELD) m.flags |= MOTION_SCREEN;
     motion_publish(&m);
 }
