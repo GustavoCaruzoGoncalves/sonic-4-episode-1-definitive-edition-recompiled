@@ -114,7 +114,7 @@ On the Switch, copy the `switch` folder of the ZIP to the root of the SD card. S
 | | Windows | Linux | Android | Switch |
 |---|---|---|---|---|
 | Compiled and packaged | yes | yes | yes, same signing key as the betas | yes |
-| This version was opened and played | yes, **under Wine only** | yes | yes, on a Poco F7 | a test build of this version, on a V1 in the hands |
+| This version was opened and played | yes, **under Wine only** | yes | yes, on a Poco F7 | yes, on a V1 in the hands |
 | Earlier builds on real hardware | no Windows PC | desktop with RTX 5060 | Poco F7, Moto G52, G42, G9 Play, Tectoy | Switch V1, handheld |
 
 # Known limitations
