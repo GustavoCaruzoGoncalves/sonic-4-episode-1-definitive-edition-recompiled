@@ -39,7 +39,12 @@ um avança sempre 1/60 s.
    segundo relógio só para concluir os flips. Em `0` (ilimitado), cada flip
    conclui assim que o quadro fica pronto. O vblank continua em 59,94 Hz. Com 60,
    o caminho é o de antes.
-3. **Linux**: ao perder uma borda de vídeo, o relógio pula períodos inteiros em
+3. **Limite que o aparelho não alcança** (desde a 1.0.1, `frame_governor_swap`): acima de 60, a thread de
+   desenho só repete a mesma imagem. Se o limite não é mantido por 2 s (menos de 90% dele e menos de 110
+   quadros/s), a apresentação passa a 60 por 15 s e tenta de novo; cada nova falha dobra a espera, até 240 s.
+   No Moto G75 em 1080p com limite 120, antes disso, o chefe final alternava quadros de cerca de 8 e 24 ms:
+   o contador mostrava 60 e o jogo parecia travar. O registro mostra `[frame-timing] 120 fps cannot be kept`.
+4. **Linux**: ao perder uma borda de vídeo, o relógio pula períodos inteiros em
    vez de deslocar a fase.
 
 O código da lógica, da física, das animações e do áudio não foi alterado.

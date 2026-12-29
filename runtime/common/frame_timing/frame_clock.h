@@ -43,11 +43,29 @@ void frame_clock_align(frame_clock* c, uint64_t swap_ns, uint64_t period_ns, uin
 unsigned frame_clock_parse_fps(const char* text);
 /* The limit on a display of display_hz (0: unknown, no change). */
 unsigned frame_clock_cap_fps(unsigned fps, unsigned display_hz);
-/* Both of the above from the environment, read once. PS3RECOMP_DISPLAY_HZ is
- * set by the Android activity. */
+/* Both of the above from the environment, read once, or 60 while a higher limit
+ * cannot be kept (below). PS3RECOMP_DISPLAY_HZ is set by the Android activity. */
 unsigned frame_clock_present_fps(void);
 /* The player changed the limit while the game runs. */
 void     frame_clock_set_present_fps(unsigned fps);
+
+/* The game makes 59.94 images a second; above that the same image is drawn
+ * again. On a device that cannot keep up with a higher limit, that work only
+ * makes images arrive 8 and 24 ms apart in turns: the FPS counter says 60 and
+ * the game looks as if it stutters. So a limit that is missed for
+ * FRAME_CLOCK_MISSES half seconds gives way to 60 for a while, longer each time
+ * it is missed again. */
+#define FRAME_CLOCK_MISSES    4u
+#define FRAME_CLOCK_HOLD_NS   15000000000ull
+#define FRAME_CLOCK_HOLD_MAX  240000000000ull
+typedef struct {
+    uint64_t window_ns, until_ns, hold_ns, good_ns;
+    unsigned swaps, misses, limit;
+} frame_governor;
+/* One completed swap, with the player's limit. Returns the limit to present at. */
+unsigned frame_governor_swap(frame_governor* g, uint64_t now_ns, unsigned limit);
+/* The same for the running game: frame_clock_present_fps() follows it. */
+void     frame_clock_swapped(uint64_t now_ns);
 /* Present period on the console's scale: 60 -> 59.94 Hz, 120 -> 119.88 Hz.
  * 0 when unlimited. */
 uint64_t frame_clock_present_ns(unsigned fps);

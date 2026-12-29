@@ -139,6 +139,8 @@ SONIC4_UW_HOOK(00149468)
 SONIC4_UW_HOOK(0013366C)
 {
     original(ctx);
-    g_swap_ns.store(now_ns(), std::memory_order_relaxed);
+    const uint64_t now = now_ns();
+    g_swap_ns.store(now, std::memory_order_relaxed);
+    frame_clock_swapped(now);
     g_swaps.fetch_add(1, std::memory_order_relaxed);
 }

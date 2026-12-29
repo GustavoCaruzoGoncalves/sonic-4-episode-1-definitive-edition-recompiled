@@ -1,5 +1,6 @@
 #include "frame_clock.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 
 uint64_t frame_clock_advance(frame_clock* c, uint64_t now_ns, uint64_t period_ns)
@@ -56,6 +57,7 @@ unsigned frame_clock_cap_fps(unsigned fps, unsigned display_hz)
 }
 
 static int s_present_fps = -1;
+static int s_held;      /* 60 instead of a limit that is not kept */
 
 static unsigned store_present_fps(unsigned fps)
 {
@@ -68,10 +70,61 @@ static unsigned store_present_fps(unsigned fps)
 unsigned frame_clock_present_fps(void)
 {
     const int value = __atomic_load_n(&s_present_fps, __ATOMIC_RELAXED);
+    if (__atomic_load_n(&s_held, __ATOMIC_RELAXED)) return 60;
     return value >= 0 ? (unsigned)value : store_present_fps(frame_clock_parse_fps(getenv("PS3RECOMP_FPS_LIMIT")));
 }
 
-void frame_clock_set_present_fps(unsigned fps) { store_present_fps(fps); }
+void frame_clock_set_present_fps(unsigned fps)
+{
+    store_present_fps(fps);
+    __atomic_store_n(&s_held, 0, __ATOMIC_RELAXED);
+}
+
+unsigned frame_governor_swap(frame_governor* g, uint64_t now_ns, unsigned limit)
+{
+    if (limit != g->limit) *g = (frame_governor){ .limit = limit };
+    if (limit <= 60u) return limit;     /* and unlimited: nothing to keep */
+    if (g->until_ns) {
+        if (now_ns < g->until_ns) return 60;
+        g->until_ns = 0;
+        g->window_ns = 0;
+        g->good_ns = now_ns;
+    }
+    const uint64_t length = now_ns - g->window_ns;
+    if (!g->window_ns || length > 1000000000ull) {      /* the first, or a pause */
+        g->window_ns = now_ns;
+        g->swaps = g->misses = 0;
+        return limit;
+    }
+    g->swaps++;
+    if (length < 500000000ull) return limit;
+    const double fps = g->swaps * 1e9 / (double)length;
+    g->window_ns = now_ns;
+    g->swaps = 0;
+    /* From 110 on nearly every image is shown twice and the difference is small.
+     * Under 30 it is loading, or a device that 60 does not help either. */
+    if (fps < 30.0 || fps >= 110.0 || fps >= 0.9 * limit) {
+        g->misses = 0;
+        if (g->hold_ns && now_ns - g->good_ns > FRAME_CLOCK_HOLD_NS) g->hold_ns = 0;
+        return limit;
+    }
+    if (++g->misses < FRAME_CLOCK_MISSES) return limit;
+    g->misses = 0;
+    g->hold_ns = !g->hold_ns ? FRAME_CLOCK_HOLD_NS : g->hold_ns * 2 > FRAME_CLOCK_HOLD_MAX ? FRAME_CLOCK_HOLD_MAX : g->hold_ns * 2;
+    g->until_ns = now_ns + g->hold_ns;
+    return 60;
+}
+
+void frame_clock_swapped(uint64_t now_ns)
+{
+    static frame_governor g;
+    const int limit = __atomic_load_n(&s_present_fps, __ATOMIC_RELAXED);
+    if (limit < 0) return;
+    const int held = frame_governor_swap(&g, now_ns, (unsigned)limit) != (unsigned)limit;
+    if (held == __atomic_exchange_n(&s_held, held, __ATOMIC_RELAXED)) return;
+    if (held) fprintf(stderr, "[frame-timing] %d fps cannot be kept: 60 for %u s\n", limit, (unsigned)(g.hold_ns / 1000000000ull));
+    else fprintf(stderr, "[frame-timing] trying %d fps again\n", limit);
+}
 
 uint64_t frame_clock_present_ns(unsigned fps)
 {

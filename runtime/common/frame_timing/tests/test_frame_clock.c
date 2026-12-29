@@ -110,6 +110,32 @@ int main(void)
         CHECK(frame_clock_present_due(&next, 3 * SEC, frame_clock_present_ns(144)));
         CHECK(!frame_clock_present_due(&next, 3 * SEC, frame_clock_present_ns(144)));
     }
+    {   /* A limit that is kept, or nearly, stays; one that is missed gives way to 60, for longer each time. */
+        const struct { unsigned limit, fps, low; } t[] = { {120, 120, 0}, {120, 112, 0}, {240, 130, 0}, {90, 88, 0}, {60, 45, 0}, {0, 70, 0},
+                                                           {120, 20, 0}, {120, 61, 1}, {120, 90, 1}, {90, 70, 1}, {144, 100, 1} };
+        for (unsigned i = 0; i < sizeof t / sizeof *t; ++i) {
+            frame_governor g = {0};
+            uint64_t now = SEC, first = 0, tries = 0;
+            unsigned was = t[i].limit;
+            while (now < 400 * SEC) {
+                const unsigned f = frame_governor_swap(&g, now, t[i].limit);
+                CHECK(f == t[i].limit || (f == 60 && t[i].low));
+                if (f != was && f == 60 && !first) first = now;
+                if (f != was && f != 60) tries++;
+                was = f;
+                now += SEC / (f == 60 && t[i].limit > 60 ? 60 : t[i].fps);
+            }
+            CHECK(!first == !t[i].low);
+            if (first) CHECK(first < 4 * SEC && tries >= 3 && tries <= 5);
+        }
+        /* A heavy scene that ends: the limit comes back and the next wait is short again. */
+        frame_governor g = {0};
+        uint64_t now = SEC;
+        while (now < 4 * SEC) { frame_governor_swap(&g, now, 120); now += SEC / 65; }
+        CHECK(frame_governor_swap(&g, now, 120) == 60);
+        while (now < 60 * SEC) { frame_governor_swap(&g, now, 120); now += SEC / 120; }
+        CHECK(frame_governor_swap(&g, now, 120) == 120 && !g.hold_ns);
+    }
     printf(failures ? "%d failure(s)\n" : "frame clock: ok\n", failures);
     return failures != 0;
 }
