@@ -185,5 +185,7 @@
  "trophy.bronze": "铜杯",
  "trophy.silver": "银杯",
  "trophy.gold": "金杯",
- "trophy.platinum": "白金杯"
+ "trophy.platinum": "白金杯",
+ "motion.none": "未找到动作感应器",
+ "motion.none_help": "特殊关卡已设为使用动作感应器。要用按键游玩，请在设置中更改。"
 }

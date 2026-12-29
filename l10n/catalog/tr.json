@@ -185,5 +185,7 @@
  "trophy.bronze": "BRONZ",
  "trophy.silver": "GÜMÜŞ",
  "trophy.gold": "ALTIN",
- "trophy.platinum": "PLATİN"
+ "trophy.platinum": "PLATİN",
+ "motion.none": "Hareket sensörü bulunamadı",
+ "motion.none_help": "Özel Bölüm sensöre ayarlı. Düğmelerle oynamak için bunu oyunun ayarlarından değiştirin."
 }

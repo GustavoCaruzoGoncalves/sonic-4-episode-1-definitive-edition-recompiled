@@ -75,7 +75,13 @@ static double pad_clock(unsigned long long t0_ms)
  * Internal state
  * -----------------------------------------------------------------------*/
 
-#define PAD_MAX_HOST_PORTS  4  /* XInput supports max 4; SDL may support more */
+#define PAD_XINPUT_PORTS    4
+#if defined(SONIC4_WINDOWS_PADS) && PAD_BACKEND_XINPUT
+  #include "windows_pads.h"        /* runtime/common/motion: controllers with sensors, after the four of XInput */
+  #define PAD_MAX_HOST_PORTS (PAD_XINPUT_PORTS + WINDOWS_PADS)
+#else
+  #define PAD_MAX_HOST_PORTS  4  /* XInput supports max 4; SDL may support more */
+#endif
 
 typedef struct {
     int  connected;
@@ -118,7 +124,7 @@ static int s_data_fresh[PAD_MAX_HOST_PORTS];
 /* The last packet each port gave the game. "No change" makes the game keep it, so whatever
  * differs from it is a change, wherever it came from: the end of a touch is not in the host
  * state, and without this the game went on with the direction held (cellPadGetData). */
-typedef struct { u16 digital; u8 lx, ly, rx, ry, given; } PadGiven;
+typedef struct { u16 digital; u8 lx, ly, rx, ry, given; u16 motion[4]; } PadGiven;
 static PadGiven s_given[PAD_MAX_HOST_PORTS];
 #endif
 /* Guest draws in the last presented frame, published by the RSX backend;
@@ -451,12 +457,12 @@ static u8 pad_xinput_stick_to_u8(short raw, short deadzone, int invert)
  * soon a pad plugged in there is seen; the slots are staggered so one poll
  * never pays for all of them. */
 #define PAD_EMPTY_RECHECK_MS 1000
-static unsigned long long s_pad_empty_until[PAD_MAX_HOST_PORTS];
+static unsigned long long s_pad_empty_until[PAD_XINPUT_PORTS];
 
 static void pad_poll_xinput(void)
 {
     const unsigned long long now = pad_now_ms();
-    for (int i = 0; i < PAD_MAX_HOST_PORTS; i++) {
+    for (int i = 0; i < PAD_XINPUT_PORTS; i++) {
         if (s_pad_empty_until[i] && now < s_pad_empty_until[i]) {
             s_host_state[i].connected = 0;
             continue;
@@ -469,7 +475,7 @@ static void pad_poll_xinput(void)
         if (result != ERROR_SUCCESS) {
             pad_host_release(&s_host_state[i]);
             s_pad_empty_until[i] = now + PAD_EMPTY_RECHECK_MS
-                                 + (unsigned long long)i * (PAD_EMPTY_RECHECK_MS / PAD_MAX_HOST_PORTS);
+                                 + (unsigned long long)i * (PAD_EMPTY_RECHECK_MS / PAD_XINPUT_PORTS);
             continue;
         }
         s_pad_empty_until[i] = 0;
@@ -544,6 +550,47 @@ static void pad_poll_xinput(void)
         s_host_state[i].press_l1       = (btns & CELL_PAD_CTRL_L1)       ? 255 : 0;
         s_host_state[i].press_r1       = (btns & CELL_PAD_CTRL_R1)       ? 255 : 0;
     }
+}
+
+#ifdef SONIC4_WINDOWS_PADS
+static windows_pad s_win_pads[WINDOWS_PADS];
+static void pad_poll_windows(void)
+{
+    windows_pads_read(s_win_pads);
+    for (int i = 0; i < WINDOWS_PADS; i++) {
+        const windows_pad* w = &s_win_pads[i];
+        PadHostState* h = &s_host_state[PAD_XINPUT_PORTS + i];
+        pad_host_release(h);
+        if (!w->connected) continue;
+        h->connected = 1;
+        h->capabilities = CELL_PAD_CAPABILITY_PS3_CONFORMITY;
+        if (w->sticks) h->capabilities |= CELL_PAD_CAPABILITY_HP_ANALOG_STICK;
+        if (w->rumble) h->capabilities |= CELL_PAD_CAPABILITY_ACTUATOR;
+        const u16 b = h->buttons = w->buttons;
+        h->analog_lx = w->lx; h->analog_ly = w->ly; h->analog_rx = w->rx; h->analog_ry = w->ry;
+        h->trigger_l2 = w->l2; h->trigger_r2 = w->r2;
+        h->press_up       = (b & CELL_PAD_CTRL_UP)       ? 255 : 0;
+        h->press_down     = (b & CELL_PAD_CTRL_DOWN)     ? 255 : 0;
+        h->press_left     = (b & CELL_PAD_CTRL_LEFT)     ? 255 : 0;
+        h->press_right    = (b & CELL_PAD_CTRL_RIGHT)    ? 255 : 0;
+        h->press_triangle = (b & CELL_PAD_CTRL_TRIANGLE) ? 255 : 0;
+        h->press_circle   = (b & CELL_PAD_CTRL_CIRCLE)   ? 255 : 0;
+        h->press_cross    = (b & CELL_PAD_CTRL_CROSS)    ? 255 : 0;
+        h->press_square   = (b & CELL_PAD_CTRL_SQUARE)   ? 255 : 0;
+        h->press_l1       = (b & CELL_PAD_CTRL_L1)       ? 255 : 0;
+        h->press_r1       = (b & CELL_PAD_CTRL_R1)       ? 255 : 0;
+    }
+}
+#endif
+
+/* The motors of one controller. Those past XInput's four are never refused: it takes them on its thread. */
+static DWORD pad_windows_rumble(u32 host, u16 lo, u16 hi)
+{
+#ifdef SONIC4_WINDOWS_PADS
+    if (host >= PAD_XINPUT_PORTS) { windows_pads_rumble((int)host - PAD_XINPUT_PORTS, lo, hi); return ERROR_SUCCESS; }
+#endif
+    XINPUT_VIBRATION vib = {lo, hi};
+    return p_xi_set_state ? p_xi_set_state(host, &vib) : ERROR_CALL_NOT_IMPLEMENTED;
 }
 
 static void pad_init_backend(void)
@@ -873,6 +920,7 @@ static unsigned long long pad_now_ms(void)
 #ifndef __SWITCH__     /* nx_input.cpp does this there */
 #include "glyph_pads.h"    /* runtime/common/glyphs */
 #endif
+#include "motion_pads.h"   /* runtime/common/motion */
 
 static void pad_poll_backend(void)
 {
@@ -893,6 +941,9 @@ static void pad_poll_backend(void)
 
 #if PAD_BACKEND_XINPUT
     pad_poll_xinput();
+#ifdef SONIC4_WINDOWS_PADS
+    pad_poll_windows();
+#endif
 #elif PAD_BACKEND_SDL2
     pad_poll_sdl2();
 #endif
@@ -908,6 +959,9 @@ static void pad_poll_backend(void)
     }
 #ifndef __SWITCH__
     own_pads_lost(now);
+#endif
+#if PAD_BACKEND_XINPUT
+    motion_pads_look();
 #endif
     pad_track_assign();
 #ifdef PS3_NATIVE_STRICT
@@ -1030,13 +1084,13 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
     }
     if (s_port_setting[port_no]) {
         /* XInput has no gyro and digital buttons only. The packet below is the
-         * measured default report (buttons and sticks). Pressure and sensor
-         * axes stay out of it; stopping here ended the frame loop before the
-         * scene draws were captured. */
+         * measured default report (buttons and sticks). Pressure
+         * stays out of it; stopping here ended the frame loop before the scene
+         * draws were captured. The motion axes are those of motion_pads.h. */
         static int said;
         if (!said) {
             said = 1;
-            fprintf(stderr, "[cellPad] GetData port %u setting 0x%X: measured default packet, pressure and sensor axes not reported\n",
+            fprintf(stderr, "[cellPad] GetData port %u setting 0x%X: measured default packet, pressure not reported\n",
                     port_no, s_port_setting[port_no]);
         }
     }
@@ -1298,9 +1352,10 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
         }
     }
 #endif
-    const PadGiven give = { digital, lx, ly, rx, ry, 1 };
+    PadGiven give = { digital, lx, ly, rx, ry, 1, { 0 } };
+    motion_pad_words(port_no, give.motion);
     const PadGiven* had = &s_given[port_no];
-    if (!had->given || had->digital != digital || had->lx != lx || had->ly != ly || had->rx != rx || had->ry != ry)
+    if (!had->given || memcmp(had->motion, give.motion, sizeof give.motion) || had->digital != digital || had->lx != lx || had->ly != ly || had->rx != rx || had->ry != ry)
         fresh = 1;
     const u16 buttons[8] = {0, 0x74, digital & 255, digital >> 8, rx, ry, lx, ly};
     if (fresh && (digital & 0xFFFFu))
@@ -1310,6 +1365,7 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
     if (fresh) {
         for (unsigned i = 0; i < 8; ++i) vm_write16(address + 4 + i * 2, buttons[i]);
         for (unsigned i = 8; i < 20; ++i) vm_write16(address + 4 + i * 2, 0);
+        for (unsigned i = 0; i < 4; ++i) vm_write16(address + 4 + (CELL_PAD_BTN_OFFSET_SENSOR_X + i) * 2, give.motion[i]);
         s_data_fresh[port_no] = 0;
         s_given[port_no] = give;
     }
@@ -1620,11 +1676,7 @@ skip_inject: ;
 
     /* Sensor data (only meaningful if SENSOR_ON) */
     if (setting & CELL_PAD_SETTING_SENSOR_ON) {
-        /* Default sensor values: accelerometer at rest (512 = 1g center) */
-        data->button[CELL_PAD_BTN_OFFSET_SENSOR_X] = 512;
-        data->button[CELL_PAD_BTN_OFFSET_SENSOR_Y] = 399; /* gravity */
-        data->button[CELL_PAD_BTN_OFFSET_SENSOR_Z] = 512;
-        data->button[CELL_PAD_BTN_OFFSET_SENSOR_G] = 512;
+        motion_pad_words(port_no, &data->button[CELL_PAD_BTN_OFFSET_SENSOR_X]);
     }
     }  /* end connected block */
 
@@ -1960,9 +2012,8 @@ s32 cellPadSetActDirect(u32 port_no, CellPadActParam* param)
     u16 lo, hi;
     pad_rumble_levels(param->motor[0], param->motor[1], &lo, &hi);
 #if PAD_BACKEND_XINPUT
-    if (p_xi_set_state) {
-        XINPUT_VIBRATION vib = {lo, hi};
-        const DWORD result = p_xi_set_state(pad_host(port_no), &vib);
+    {
+        const DWORD result = pad_windows_rumble(pad_host(port_no), lo, hi);
         if (result == ERROR_DEVICE_NOT_CONNECTED) { pad_unlock(); return CELL_PAD_ERROR_NO_DEVICE; }
         if (result == ERROR_SUCCESS) {
             s_rumble[pad_host(port_no)].lo = lo; s_rumble[pad_host(port_no)].hi = hi;
@@ -1998,12 +2049,7 @@ s32 cellPadSetActDirect(u32 port_no, CellPadActParam* param)
 
 #if PAD_BACKEND_XINPUT
     /* XInput keeps the motors at what they were last set to: no renewal. */
-    if (s_host_state[pad_host(port_no)].connected) {
-        XINPUT_VIBRATION vib;
-        vib.wLeftMotorSpeed  = (WORD)lo;
-        vib.wRightMotorSpeed = (WORD)hi;
-        if (p_xi_set_state) p_xi_set_state((DWORD)pad_host(port_no), &vib);
-    }
+    if (s_host_state[pad_host(port_no)].connected) pad_windows_rumble(pad_host(port_no), lo, hi);
 #endif
 
 #if PAD_BACKEND_SDL2

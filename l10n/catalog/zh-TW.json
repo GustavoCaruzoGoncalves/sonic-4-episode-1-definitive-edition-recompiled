@@ -185,5 +185,7 @@
  "trophy.bronze": "銅盃",
  "trophy.silver": "銀盃",
  "trophy.gold": "金盃",
- "trophy.platinum": "白金盃"
+ "trophy.platinum": "白金盃",
+ "motion.none": "找不到動作感應器",
+ "motion.none_help": "特殊關卡已設為使用動作感應器。若要用按鍵遊玩，請在設定中變更。"
 }

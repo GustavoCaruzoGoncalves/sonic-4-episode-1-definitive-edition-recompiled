@@ -217,6 +217,17 @@ fn input_card(input: &mut InputConfig, ui: &mut egui::Ui) -> bool {
         layout::choice(ui, "enter_btn", w, &mut input.enter_button, current, options)
     });
     #[cfg(target_os = "android")]
+    {
+        use crate::config::MotionSource;
+        ui.add_space(6.0);
+        let hint = i18n::t("motion.source_hint");
+        changed |= layout::field(ui, &i18n::t("motion.source"), Some(&hint), 120.0, |ui, w| {
+            let current = input.motion_source.label();
+            let options = MotionSource::ALL.map(|m| (m, m.label(), true));
+            layout::choice(ui, "motion_source", w, &mut input.motion_source, current, options)
+        });
+    }
+    #[cfg(target_os = "android")]
     if layout::button(ui, i18n::t("audio.touch_controls")).clicked() {
         crate::platform::android::open_touch_controls();
     }

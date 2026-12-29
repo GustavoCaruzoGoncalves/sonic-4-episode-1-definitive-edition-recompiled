@@ -118,7 +118,7 @@ static int s_data_fresh[PAD_MAX_HOST_PORTS];
 /* The last packet each port gave the game. "No change" makes the game keep it, so whatever
  * differs from it is a change, wherever it came from: the end of a touch is not in the host
  * state, and without this the game went on with the direction held (cellPadGetData). */
-typedef struct { u16 digital; u8 lx, ly, rx, ry, given; } PadGiven;
+typedef struct { u16 digital; u8 lx, ly, rx, ry, given; u16 motion[4]; } PadGiven;
 static PadGiven s_given[PAD_MAX_HOST_PORTS];
 #endif
 /* Guest draws in the last presented frame, published by the RSX backend;
@@ -909,6 +909,7 @@ static unsigned long long pad_now_ms(void)
 #ifndef __SWITCH__     /* nx_input.cpp does this there */
 #include "glyph_pads.h"    /* runtime/common/glyphs */
 #endif
+#include "motion_pads.h"   /* runtime/common/motion */
 
 static void pad_poll_backend(void)
 {
@@ -1064,13 +1065,13 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
     }
     if (s_port_setting[port_no]) {
         /* XInput has no gyro and digital buttons only. The packet below is the
-         * measured default report (buttons and sticks). Pressure and sensor
-         * axes stay out of it; stopping here ended the frame loop before the
-         * scene draws were captured. */
+         * measured default report (buttons and sticks). Pressure
+         * stays out of it; stopping here ended the frame loop before the scene
+         * draws were captured. The motion axes are those of motion_pads.h. */
         static int said;
         if (!said) {
             said = 1;
-            fprintf(stderr, "[cellPad] GetData port %u setting 0x%X: measured default packet, pressure and sensor axes not reported\n",
+            fprintf(stderr, "[cellPad] GetData port %u setting 0x%X: measured default packet, pressure not reported\n",
                     port_no, s_port_setting[port_no]);
         }
     }
@@ -1364,9 +1365,10 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
         }
     }
 #endif
-    const PadGiven give = { digital, lx, ly, rx, ry, 1 };
+    PadGiven give = { digital, lx, ly, rx, ry, 1, { 0 } };
+    motion_pad_words(port_no, give.motion);
     const PadGiven* had = &s_given[port_no];
-    if (!had->given || had->digital != digital || had->lx != lx || had->ly != ly || had->rx != rx || had->ry != ry)
+    if (!had->given || memcmp(had->motion, give.motion, sizeof give.motion) || had->digital != digital || had->lx != lx || had->ly != ly || had->rx != rx || had->ry != ry)
         fresh = 1;
     const u16 buttons[8] = {0, 0x74, digital & 255, digital >> 8, rx, ry, lx, ly};
     if (fresh && (digital & 0xFFFFu))
@@ -1376,6 +1378,7 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
     if (fresh) {
         for (unsigned i = 0; i < 8; ++i) vm_write16(address + 4 + i * 2, buttons[i]);
         for (unsigned i = 8; i < 20; ++i) vm_write16(address + 4 + i * 2, 0);
+        for (unsigned i = 0; i < 4; ++i) vm_write16(address + 4 + (CELL_PAD_BTN_OFFSET_SENSOR_X + i) * 2, give.motion[i]);
         s_data_fresh[port_no] = 0;
         s_given[port_no] = give;
     }
@@ -1687,11 +1690,7 @@ skip_inject: ;
 
     /* Sensor data (only meaningful if SENSOR_ON) */
     if (setting & CELL_PAD_SETTING_SENSOR_ON) {
-        /* Default sensor values: accelerometer at rest (512 = 1g center) */
-        data->button[CELL_PAD_BTN_OFFSET_SENSOR_X] = 512;
-        data->button[CELL_PAD_BTN_OFFSET_SENSOR_Y] = 399; /* gravity */
-        data->button[CELL_PAD_BTN_OFFSET_SENSOR_Z] = 512;
-        data->button[CELL_PAD_BTN_OFFSET_SENSOR_G] = 512;
+        motion_pad_words(port_no, &data->button[CELL_PAD_BTN_OFFSET_SENSOR_X]);
     }
     }  /* end connected block */
 

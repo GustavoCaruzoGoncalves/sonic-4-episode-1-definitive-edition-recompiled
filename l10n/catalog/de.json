@@ -3,5 +3,7 @@
  "trophy.bronze": "BRONZE",
  "trophy.silver": "SILBER",
  "trophy.gold": "GOLD",
- "trophy.platinum": "PLATIN"
+ "trophy.platinum": "PLATIN",
+ "motion.none": "Kein Bewegungssensor gefunden",
+ "motion.none_help": "Die Spezial-Stage ist darauf eingestellt. Für die Tasten bitte unter Hilfe & Optionen, Einstellungen ändern."
 }

@@ -24,7 +24,7 @@ under the licence of the file they modify.
 | [ps3recomp](https://github.com/sp00nznet/ps3recomp) by Ned Heller / sp00nznet | **Direct code, adapted** (vendored and modified) | MIT | `runtime/*/ps3-native/external/ps3recomp` |
 | [glslang](https://github.com/KhronosGroup/glslang) | **Direct code** (statically linked, unmodified) | BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0; GPL-3.0 with the Bison exception for the parser skeleton | both runtimes |
 | [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) | **Unmodified DLL** (`spirv-cross-c-shared.dll`, shipped next to the Windows runtime) | Apache-2.0 | Windows runtime |
-| [SDL 2](https://github.com/libsdl-org/SDL) | **Direct code** (`libSDL2.so` and its Java glue, unmodified) | Zlib | Android APK, `android/app/src/main/java/org/libsdl/app` |
+| [SDL 2](https://github.com/libsdl-org/SDL) | **Direct code** (`libSDL2.so` and its Java glue, unmodified) | Zlib | Android APK, `android/app/src/main/java/org/libsdl/app`; Windows runtime (statically linked, game controllers only) |
 | [Xelu's Free Controllers & Keyboard Prompts](https://thoseawesomeguys.com/prompts/) by Nicolae (Xelu) Berbece, with the 256 px exports of [haaldor/Xelu_prompts_SVG](https://github.com/haaldor/Xelu_prompts_SVG) | **Images, adapted** (resized and packed) | CC0-1.0 | button icons: `assets/controller-glyphs/`, `runtime/common/glyphs/glyph_pack.inc`, `android/app/src/main/res/raw/pad_*.png` |
 | [Input Prompts](https://kenney.nl/assets/input-prompts) by Kenney | **Images, adapted** (Joy-Con SL/SR) | CC0-1.0 | same files |
 | [SDL 2 controller list](https://github.com/libsdl-org/SDL) by Valve Corporation | **Data, adapted** (controller ids) | Zlib | `runtime/common/glyphs/glyph_devices.inc` |
@@ -86,6 +86,7 @@ under the licence of the file they modify.
 - Version 2.32.8. Licence: Zlib, Copyright (C) 1997-2025 Sam Lantinga. The Java
   sources in `android/app/src/main/java/org/libsdl/app/` are unmodified copies from
   SDL's `android-project`; the licence is next to them in `LICENSE-SDL2.txt`.
+- The Windows runtime links the same version statically, with only its controller code (`runtime/common/motion/Motion.cmake`).
 
 ### Nintendo Switch version
 

@@ -3,5 +3,7 @@
  "trophy.bronze": "BRONZE",
  "trophy.silver": "ARGENT",
  "trophy.gold": "OR",
- "trophy.platinum": "PLATINE"
+ "trophy.platinum": "PLATINE",
+ "motion.none": "Aucun capteur de mouvement",
+ "motion.none_help": "Le stage spécial est réglé pour l'utiliser. Pour jouer avec les touches, changez-le dans Aide et options."
 }

@@ -42,7 +42,7 @@ fn nothing_is_missing_or_empty() {
     for id in &used {
         assert!(index.contains_key(id), "{id} is drawn but not in index.json");
     }
-    for id in index.keys().filter(|i| !i.starts_with("trophy.")) {
+    for id in index.keys().filter(|i| !catalog::runtime_text(i)) {
         assert!(used.contains(id), "{id} is never drawn");
     }
     for (lang, texts) in all() {
@@ -52,7 +52,7 @@ fn nothing_is_missing_or_empty() {
             assert!(!t.contains("  ") && !t.contains('\u{fffd}'), "{lang}: {id}");
         }
         let must: Vec<&String> =
-            index.keys().filter(|i| REDRAWN.contains(&lang) || i.starts_with("trophy.")).collect();
+            index.keys().filter(|i| REDRAWN.contains(&lang) || catalog::runtime_text(i)).collect();
         let missing: Vec<_> = must.iter().filter(|i| !texts.contains_key(**i)).collect();
         assert!(missing.is_empty(), "{lang}: missing {missing:?}");
     }

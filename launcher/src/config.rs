@@ -158,6 +158,33 @@ impl EnterButton {
     }
 }
 
+/// Android has two that can tilt the game: the device itself and the controller connected to it.
+/// The one not chosen still serves when the other has no sensor. Read by `MotionSensors.java`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum MotionSource {
+    #[default]
+    Controller,
+    Device,
+}
+
+impl MotionSource {
+    pub const ALL: [Self; 2] = [Self::Controller, Self::Device];
+
+    pub fn env_value(self) -> &'static str {
+        match self {
+            Self::Controller => "controller",
+            Self::Device => "device",
+        }
+    }
+
+    pub fn label(self) -> String {
+        crate::i18n::t(match self {
+            Self::Controller => "motion.controller",
+            Self::Device => "motion.device",
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ps3VideoResolution {
     Auto,
@@ -780,6 +807,7 @@ pub struct InputConfig {
     pub keyboard_enabled: bool, // false -> PAD_NO_KEYBOARD=1
     pub enter_button: EnterButton,
     pub selected_controller_slot: u32, // 0..3 for test display
+    pub motion_source: MotionSource,   // Android: SONIC4_MOTION_SOURCE
     pub gameplay: crate::gameplay::GameplayConfig,
 }
 
@@ -789,6 +817,7 @@ impl Default for InputConfig {
             keyboard_enabled: true,
             enter_button: EnterButton::Cross,
             selected_controller_slot: 0,
+            motion_source: MotionSource::Controller,
             gameplay: Default::default(),
         }
     }

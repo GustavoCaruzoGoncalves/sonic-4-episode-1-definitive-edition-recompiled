@@ -25,7 +25,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Elf,
     [string]$BuildDir,
-    # Optional folder with llvm\, cmake\, ninja.exe, vulkan-sdk\<ver>\, glslang-*-install\, python313\
+    # Optional folder with llvm\, cmake\, ninja.exe, vulkan-sdk\<ver>\, glslang-*-install\, SDL2-*\, python313\
     [string]$Toolchain,
     [string]$Python,
     [int]$Jobs = 0,
@@ -70,6 +70,10 @@ if (-not $AotOnly) {
     $VulkanSdk = if ($env:VULKAN_SDK) { $env:VULKAN_SDK } else { First-Dir 'vulkan-sdk\*' }
     if (-not $VulkanSdk -or -not (Test-Path (Join-Path $VulkanSdk 'Include\vulkan\vulkan.h'))) {
         throw 'Vulkan SDK headers not found: set VULKAN_SDK or pass -Toolchain'
+    }
+    $Sdl2Source = if ($env:SDL2_SOURCE) { $env:SDL2_SOURCE } else { First-Dir 'SDL2-*' }
+    if (-not $Sdl2Source -or -not (Test-Path (Join-Path $Sdl2Source 'include\SDL.h'))) {
+        throw 'SDL 2 source tree not found (set SDL2_SOURCE): the controllers with motion sensors need it.'
     }
     $GlslangPrefix = if ($env:GLSLANG_INSTALL_DIR) { $env:GLSLANG_INSTALL_DIR } else { First-Dir 'glslang-*-install' }
     if (-not $GlslangPrefix -or -not (Test-Path (Join-Path $GlslangPrefix 'lib\cmake\glslang'))) {
@@ -150,6 +154,7 @@ $cfg = @(
     '-DPS3RECOMP_BUILD_TESTS=OFF',
     "-DPS3RECOMP_VULKAN_INCLUDE_DIR=$(Join-Path $VulkanSdk 'Include')",
     "-Dglslang_DIR=$(Join-Path $GlslangPrefix 'lib\cmake\glslang')",
+    "-DSONIC4_SDL2_SOURCE=$Sdl2Source",
     "-DPS3_NATIVE_RECOMP_DIR=$Boot",
     "-DPS3_NATIVE_SPU_DIR=$SpuAot"
 )

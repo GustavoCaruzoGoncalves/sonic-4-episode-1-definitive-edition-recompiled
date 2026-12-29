@@ -70,6 +70,7 @@ public class Sonic4Activity extends SDLActivity {
     }
 
     private int displayHz = 60, voteHz = 60;
+    private MotionSensors motion;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -84,6 +85,7 @@ public class Sonic4Activity extends SDLActivity {
         SessionTracker.start(this);
         listenForStop();
         overlay = new PerfOverlay(this, (ViewGroup) getContentView());
+        motion = new MotionSensors(this);
         reportCutout();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         applyImmersive();
@@ -138,6 +140,7 @@ public class Sonic4Activity extends SDLActivity {
     /** Back opens a menu; the game itself would swallow the key. Gamepads keep theirs. */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.isFromSource(InputDevice.SOURCE_GAMEPAD)) padUsed(event.getDeviceId());
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
                 && !event.isFromSource(InputDevice.SOURCE_GAMEPAD)
                 && !event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
@@ -145,6 +148,16 @@ public class Sonic4Activity extends SDLActivity {
             return true;
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (event.isFromSource(InputDevice.SOURCE_JOYSTICK)) padUsed(event.getDeviceId());
+        return super.dispatchGenericMotionEvent(event);
+    }
+
+    private void padUsed(int deviceId) {
+        if (motion != null && deviceId >= 0) motion.used(deviceId);
     }
 
     @Override
@@ -244,6 +257,7 @@ public class Sonic4Activity extends SDLActivity {
         applyImmersive();
         applyDisplayMode();
         if (sControlsView != null) sControlsView.invalidate();
+        if (motion != null) motion.resume();
         if (overlay != null) {
             overlay.updateInsets();   // the buttons may have been moved
             overlay.resume();
@@ -263,6 +277,7 @@ public class Sonic4Activity extends SDLActivity {
             sControlsView.releaseAll();
             sControlsView.saveConfig();
         }
+        if (motion != null) motion.pause();
         if (overlay != null) overlay.pause();
         super.onPause();
     }
@@ -274,6 +289,7 @@ public class Sonic4Activity extends SDLActivity {
         if (stopReceiver != null) unregisterReceiver(stopReceiver);
         if (powerReceiver != null) unregisterReceiver(powerReceiver);
         if (overlay != null) overlay.close();
+        if (motion != null) motion.close();
         if (menu != null) menu.dismiss();
         super.onDestroy();
         if (finishing) Process.killProcess(Process.myPid());

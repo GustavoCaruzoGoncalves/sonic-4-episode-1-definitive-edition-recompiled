@@ -185,5 +185,7 @@
  "trophy.bronze": "BRONS",
  "trophy.silver": "ZILVER",
  "trophy.gold": "GOUD",
- "trophy.platinum": "PLATINA"
+ "trophy.platinum": "PLATINA",
+ "motion.none": "Geen bewegingssensor gevonden",
+ "motion.none_help": "Het speciale level is ingesteld op de sensor. Wijzig dit bij de instellingen van het spel om met knoppen te spelen."
 }

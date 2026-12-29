@@ -24,6 +24,11 @@ pub fn index() -> BTreeMap<String, Source> {
         .collect()
 }
 
+/// Texts the runtime draws itself, with the font of the language, instead of a texture.
+pub fn runtime_text(id: &str) -> bool {
+    id.starts_with("trophy.") || id.starts_with("motion.")
+}
+
 pub fn texts(lang: &str) -> Option<BTreeMap<String, String>> {
     macro_rules! load {
         ($($l:literal),*) => {

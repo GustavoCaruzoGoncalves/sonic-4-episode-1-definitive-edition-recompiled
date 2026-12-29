@@ -13,6 +13,7 @@ enum {
 typedef struct TrophyOverlayNotice {
     int trophy_id;
     int grade;
+    int message;            /* not a trophy: the runtime's own notice, its text is in trophy_text.h */
     char name[128];
     char detail[256];
     /* Optional English fallback used ONLY by the software bitmap overlay when

@@ -3,5 +3,7 @@
  "trophy.bronze": "BRONZE",
  "trophy.silver": "SILVER",
  "trophy.gold": "GOLD",
- "trophy.platinum": "PLATINUM"
+ "trophy.platinum": "PLATINUM",
+ "motion.none": "No motion sensor found",
+ "motion.none_help": "The Special Stage is set to use one. To play with the buttons, change it in Help & Options, Settings."
 }

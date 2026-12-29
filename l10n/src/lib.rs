@@ -162,7 +162,7 @@ fn base_env(lang: &str, cache: &Path) -> Result<Vec<(&'static str, String)>, Str
     let rows: String = catalog::texts(lang)
         .unwrap_or_default()
         .iter()
-        .filter(|(k, _)| k.starts_with("trophy."))
+        .filter(|(k, _)| catalog::runtime_text(k))
         .map(|(k, v)| format!("{k}\t{v}\n"))
         .collect();
     write_if_changed(&table, rows.as_bytes())?;

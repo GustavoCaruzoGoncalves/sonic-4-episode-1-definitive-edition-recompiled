@@ -5,7 +5,7 @@
 #   scripts/build-windows-runtime.sh [--elf EBOOT.elf] [--build-dir DIR] [--jobs N]
 #
 # Needs clang, lld-link and llvm-rc, plus a tools folder (TOOLS_DIR) with msvc/, windows-sdk/,
-# vulkan-sdk/ and glslang-src/. CLANG and CLANG_INCLUDE choose the compiler.
+# vulkan-sdk/, glslang-src/ and SDL2-2.32.8/ (or SDL2_SOURCE). CLANG and CLANG_INCLUDE choose the compiler.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,6 +35,8 @@ CLANG="${CLANG:-$(newest "$HOME"/Android/Sdk/ndk/*/toolchains/llvm/prebuilt/linu
 LLD="$(command -v lld-link)" || die "lld-link not found"
 [[ -d "$MSVC/include" && -d "$SDK_INC/um" && -d "$SDK_LIB/um/x64" ]] || die "MSVC or Windows SDK missing in $TOOLS_DIR"
 [[ -f "$VULKAN_SDK/Include/vulkan/vulkan.h" ]] || die "Vulkan SDK for Windows missing in $TOOLS_DIR"
+SDL2_SOURCE="${SDL2_SOURCE:-$TOOLS_DIR/SDL2-2.32.8}"
+[[ -f "$SDL2_SOURCE/include/SDL.h" ]] || die "SDL 2 source tree not found (set SDL2_SOURCE)"
 [[ -f "$ELF" ]] || die "game ELF not found: $ELF"
 
 NATIVE="$REPO_DIR/runtime/windows/ps3-native"
@@ -160,6 +162,7 @@ cmake -G Ninja -S "$NATIVE" -B "$BUILD_DIR/native" -DCMAKE_TOOLCHAIN_FILE="$SYS/
     -DPS3RECOMP_RSX_VULKAN=ON -DPS3RECOMP_RSX_OPENGL=ON -DPS3RECOMP_ATRAC_LGPL=OFF \
     -DPS3RECOMP_FIBER_BACKEND=ucontext -DPS3RECOMP_BUILD_TESTS=OFF \
     -DPS3RECOMP_VULKAN_INCLUDE_DIR="$VULKAN_SDK/Include" -Dglslang_DIR="$SYS/glslang/lib/cmake/glslang" \
+    -DSONIC4_SDL2_SOURCE="$SDL2_SOURCE" \
     -DPS3_NATIVE_RECOMP_DIR="$BUILD_DIR/boot" -DPS3_NATIVE_SPU_DIR="$BUILD_DIR/spu/aot"
 ninja -C "$BUILD_DIR/native" -j "$JOBS" ps3-native-module
 

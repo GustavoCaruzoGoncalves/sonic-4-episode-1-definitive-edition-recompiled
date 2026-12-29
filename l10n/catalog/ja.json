@@ -37,5 +37,7 @@
  "trophy.bronze": "ブロンズ",
  "trophy.silver": "シルバー",
  "trophy.gold": "ゴールド",
- "trophy.platinum": "プラチナ"
+ "trophy.platinum": "プラチナ",
+ "motion.none": "モーションセンサーが見つかりません",
+ "motion.none_help": "スペシャルステージの操作がモーションセンサーになっています。ボタンで遊ぶには設定で変更してください。"
 }

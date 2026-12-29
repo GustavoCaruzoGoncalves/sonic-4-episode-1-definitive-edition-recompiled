@@ -59,6 +59,7 @@ const MANAGED: &[&str] = &[
     "PS3RECOMP_AUDIO_EXPERIMENTAL_DOWNMIXER1",
     "PS3_ENTER_BUTTON",
     "PAD_NO_KEYBOARD",
+    "SONIC4_MOTION_SOURCE",
     "SONIC4_DROP_DASH",
     "SONIC4_PEEL_OUT",
     "SONIC4_SUPER_MUSIC",
@@ -205,6 +206,7 @@ fn entries(s: &Settings) -> Vec<(&'static str, String)> {
     if !s.input.keyboard_enabled {
         out.push(("PAD_NO_KEYBOARD", "1".into()));
     }
+    out.push(("SONIC4_MOTION_SOURCE", s.input.motion_source.env_value().into()));
     out.extend(s.input.gameplay.variables().into_iter().map(|(k, v)| (k, v.to_string())));
     if let Some(path) = s.trophy_supplement {
         out.push(("SONIC4_TROPHY_SUPPLEMENTARY", path.to_string_lossy().into_owned()));
