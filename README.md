@@ -1,26 +1,72 @@
-# Sonic 4 Recompiled
+<p align="center">
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="docs/readme/assets/banner.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled: no emulator, just speed. Windows, Linux, Android and Nintendo Switch"></a>
+</p>
+
+<h1 align="center">Sonic 4 Recompiled</h1>
+
+<p align="center"><b>Sonic the Hedgehog 4: Episode I (PS3) as a native game for Windows, Linux, Android and Nintendo Switch, from your own copy.</b><br>
+An unofficial, fan-made recompilation.</p>
+
+<p align="center">
+  <a href="https://recomplauncher.com/game/sonic-4-episode-1-definitive-edition-recompiled"><img src="docs/readme/assets/recomplauncher-badge.svg" width="313" height="56" alt="Get it on RecompLauncher"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-1746d6?style=for-the-badge&labelColor=0a1e78"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img alt="Linux x86-64" src="https://img.shields.io/badge/Linux-x86--64-1746d6?style=for-the-badge&labelColor=0a1e78&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img alt="Android ARM64" src="https://img.shields.io/badge/Android-ARM64-1746d6?style=for-the-badge&labelColor=0a1e78&logo=android&logoColor=white"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img alt="Switch homebrew" src="https://img.shields.io/badge/Switch-homebrew-e11d2e?style=for-the-badge&labelColor=0a1e78"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled?label=release&color=ffcc28&style=flat-square&labelColor=0a1e78"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/total?color=ffcc28&style=flat-square&labelColor=0a1e78"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled?color=ffcc28&style=flat-square&labelColor=0a1e78"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/issues"><img alt="Issues" src="https://img.shields.io/github/issues/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled?color=ffcc28&style=flat-square&labelColor=0a1e78"></a>
+  <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-ffcc28?style=flat-square&labelColor=0a1e78"></a>
+</p>
+
+<p align="center">
+  <b><a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest">Download</a></b> ·
+  <b><a href="#installation">Installing</a></b> ·
+  <b><a href="CHANGELOG.md">What is new</a></b> ·
+  <b><a href="DEVELOPMENT_STATUS.md">Status</a></b> ·
+  <b><a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/issues/new">Report a problem</a></b> ·
+  <b><a href="BUILDING.md">Build from source</a></b>
+</p>
+
+<div align="center">
 
 **English** · [Português (Brasil)](docs/readme/README.pt-BR.md) · [Português (Portugal)](docs/readme/README.pt-PT.md) · [Español](docs/readme/README.es.md) · [Français](docs/readme/README.fr.md) · [Deutsch](docs/readme/README.de.md) · [Italiano](docs/readme/README.it.md) · [Nederlands](docs/readme/README.nl.md) · [Polski](docs/readme/README.pl.md) · [Русский](docs/readme/README.ru.md) · [Українська](docs/readme/README.uk.md) · [Türkçe](docs/readme/README.tr.md) · [日本語](docs/readme/README.ja.md) · [한국어](docs/readme/README.ko.md) · [简体中文](docs/readme/README.zh-CN.md) · [繁體中文](docs/readme/README.zh-TW.md)
 
-An unofficial, fan-made native recompilation of **Sonic the Hedgehog 4: Episode I**
-(PlayStation 3, EU, `NPEB00153`) for **Windows x64**, **Linux x86-64**, **Android ARM64** and, as homebrew, **Nintendo Switch**.
+</div>
 
-> **Version 1.0.1**, corrections and performance for the first stable release. What is new:
-> [CHANGELOG.md](CHANGELOG.md). What was tested, and what was not:
-> [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+<p align="center"><img src="docs/readme/assets/rings.svg" width="900" alt=""></p>
 
-This project **contains no game files, assets or PlayStation 3 keys**.
-To play you need your own legal copy: the PSN `.pkg` and its `.rap` licence.
-Import asks only for those two files, together in a ZIP or separately.
-[docs/KEYS.md](docs/KEYS.md) explains why the package still needs platform
-material, and that no user `.keys` file is requested.
+> [!IMPORTANT]
+> **Bring your own game.** This project contains no game files, no game assets and no PlayStation 3 keys. You need your own legal copy
+> of the EU edition (`NPEB00153`): the PSN `.pkg` and its `.rap` licence. The import asks for those two files only, together in
+> a ZIP or separately ([why](docs/KEYS.md)).
 
-Not affiliated with, endorsed by or sponsored by SEGA, Sonic Team or Sony
-Interactive Entertainment.
+## The zones
 
-Release packaging follows the same care used by projects such as
-[Project Vekta](https://github.com/gustavomorinaga/project-vekta): one release,
-clear install instructions, and no proprietary files.
+Recorded from the Linux version, with the game's own graphics.
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/readme/assets/splash-hill.webp" width="440" alt="Sonic runs through Splash Hill Zone"><br><b>Splash Hill Zone</b></td>
+    <td align="center" width="50%"><img src="docs/readme/assets/casino-street.webp" width="440" alt="A Spin Dash up the ramps of Casino Street Zone"><br><b>Casino Street Zone</b></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/readme/assets/lost-labyrinth.webp" width="440" alt="Sonic among the ruins of Lost Labyrinth Zone"><br><b>Lost Labyrinth Zone</b></td>
+    <td align="center"><img src="docs/readme/assets/mad-gear.webp" width="440" alt="Sonic jumps over the giant cogs of Mad Gear Zone"><br><b>Mad Gear Zone</b></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/readme/assets/special-stage.webp" width="440" alt="Sonic inside the turning maze of the Special Stage"><br><b>Special Stage</b></td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/readme/assets/rings.svg" width="900" alt=""></p>
 
 ## Features
 
@@ -39,25 +85,18 @@ clear install instructions, and no proprietary files.
 
 The platforms have the same features, apart from a few tied to the hardware; see the table in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
-## What it is
+## The launcher
 
-The game's PowerPC (PPU) and SPU code is translated ahead of time to C/C++ and
-linked against a native runtime (Vulkan or OpenGL, audio, input, saves). There is
-no emulator and no JIT at run time.
+One program imports your copy, sets the game up, keeps it up to date and starts it, with the same screens on every platform.
 
-| Component | Path |
-|---|---|
-| Launcher (all platforms) | `launcher/`; entry points in `android/launcher` and `launcher/switch` |
-| Game translation | `l10n/` |
-| Online client | `online-client/`, `server/contracts/` |
-| Code shared by the runtimes | `runtime/common/` |
-| PKG + RAP preparation | `prep/` |
-| Windows runtime | `runtime/windows/` |
-| Linux runtime | `runtime/linux/` |
-| Android runtime | `runtime/android/` |
-| Nintendo Switch runtime | `runtime/switch/` |
-| Android app | `android/` |
-| Packaging | `packaging/`, `scripts/package-linux.sh`, `scripts/package-windows.sh` |
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/readme/assets/launcher-home.jpg" width="440" alt="First page of the launcher, with the Play button and the synced progress"><br>Play, with your progress synced</td>
+    <td align="center" width="50%"><img src="docs/readme/assets/launcher-achievements.jpg" width="440" alt="Achievements page of the launcher"><br>The 12 original achievements</td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/readme/assets/rings.svg" width="900" alt=""></p>
 
 ## Requirements
 
@@ -74,6 +113,12 @@ sources. Later imports reuse the local cache.
 
 Everything is in one release: [**download the latest version**](https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest).
 The release includes `SHA256SUMS.txt`.
+
+### RecompLauncher
+
+<a href="https://recomplauncher.com/game/sonic-4-episode-1-definitive-edition-recompiled"><img src="docs/readme/assets/recomplauncher-badge.svg" width="313" height="56" alt="Get it on RecompLauncher"></a>
+
+RecompLauncher installs the game, asks for your `.pkg` and `.rap`, and keeps it updated. Details: [docs/RECOMPLAUNCHER.md](docs/RECOMPLAUNCHER.md).
 
 ### Windows
 
@@ -104,7 +149,14 @@ The release includes `SHA256SUMS.txt`.
 
 Full guides: [docs/INSTALL.md](docs/INSTALL.md), [docs/UPDATE.md](docs/UPDATE.md) and [docs/RECOMPLAUNCHER.md](docs/RECOMPLAUNCHER.md).
 
-## Package formats
+### Then play
+
+1. Open the launcher and import a ZIP with the PKG and the RAP, or the two files separately.
+2. Wait for the preparation.
+3. Press **Play**. Gotta go fast!
+
+<details>
+<summary><b>Which package is for whom, and where your data stays</b></summary>
 
 | Format | When to use | Personal data |
 |---|---|---|
@@ -115,14 +167,7 @@ Full guides: [docs/INSTALL.md](docs/INSTALL.md), [docs/UPDATE.md](docs/UPDATE.md
 | Android APK | Install on the device | App data remains when updating with the same signature |
 | Switch ZIP | Copy to the SD card | In `/switch/Sonic4Recompiled/game`, kept when you copy a new version over it |
 
-## How to play
-
-1. Install or extract the package for your platform.
-2. Open the launcher.
-3. Import a ZIP with PKG + RAP, or the two files separately.
-4. Wait for preparation and press **Play**.
-
-Languages of the launcher and of the game: English, Português (Brasil), Português (Portugal), Español, Français, Deutsch, Italiano, 日本語, 한국어, 简体中文, 繁體中文, Русский, Nederlands, Polski, Türkçe, Українська.
+</details>
 
 ## Known issues
 
@@ -136,6 +181,33 @@ Languages of the launcher and of the game: English, Português (Brasil), Portugu
 - The Windows ZIP, the Linux tar.gz and the Switch version of 1.0.0 cannot update by themselves: download the new one. Saves stay.
 - `.deb`/`.rpm` updates ask for system authorization.
 - On Android, a different signing key blocks the update; the app does not uninstall the previous version.
+
+<p align="center"><img src="docs/readme/assets/rings.svg" width="900" alt=""></p>
+
+## How it works
+
+The game's PowerPC (PPU) and SPU code is translated ahead of time to C/C++ and
+linked against a native runtime (Vulkan or OpenGL, audio, input, saves). There is
+no emulator and no JIT at run time.
+
+<details>
+<summary><b>Where each part is in this repository</b></summary>
+
+| Component | Path |
+|---|---|
+| Launcher (all platforms) | `launcher/`; entry points in `android/launcher` and `launcher/switch` |
+| Game translation | `l10n/` |
+| Online client | `online-client/`, `server/contracts/` |
+| Code shared by the runtimes | `runtime/common/` |
+| PKG + RAP preparation | `prep/` |
+| Windows runtime | `runtime/windows/` |
+| Linux runtime | `runtime/linux/` |
+| Android runtime | `runtime/android/` |
+| Nintendo Switch runtime | `runtime/switch/` |
+| Android app | `android/` |
+| Packaging | `packaging/`, `scripts/package-linux.sh`, `scripts/package-windows.sh` |
+
+</details>
 
 ## Building
 
@@ -153,3 +225,9 @@ components keep their own licences in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTIC
 
 "Sonic the Hedgehog" and "SEGA" are trademarks of SEGA Corporation. "PlayStation"
 and "PS3" are trademarks of Sony Interactive Entertainment.
+
+The pictures and videos on this page show the game running; the game, its characters and its art belong to SEGA. The RecompLauncher badge
+belongs to RecompLauncher and is used as its [press kit](https://recomplauncher.com/press) asks.
+
+This project is not affiliated with, endorsed by or sponsored by SEGA, Sonic Team or Sony Interactive Entertainment. Its release
+packaging follows the same care as [Project Vekta](https://github.com/gustavomorinaga/project-vekta).

@@ -1,12 +1,39 @@
-# Sonic 4 Recompiled
+<p align="center">
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
+</p>
+
+<h1 align="center">Sonic 4 Recompiled</h1>
+
+<p align="center">
+  <a href="https://recomplauncher.com/game/sonic-4-episode-1-definitive-edition-recompiled"><img src="assets/recomplauncher-badge.svg" width="313" height="56" alt="Get it on RecompLauncher"></a>
+</p>
+
+<div align="center">
 
 [English](../../README.md) · [Português (Brasil)](README.pt-BR.md) · [Português (Portugal)](README.pt-PT.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · **Polski** · [Русский](README.ru.md) · [Українська](README.uk.md) · [Türkçe](README.tr.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+
+</div>
+
+<p align="center"><img src="assets/rings.svg" width="900" alt=""></p>
 
 Nieoficjalna, stworzona przez fanów natywna rekompilacja **Sonic the Hedgehog 4: Episode I** (PlayStation 3, wersja europejska, `NPEB00153`) na **Windows**, **Linux**, **Android** i **Nintendo Switch** (homebrew).
 
 Projekt **nie zawiera plików gry ani kluczy PlayStation 3**. Aby grać, potrzebujesz własnej legalnej kopii: pliku `.pkg` z PSN i licencji `.rap`.
 
 Projekt nie jest powiązany z firmami SEGA, Sonic Team ani Sony Interactive Entertainment.
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/splash-hill.webp" width="440" alt="Splash Hill Zone"><br><b>Splash Hill Zone</b></td>
+    <td align="center" width="50%"><img src="assets/casino-street.webp" width="440" alt="Casino Street Zone"><br><b>Casino Street Zone</b></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/lost-labyrinth.webp" width="440" alt="Lost Labyrinth Zone"><br><b>Lost Labyrinth Zone</b></td>
+    <td align="center" width="50%"><img src="assets/mad-gear.webp" width="440" alt="Mad Gear Zone"><br><b>Mad Gear Zone</b></td>
+  </tr>
+</table>
+
+<p align="center"><img src="assets/rings.svg" width="900" alt=""></p>
 
 ## Co oferuje
 

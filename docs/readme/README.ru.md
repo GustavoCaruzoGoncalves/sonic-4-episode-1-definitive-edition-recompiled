@@ -1,12 +1,39 @@
-# Sonic 4 Recompiled
+<p align="center">
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
+</p>
+
+<h1 align="center">Sonic 4 Recompiled</h1>
+
+<p align="center">
+  <a href="https://recomplauncher.com/game/sonic-4-episode-1-definitive-edition-recompiled"><img src="assets/recomplauncher-badge.svg" width="313" height="56" alt="Get it on RecompLauncher"></a>
+</p>
+
+<div align="center">
 
 [English](../../README.md) · [Português (Brasil)](README.pt-BR.md) · [Português (Portugal)](README.pt-PT.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · **Русский** · [Українська](README.uk.md) · [Türkçe](README.tr.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+
+</div>
+
+<p align="center"><img src="assets/rings.svg" width="900" alt=""></p>
 
 Неофициальная нативная рекомпиляция **Sonic the Hedgehog 4: Episode I** (PlayStation 3, европейская версия, `NPEB00153`), сделанная фанатами, для **Windows**, **Linux**, **Android** и **Nintendo Switch** (homebrew).
 
 Проект **не содержит файлов игры и ключей PlayStation 3**. Чтобы играть, нужна ваша собственная легальная копия: файл `.pkg` из PSN и лицензия `.rap`.
 
 Проект не связан с SEGA, Sonic Team и Sony Interactive Entertainment.
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/splash-hill.webp" width="440" alt="Splash Hill Zone"><br><b>Splash Hill Zone</b></td>
+    <td align="center" width="50%"><img src="assets/casino-street.webp" width="440" alt="Casino Street Zone"><br><b>Casino Street Zone</b></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/lost-labyrinth.webp" width="440" alt="Lost Labyrinth Zone"><br><b>Lost Labyrinth Zone</b></td>
+    <td align="center" width="50%"><img src="assets/mad-gear.webp" width="440" alt="Mad Gear Zone"><br><b>Mad Gear Zone</b></td>
+  </tr>
+</table>
+
+<p align="center"><img src="assets/rings.svg" width="900" alt=""></p>
 
 ## Возможности
 
