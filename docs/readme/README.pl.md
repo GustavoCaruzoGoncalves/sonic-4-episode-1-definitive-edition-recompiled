@@ -1,0 +1,55 @@
+# Sonic 4 Recompiled
+
+[English](../../README.md) · [Português (Brasil)](README.pt-BR.md) · [Português (Portugal)](README.pt-PT.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · **Polski** · [Русский](README.ru.md) · [Українська](README.uk.md) · [Türkçe](README.tr.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+
+Nieoficjalna, stworzona przez fanów natywna rekompilacja **Sonic the Hedgehog 4: Episode I** (PlayStation 3, wersja europejska, `NPEB00153`) na **Windows**, **Linux**, **Android** i **Nintendo Switch** (homebrew).
+
+Projekt **nie zawiera plików gry ani kluczy PlayStation 3**. Aby grać, potrzebujesz własnej legalnej kopii: pliku `.pkg` z PSN i licencji `.rap`.
+
+Projekt nie jest powiązany z firmami SEGA, Sonic Team ani Sony Interactive Entertainment.
+
+## Co oferuje
+
+- Launcher i gra w 16 językach.
+- Rozdzielczość, filtry, limit FPS i ekran ultrapanoramiczny do 32:9 albo automatyczne ustawienia dla twojego urządzenia.
+- Ikony używanego kontrolera, konfigurowalne przyciski, panel wydajności oraz sterowanie dotykowe na Androidzie i Switchu.
+- 12 oryginalnych trofeów z powiadomieniami na ekranie.
+- Opcjonalne konto online: synchronizacja postępów i menu rankingów z gry.
+- Drop Dash, Peel Out i wybór muzyki Super Sonica, wszystko opcjonalnie.
+
+## Instalacja
+
+Pobierz plik dla swojej platformy ze strony wydań: [Releases](https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest)
+
+### Windows
+
+Pobierz `Setup` i uruchom go albo rozpakuj ZIP `Portable` i otwórz `Sonic4RecompLauncher.exe`. Jeśli Windows o to poprosi, zainstaluj VC++ Redistributable x64.
+
+### Linux
+
+Najprościej użyć `AppImage`: nadaj mu prawo wykonywania i otwórz. Jest też `.deb` (Debian, Ubuntu, Mint), `.rpm` (Fedora) i przenośny `tar.gz`.
+
+### Android
+
+Otwórz APK na urządzeniu i zezwól na instalację z tego źródła. Wymaga Androida 10 lub nowszego, ARM64 i Vulkana.
+
+### Nintendo Switch (homebrew)
+
+Potrzebna jest konsola, która już uruchamia homebrew. Rozpakuj ZIP, skopiuj folder `switch` na kartę SD i otwórz **Sonic 4 Launcher** z pełną pamięcią (przytrzymaj R, otwierając grę), nie przez Album.
+
+## Pierwsze uruchomienie
+
+1. Otwórz launcher.
+2. Zaimportuj ZIP z PKG i RAP albo oba pliki osobno. Pierwszy import wymaga internetu.
+3. Poczekaj na koniec przygotowania.
+4. Naciśnij **Graj**.
+
+## Ograniczenia
+
+- Działa tylko wersja europejska (`NPEB00153`).
+- Wersję dla Windows sprawdzono w Wine, nie na komputerze z Windows.
+- Prostsze telefony nie osiągają 60 FPS.
+- Na Switchu sprawdzono tylko pierwszy model (V1).
+- Tłumaczeń, których nie miała oryginalna gra, nie sprawdzili rodzimi użytkownicy języka.
+
+Pełny plik README z większą liczbą szczegółów jest po angielsku: [README.md](../../README.md)

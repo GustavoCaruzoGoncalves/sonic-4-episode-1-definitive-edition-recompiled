@@ -80,7 +80,7 @@ first model (V1) was tested.
 
 The game may not take you back to the launcher when it closes: open it again.
 
-To update, copy the new `switch` folder over the old one. To uninstall, delete
+To update, use the Updates page of the launcher, or copy the new `switch` folder over the old one. To uninstall, delete
 `/switch/Sonic4Recompiled`; the saves are in `game/gamedata` inside it.
 
 ## Import

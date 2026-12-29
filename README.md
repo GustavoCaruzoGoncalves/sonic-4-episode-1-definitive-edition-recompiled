@@ -1,5 +1,7 @@
 # Sonic 4 Recompiled
 
+**English** · [Português (Brasil)](docs/readme/README.pt-BR.md) · [Português (Portugal)](docs/readme/README.pt-PT.md) · [Español](docs/readme/README.es.md) · [Français](docs/readme/README.fr.md) · [Deutsch](docs/readme/README.de.md) · [Italiano](docs/readme/README.it.md) · [Nederlands](docs/readme/README.nl.md) · [Polski](docs/readme/README.pl.md) · [Русский](docs/readme/README.ru.md) · [Українська](docs/readme/README.uk.md) · [Türkçe](docs/readme/README.tr.md) · [日本語](docs/readme/README.ja.md) · [한국어](docs/readme/README.ko.md) · [简体中文](docs/readme/README.zh-CN.md) · [繁體中文](docs/readme/README.zh-TW.md)
+
 An unofficial, fan-made native recompilation of **Sonic the Hedgehog 4: Episode I**
 (PlayStation 3, EU, `NPEB00153`) for **Windows x64**, **Linux x86-64**, **Android ARM64** and, as homebrew, **Nintendo Switch**.
 
@@ -27,13 +29,14 @@ clear install instructions, and no proprietary files.
 - Resolution, anti-aliasing, anisotropic filter, aspect ratio up to 32:9 and frame limits, or automatic
   settings chosen by measuring your device.
 - Game speed fixed at 59.94 steps per second, whatever the frame rate.
-- Button icons of the controller you hold, a performance overlay, and touch controls on Android and Switch.
+- Button icons of the controller you hold, button remapping, dead zone, sensitivity and vibration settings,
+  a performance overlay, and touch controls on Android and Switch.
 - The 12 original achievements, with notifications.
 - An optional online account: progress sync, reviews, comments and the game's own Leaderboards menu.
 - *Recomp Options* in the game's own Help & Options: the launcher's settings [inside the game](docs/RECOMP_OPTIONS.md).
 - The optional Drop Dash and Peel Out, and the choice to keep the stage music as Super Sonic.
 
-Not every feature exists on every platform; see the table in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+The platforms have the same features, apart from a few tied to the hardware; see the table in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 ## What it is
 
@@ -66,31 +69,37 @@ no emulator and no JIT at run time.
 The first import needs a network connection to fetch the public RPCS3 `key_vault`
 sources. Later imports reuse the local cache.
 
-## Download
+## Installation
 
-All platforms are in one release, on the [Releases](../../releases) page.
-
-### Linux
-
-- `Sonic4-Recompiled-Linux-x86_64-Portable-v1.0.0.tar.gz` — portable
-- `Sonic4-Recompiled-Linux-x86_64-v1.0.0.AppImage` — portable, simpler to run
-- `Sonic4-Recompiled-Linux-x86_64-v1.0.0.deb` — Debian, Ubuntu, Linux Mint
-- `Sonic4-Recompiled-Linux-x86_64-v1.0.0.rpm` — Fedora and compatible distributions
+Everything is in one release: [**download the latest version**](https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest).
+The release includes `SHA256SUMS.txt`.
 
 ### Windows
 
-- `Sonic4-Recompiled-Windows-x64-Portable-v1.0.0.zip` — portable
-- `Sonic4-Recompiled-Windows-x64-Setup-v1.0.0.exe` — per-user installer
+1. Download `Sonic4-Recompiled-Windows-x64-Setup-v1.0.0.exe` and run it. It installs for your user only.
+   To play without installing, extract `Sonic4-Recompiled-Windows-x64-Portable-v1.0.0.zip` to a folder instead.
+2. Open **Sonic 4 Recompiled** from the Start menu, or `Sonic4RecompLauncher.exe` in the folder.
+3. If Windows says that a DLL is missing, install the [VC++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+
+### Linux
+
+- **Any distribution**: download `Sonic4-Recompiled-Linux-x86_64-v1.0.0.AppImage`, then
+  `chmod +x Sonic4-Recompiled-Linux-x86_64-v1.0.0.AppImage` and open it.
+- **Debian, Ubuntu, Linux Mint**: `sudo apt install ./Sonic4-Recompiled-Linux-x86_64-v1.0.0.deb`
+- **Fedora**: `sudo dnf install ./Sonic4-Recompiled-Linux-x86_64-v1.0.0.rpm`
+- **Portable**: extract `Sonic4-Recompiled-Linux-x86_64-Portable-v1.0.0.tar.gz` and open the launcher in it.
 
 ### Android
 
-- `Sonic4-Recompiled-Android-ARM64-v1.0.0.apk`
+1. Download `Sonic4-Recompiled-Android-ARM64-v1.0.0.apk` on the device and open it.
+2. Allow the browser or file manager to install apps when Android asks.
 
 ### Nintendo Switch (homebrew)
 
-- `Sonic4-Recompiled-Nintendo-Switch-v1.0.0.zip` — copy its `switch` folder to the SD card
-
-The release includes `SHA256SUMS.txt`.
+1. Extract `Sonic4-Recompiled-Nintendo-Switch-v1.0.0.zip`.
+2. Copy its `switch` folder to the root of the SD card.
+3. Open the Homebrew Menu with full memory: hold R while opening any game, not from the Album.
+4. Open **Sonic 4 Launcher**. `sonic4-game.nro`, beside it, is the game that the launcher opens.
 
 Full guides: [docs/INSTALL.md](docs/INSTALL.md), [docs/UPDATE.md](docs/UPDATE.md) and [docs/RECOMPLAUNCHER.md](docs/RECOMPLAUNCHER.md).
 
@@ -120,7 +129,7 @@ Languages of the launcher and of the game: English, Português (Brasil), Portugu
 - The first import needs a network connection.
 - The Windows build was tested under Wine, not on a Windows PC.
 - Cheaper phones run below 60 FPS; Mali graphics chips were not tested.
-- On the Switch, the Leaderboards menu inside the game is not connected; the rankings are in the launcher, under Online. The launcher tells you about a new version, but you copy it to the SD card yourself.
+- On the Switch, graphics are tuned for the console and the picture is always 16:9. The Leaderboards menu opens there, but its list and sending a result were not tested with an account.
 - The translations to languages the original game did not have were not reviewed by native speakers.
 - Online features use a server run by the project, not PSN. Playing offline needs no account.
 - `.deb`/`.rpm` updates ask for system authorization.

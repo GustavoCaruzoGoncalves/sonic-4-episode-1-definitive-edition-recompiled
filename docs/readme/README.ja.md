@@ -1,0 +1,55 @@
+# Sonic 4 Recompiled
+
+[English](../../README.md) · [Português (Brasil)](README.pt-BR.md) · [Português (Portugal)](README.pt-PT.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Русский](README.ru.md) · [Українська](README.uk.md) · [Türkçe](README.tr.md) · **日本語** · [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+
+**Sonic the Hedgehog 4: Episode I**（PlayStation 3 欧州版 `NPEB00153`）を **Windows**、**Linux**、**Android**、**Nintendo Switch**（homebrew）向けにファンが制作した、非公式のネイティブ再コンパイルです。
+
+このプロジェクトには**ゲームのファイルも PlayStation 3 の鍵も含まれていません**。遊ぶには、ご自身の正規コピー（PSN の `.pkg` とライセンス `.rap`）が必要です。
+
+SEGA、ソニックチーム、ソニー・インタラクティブエンタテインメントとは関係ありません。
+
+## 特長
+
+- ランチャーもゲームも16言語に対応。
+- 解像度、フィルター、FPS 上限、最大 32:9 のウルトラワイド。機器に合わせた自動設定もあります。
+- 使用中のコントローラーのボタン表示、ボタン割り当て、パフォーマンス表示、Android と Switch のタッチ操作。
+- オリジナルの12個のトロフィーと画面通知。
+- 任意のオンラインアカウント：進行状況の同期と、ゲーム内のランキングメニュー。
+- Drop Dash、Peel Out、スーパーソニックの音楽の選択（すべて任意）。
+
+## インストール
+
+リリースページからお使いの環境のファイルをダウンロードしてください： [Releases](https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest)
+
+### Windows
+
+`Setup` を実行するか、`Portable` の ZIP を展開して `Sonic4RecompLauncher.exe` を開きます。Windows に求められたら VC++ Redistributable x64 を入れてください。
+
+### Linux
+
+`AppImage` が最も簡単です。実行権限を付けて開きます。`.deb`（Debian、Ubuntu、Mint）、`.rpm`（Fedora）、ポータブル版 `tar.gz` もあります。
+
+### Android
+
+端末で APK を開き、この提供元からのインストールを許可します。Android 10 以降、ARM64、Vulkan が必要です。
+
+### Nintendo Switch (homebrew)
+
+すでに homebrew が動く本体が必要です。ZIP を展開し、`switch` フォルダーを SD カードにコピーして、**Sonic 4 Launcher** をフルメモリ（ゲーム起動時に R を押し続ける）で開きます。アルバムからは開かないでください。
+
+## はじめて使うとき
+
+1. ランチャーを開きます。
+2. PKG と RAP の入った ZIP、または2つのファイルを個別に取り込みます。初回はインターネットが必要です。
+3. 準備が終わるまで待ちます。
+4. **プレイ** を押します。
+
+## 制限事項
+
+- 動作するのは欧州版（`NPEB00153`）だけです。
+- Windows 版は Wine で確認しました。Windows の PC では未確認です。
+- 性能の低いスマートフォンでは 60 FPS に届きません。
+- Switch は初期モデル（V1）だけで確認しました。
+- オリジナルになかった翻訳は、母語話者による確認を受けていません。
+
+詳しい README は英語です: [README.md](../../README.md)

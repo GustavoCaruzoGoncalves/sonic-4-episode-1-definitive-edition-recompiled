@@ -1,0 +1,55 @@
+# Sonic 4 Recompiled
+
+[English](../../README.md) · [Português (Brasil)](README.pt-BR.md) · [Português (Portugal)](README.pt-PT.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Italiano](README.it.md) · [Nederlands](README.nl.md) · [Polski](README.pl.md) · [Русский](README.ru.md) · [Українська](README.uk.md) · [Türkçe](README.tr.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **简体中文** · [繁體中文](README.zh-TW.md)
+
+由爱好者制作的 **Sonic the Hedgehog 4: Episode I**（PlayStation 3 欧版 `NPEB00153`）非官方原生重编译版，支持 **Windows**、**Linux**、**Android** 和 **Nintendo Switch**（homebrew）。
+
+本项目**不包含任何游戏文件或 PlayStation 3 密钥**。游玩需要您自己的合法副本：PSN 的 `.pkg` 及其 `.rap` 许可证。
+
+与 SEGA、Sonic Team 或 Sony Interactive Entertainment 无关。
+
+## 功能
+
+- 启动器和游戏支持 16 种语言。
+- 分辨率、滤镜、帧率上限、最高 32:9 超宽屏，或根据您的设备自动设置。
+- 显示您所用手柄的按键图标、自定义按键、性能面板，以及 Android 和 Switch 上的触控操作。
+- 原版的 12 个奖杯，并在屏幕上提示。
+- 可选的在线账号：同步进度，并可使用游戏自带的排行榜菜单。
+- Drop Dash、Peel Out 以及超级索尼克音乐的选择，全部可选。
+
+## 安装方法
+
+在发布页面下载适合您平台的文件： [Releases](https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest)
+
+### Windows
+
+下载 `Setup` 并运行，或解压 `Portable` ZIP 并打开 `Sonic4RecompLauncher.exe`。如 Windows 提示，请安装 VC++ Redistributable x64。
+
+### Linux
+
+`AppImage` 最简单：赋予执行权限后打开即可。另有 `.deb`（Debian、Ubuntu、Mint）、`.rpm`（Fedora）和便携版 `tar.gz`。
+
+### Android
+
+在设备上打开 APK，并允许从此来源安装。需要 Android 10 或更高版本、ARM64 和 Vulkan。
+
+### Nintendo Switch (homebrew)
+
+需要一台已能运行 homebrew 的主机。解压 ZIP，将 `switch` 文件夹复制到 SD 卡，并以完整内存模式（打开游戏时按住 R）启动 **Sonic 4 Launcher**，不要从相册启动。
+
+## 首次使用
+
+1. 打开启动器。
+2. 导入包含 PKG 和 RAP 的 ZIP，或分别导入两个文件。首次导入需要联网。
+3. 等待准备完成。
+4. 按下**开始游戏**。
+
+## 限制
+
+- 仅支持欧版（`NPEB00153`）。
+- Windows 版在 Wine 下测试，未在 Windows 电脑上测试。
+- 性能较低的手机达不到 60 FPS。
+- Switch 仅测试了初代机型（V1）。
+- 原版游戏没有的翻译未经母语者审校。
+
+更详细的完整 README 为英文: [README.md](../../README.md)
