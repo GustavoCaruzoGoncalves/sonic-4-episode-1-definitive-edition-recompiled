@@ -621,6 +621,9 @@ rsx_vc_key rsx_vc_mix(rsx_vc_key k, u64 v)
  * that, anything not used this frame or the last. */
 #define VC_AGE_OLD     30u
 #define VC_AGE_MIN     2u
+/* Entries dropped at a time. Dropping every old one at once held the render
+ * thread for 13 ms when the cache first filled. */
+#define VC_EVICT_BATCH 64u
 
 typedef struct {
     u32 handle;
@@ -660,6 +663,7 @@ struct rsx_vertex_cache {
     u8* live;
     u32* entry_free;
     u32 n_entry_free;
+    u32 evict_at;            /* where the next eviction walk goes on */
     u32* slots;              /* 2 * VC_MAX_ENTRIES; entry index + 1, 0 empty */
     u32 slot_mask;
 
@@ -853,14 +857,20 @@ static void vc_evict(rsx_vertex_cache* c, u32 ei, u64 completed)
     c->n_deferred++;
 }
 
-static u32 vc_evict_older(rsx_vertex_cache* c, u64 frame, u32 age, u64 completed)
+/* Drop up to VC_EVICT_BATCH entries of that age. `left` counts the entries
+ * still to look at, so repeated calls end after one walk over all of them. */
+static u32 vc_evict_older(rsx_vertex_cache* c, u64 frame, u32 age, u64 completed, u32* left)
 {
     u32 n = 0;
-    for (u32 i = 0; i < VC_MAX_ENTRIES; i++)
+    while (*left && n < VC_EVICT_BATCH) {
+        const u32 i = c->evict_at;
+        c->evict_at = (i + 1u) % VC_MAX_ENTRIES;
+        --*left;
         if (c->live[i] && frame >= c->entries[i].last_frame + age) {
             vc_evict(c, i, completed);
             n++;
         }
+    }
     return n;
 }
 
@@ -968,9 +978,11 @@ rsx_vc_entry* rsx_vc_insert(rsx_vertex_cache* c, rsx_vc_key key, u32 bytes,
     if (!ok && c->last_failed_scan_frame != frame) {
         static const u32 ages[2] = { VC_AGE_OLD, VC_AGE_MIN };
         for (u32 a = 0; a < 2 && !ok; a++) {
-            if (!vc_evict_older(c, frame, ages[a], completed)) continue;
-            vc_reclaim(c, completed);
-            ok = c->n_entry_free && vc_alloc(c, order, &ci, &g);
+            u32 left = VC_MAX_ENTRIES;
+            while (!ok && vc_evict_older(c, frame, ages[a], completed, &left)) {
+                vc_reclaim(c, completed);
+                ok = c->n_entry_free && vc_alloc(c, order, &ci, &g);
+            }
         }
         /* Nothing more can be had until the frame changes: do not scan
          * every entry again on each miss of this frame. */

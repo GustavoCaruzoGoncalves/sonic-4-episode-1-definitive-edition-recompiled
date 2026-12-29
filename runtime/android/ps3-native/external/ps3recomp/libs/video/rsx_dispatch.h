@@ -159,6 +159,13 @@ void rsx_dispatch_seed_transform_constants(rsx_dispatch* rsx, const u32* words, 
 
 /* Dispatch one register write. */
 void rsx_dispatch_method(rsx_dispatch* rsx, u32 method, u32 arg);
+/* A run of consecutive methods (big-endian words) in one go: the same state, write counts included, as
+ * rsx_dispatch_method on each word. Constant and program uploads are copied in blocks; the game writes the
+ * number of the first constant and the constants as one run, from 0x1EFC. Methods that do more than keep
+ * their value go to `other`, in their place. *const_blocks gets one bit for every 32 constants written.
+ * Returns 0, with nothing done, for a run it does not take. */
+int  rsx_dispatch_run(rsx_dispatch* rsx, u32 method, const u8* be_words, u32 count, u32* const_blocks,
+                      void (*other)(u32 method, u32 arg));
 /* Bulk fast-paths for contiguous big-endian VP constant / microcode bursts.
  * Returns 1 if handled, 0 to fall back to per-word dispatch. */
 int  rsx_dispatch_vp_run(rsx_dispatch* rsx, u32 method, u32 type, const u8* be_words, u32 count);

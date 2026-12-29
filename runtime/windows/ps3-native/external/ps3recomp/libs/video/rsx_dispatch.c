@@ -311,6 +311,69 @@ static void vtx_const_fold(rsx_dispatch* rsx, u32 m, u32 arg)
     }
 }
 
+static inline u32 run_word(const u8* p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
+enum { RUN_STORE, RUN_CONST, RUN_OTHER, RUN_PROGRAM };
+static const u8* run_kinds(void)
+{
+    static u8 kind[0x2000 / 4];
+    static int ready;
+    if (!ready) {
+        /* Vertex values, draws, textures and attributes; the clear; vertex values. */
+        static const u16 other[][2] = { { 0x0A80, 0x0B80 }, { 0x1500, 0x1600 }, { 0x1800, 0x1D00 },
+                                        { M_CLEAR_BUFFERS, M_CLEAR_BUFFERS + 4 }, { 0x1E40, 0x1E80 } };
+        for (u32 i = 0; i < sizeof other / sizeof *other; i++)
+            for (u32 m = other[i][0]; m < other[i][1]; m += 4) kind[m >> 2] = RUN_OTHER;
+        for (u32 i = 0; i < 32; i++) {
+            kind[(M_VP_UPLOAD_CONST >> 2) + i] = RUN_CONST;
+            kind[(M_VP_UPLOAD_INST >> 2) + i] = RUN_PROGRAM;
+        }
+        ready = getenv("RSX_CONST_LOG") ? -1 : 1;     /* that log is written word by word */
+    }
+    return ready > 0 ? kind : NULL;
+}
+
+int rsx_dispatch_run(rsx_dispatch* rsx, u32 method, const u8* be_words, u32 count, u32* const_blocks,
+                     void (*other)(u32 method, u32 arg))
+{
+    const u8* const kind = run_kinds();
+    u32 idx = (method & 0x1FFCu) >> 2;
+    if (!kind || !count || idx + count > 0x2000u / 4) return 0;
+    for (u32 i = 0; i < count;) {
+        const u32 k = kind[idx];
+        if (k == RUN_STORE) {
+            rsx->seen[idx]++;
+            rsx->regs[idx] = run_word(be_words + i * 4u);
+            i++; idx++;
+            continue;
+        }
+        if (k != RUN_OTHER) {
+            const int constants = k == RUN_CONST;
+            const u32 at = idx - ((constants ? M_VP_UPLOAD_CONST : M_VP_UPLOAD_INST) >> 2);
+            u32* const load = &rsx->regs[(constants ? M_VP_UPLOAD_CONST_ID : M_VP_UPLOAD_FROM_ID) >> 2];
+            const u32 slots = constants ? RSX_DSP_NUM_CONSTANTS : RSX_DSP_VP_WORDS / 4u;
+            const u32 n = 32u - at < count - i ? 32u - at : count - i;
+            const u32 slot = *load + (constants ? at / 4u : 0u);
+            if (!((at | n) & 3u) && *load < slots && slot + n / 4u <= slots) {
+                u32* const out = (constants ? &rsx->constants[0][0] : rsx->vp) + slot * 4u;
+                for (u32 j = 0; j < n; j++) {
+                    const u32 v = run_word(be_words + (i + j) * 4u);
+                    rsx->seen[idx + j]++;
+                    rsx->regs[idx + j] = v;
+                    out[j] = v;
+                }
+                if (constants) *const_blocks |= (2u << ((slot + n / 4u - 1u) >> 5)) - (1u << (slot >> 5));
+                else *load += n / 4u;          /* moves on after every four words; constants do not */
+                i += n; idx += n;
+                continue;
+            }
+            if (constants) *const_blocks = 0xFFFFFFFFu;
+        }
+        other(idx << 2, run_word(be_words + i * 4u));
+        i++; idx++;
+    }
+    return 1;
+}
+
 void rsx_dispatch_method(rsx_dispatch* rsx, u32 method, u32 arg)
 {
     method &= 0xFFFFC;

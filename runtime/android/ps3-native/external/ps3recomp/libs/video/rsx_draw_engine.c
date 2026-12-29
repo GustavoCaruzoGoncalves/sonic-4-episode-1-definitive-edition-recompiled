@@ -173,6 +173,7 @@ typedef struct {
     u16 stable_checks;          /* consecutive frames with unchanged sparse hash */
     int rewritten;              /* guest bytes rewritten by the engine itself */
     u32 glyph;                  /* glyph_epoch() it shows, 0: not a button picture */
+    u32 shoulders;              /* L1 or R1 is on it: glyph_shoulders_shown() */
 
 } eng_texture;
 
@@ -1616,7 +1617,7 @@ static u32 eng_texture_upload(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
 {
     rsx_tex_level lv[RSX_MAX_TEXTURE_LEVELS];
     const u32 nlv = rsx_texture_mip_chain(fmt, w, h, levels, pitch, lv);
-    s_glyph_upload = 0;
+    s_glyph_upload = s_glyph_shoulders = 0;
     if (!nlv || !lv[0].tl.face_bytes) return 0;
     /* A volume: every slice of every level decoded and uploaded on its own.
      * inFAMOUS 2's occlusion volumes read an 8x8x8 cone LUT; uploaded as its
@@ -1753,6 +1754,7 @@ static u32 eng_texture_slot(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
                 g.be->texture_release(g.be->user, e->handle);
                 e->handle = fresh;
                 e->glyph = s_glyph_upload;
+                e->shoulders = s_glyph_shoulders;
             }
         }
         const u32 hash_cadence = (rsx_draw_engine_texhash_cadence && !e->rewritten && location == 0u && span > ENG_TEXHASH_SMALL && e->stable_checks >= 4u) ? 4u : 1u;
@@ -1797,6 +1799,7 @@ static u32 eng_texture_slot(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
                     e->handle = fresh;
                     e->levels = levels;
                     e->glyph = s_glyph_upload;
+                    e->shoulders = s_glyph_shoulders;
                 }
                 if (fresh) e->content_hash = hash;
             } else if (readable && e->stable_checks < 64u) {
@@ -1804,6 +1807,7 @@ static u32 eng_texture_slot(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
             }
         }
         e->last_use_serial = ++g.texture_use_serial;
+        if (e->shoulders) glyph_shoulders_shown();
         return e->handle;
     }
 
@@ -1833,6 +1837,8 @@ static u32 eng_texture_slot(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
     e.handle = eng_texture_upload(location, offset, fmt, w, h, levels, pitch,
                                   cube, remap, depth, 0u);
     e.glyph = s_glyph_upload;
+    e.shoulders = s_glyph_shoulders;
+    if (e.shoulders) glyph_shoulders_shown();
     if (e.handle && evicted) g.be->texture_release(g.be->user, evicted);
     if (e.handle || !evicted) g.textures[index] = e;
     return e.handle;
@@ -2263,6 +2269,16 @@ u64 rsx_draw_engine_test_texture_decodes(void) { return s_texture_decodes; }
  * SIZE1 word. Keep this pure decode across draws; guest content, aliases,
  * uploads and bindings are still checked at every normal consumption point.
  * All writes to these registers enter through rsx_draw_engine_method. */
+/* PS3RECOMP_RSX_FIFO_RUN=0: commands word by word and all constants copied for every draw, as before. */
+int rsx_draw_engine_runs(void)
+{
+    static int on = -1;
+    if (on < 0) { const char* e = getenv("PS3RECOMP_RSX_FIFO_RUN"); on = !(e && *e == '0'); }
+    return on;
+}
+/* The constants written since the last copy to vp_cb, one bit for every 32. */
+static u32 s_const_blocks = 0xFFFFFFFFu;
+
 static void eng_texture_decode_invalidate(u32 method, u32 arg)
 {
     u32 unit;
@@ -4137,7 +4153,9 @@ static void eng_point_row(float row[RSX_VP_POINT_SIZE_ROW_FLOATS])
  * reading its indices one by one. The second key (vkey) adds those bytes and
  * finds the converted copy. */
 
-#define ENG_VC_CHUNK_BYTES (32u << 20)
+/* Clearing a new chunk holds the render thread: 32 MB took 10 to 12 ms on a small processor, in the
+ * middle of a stage. */
+#define ENG_VC_CHUNK_BYTES (8u << 20)
 
 /* Draws whose vertex range is this much larger than what they use (sparse
  * indices into a big buffer), plus ENG_VC_SPAN_MIN_BYTES, are not cached:
@@ -4581,7 +4599,11 @@ static void sink_end(void* user, const rsx_dispatch* r)
     /* The transform constant block, then the viewport epilogue. */
     const float W = sf.clip_w ? (float)sf.clip_w : (float)g.width;
     const float H = sf.clip_h ? (float)sf.clip_h : (float)g.height;
-    memcpy(g.vp_cb, g.rsx.constants, RSX_DSP_NUM_CONSTANTS * 16u);
+    for (u32 m = rsx_draw_engine_runs() ? s_const_blocks & 0xFFFFu : 0xFFFFu; m; m &= m - 1u) {
+        const u32 b = (u32)__builtin_ctz(m);
+        memcpy(g.vp_cb + b * 512u, g.rsx.constants[b * 32u], 512u);
+    }
+    s_const_blocks = 0;
     memcpy(g.vp_cb + RSX_DSP_NUM_CONSTANTS * 16u, xf, sizeof xf);
     {
         float ps[RSX_VP_POINT_SIZE_ROW_FLOATS];
@@ -5073,6 +5095,7 @@ int rsx_draw_engine_init(u32 width, u32 height)
     sink.immediate_vertex = sink_immediate_vertex;
     sink.flip             = sink_flip;
     rsx_dispatch_init(&g.rsx, &sink);
+    s_const_blocks = 0xFFFFFFFFu;
     g.decoded_textures_valid = 0;
     g.opt_wcb = gfx_flag("PS3RECOMP_RSX_WCB");
     g.opt_rcb = gfx_flag("PS3RECOMP_RSX_RCB");
@@ -5258,6 +5281,7 @@ void rsx_draw_engine_method(u32 method, u32 arg)
      * (0xE9xx, 0xEBxx) encode the subchannel bits as part of the address;
      * preserve them with the wider mask. */
     u32 m = (method >= 0xE000u) ? (method & 0xFFFCu) : (method & 0x1FFCu);
+    if (m >= 0x1F00u && m < 0x1F80u) s_const_blocks = 0xFFFFFFFFu;
     eng_texture_decode_invalidate(m, arg);
     rsx_dispatch_method(&g.rsx, m, arg);
     if (prof) eng_prof_add(method, eng_prof_now() - t0);
@@ -5274,6 +5298,12 @@ static inline u32 eng_rd_be32(const u8* p)
 #endif
 }
 
+static void eng_run_other(u32 method, u32 arg)
+{
+    eng_texture_decode_invalidate(method, arg);
+    rsx_dispatch_method(&g.rsx, method, arg);
+}
+
 void rsx_draw_engine_method_run(u32 subch, u32 method, u32 type, const u8* be_words, u32 count)
 {
     if (!g.ready || eng_prof_on()) {
@@ -5283,6 +5313,10 @@ void rsx_draw_engine_method_run(u32 subch, u32 method, u32 type, const u8* be_wo
         }
         return;
     }
+    if (type == 0 && rsx_draw_engine_runs() &&
+        rsx_dispatch_run(&g.rsx, method, be_words, count, &s_const_blocks, eng_run_other))
+        return;
+    if (method + count * 4u > 0x1F00u) s_const_blocks = 0xFFFFFFFFu;
     if (rsx_dispatch_vp_run(&g.rsx, method, type, be_words, count))
         return;
     const u32 m0 = method & 0x1FFCu;

@@ -2574,13 +2574,21 @@ static int gcm_word_diag(void)
     if (on < 0)
         on = (getenv("GCM_SUBCH7") || getenv("GCM_OBJDBG") || getenv("GCM_SUBCH_GATE") || getenv("GCM_WORD_STATS") ||
               getenv("GCM_VAL_WATCH") || getenv("GCM_METHOD_HIST") || getenv("RSX_LIVE_FEED_DBG") ||
-              rsx_live_draw_enabled() || rsx_draw_engine_enabled()) ? 1 : 0;
+              rsx_live_draw_enabled() || (rsx_draw_engine_enabled() && !rsx_draw_engine_runs())) ? 1 : 0;
     return on;
 }
 
 /* One data word for the 3D engine (subchannel 0, or 1 unless GCM_SUBCH1_2D),
  * plus the methods whose answer the walker writes itself. `end_off`: the IO
  * offset just past the command the word belongs to. */
+static void gcm_3d_method(rsx_state* st, u32 m, u32 v, int legacy_state_live, u32 end_off);
+/* May a run of methods m0..m1 hold one that gcm_3d_method answers (0x50, 0x104, 0x180, 0x1A4, 0x1A8, 0x1800,
+ * 0x1D6C..0x1D74)? */
+static inline int gcm_run_has_effect(u32 m0, u32 m1)
+{
+    return !(m0 >= 0x1D78u || (m0 >= 0x1804u && m1 < 0x1D6Cu) || (m0 >= 0x1ACu && m1 < 0x1800u));
+}
+
 static void gcm_3d_method(rsx_state* st, u32 m, u32 v, int legacy_state_live, u32 end_off)
 {
     extern u32 g_rsx_last_reference;
@@ -3342,6 +3350,17 @@ static void gcm_rsx_process_fifo_unlocked(void)
             if (!wdiag && count && (subch == 0 || (subch == 1 && !s1_2d)) &&
                 ((s_fifo_getoff + 4) >> 20) == ((s_fifo_getoff + count * 4) >> 20)) {
                 const u32 dea = gcm_io2ea(s_fifo_getoff + 4);
+                if (dea && rsx_draw_engine_enabled()) {
+                    const u32 end_off = s_fifo_getoff + 4 + count * 4;
+                    const u32 m0 = method & 0x1FFCu, m1 = type == 0 ? m0 + (count - 1) * 4 : m0;
+                    rsx_draw_engine_method_run(subch, method, type, vm_base + dea, count);
+                    if (legacy_state_live || m1 > 0x1FFCu || gcm_run_has_effect(m0, m1))
+                        for (u32 i = 0; i < count; i++)
+                            gcm_3d_method(&s_state, type == 0 ? method + i * 4 : method,
+                                          vm_read32(dea + i * 4), legacy_state_live, end_off);
+                    s_fifo_getoff = end_off;
+                    continue;
+                }
                 if (dea) {
                     if (type == 0 && rsx_process_vp_run(&s_state, method, vm_base + dea, count)) {
                         s_fifo_getoff += 4 + count * 4;
@@ -3472,7 +3491,7 @@ static void gcm_rsx_process_fifo_unlocked(void)
                  * which is the macOS path under PS3RECOMP_RSX_ENGINE=dispatch.
                  * It wants the raw method with its subchannel bits for the
                  * same reason the live engine does, and masks them itself. */
-                if (wdiag) { static int eng = -1;
+                { static int eng = -1;
                   if (eng < 0) eng = rsx_draw_engine_enabled();
                   if (eng && gcm_subchannel_is_3d(subch, m, vm_read32(dea)))
                       rsx_draw_engine_method((subch << 13) | m, vm_read32(dea)); }

@@ -5,6 +5,8 @@ from pathlib import Path
 VULKAN = [
     # The table of the backend may go to a thread of its own (nx_record_thread.h).
     ("int rsx_vulkan_backend_init(u32 width, u32 height, const char* title)\n{\n", "#include \"nx_record_thread.h\"\nint rsx_vulkan_backend_init(u32 width, u32 height, const char* title)\n{\n"),
+    # Slower on this GPU: the branch costs more than the bones it leaves out.
+    ("if (!vk_switch_on(\"PS3RECOMP_VK_SKIP_BONES\", &on) || !at", "if (1 || !at"),
     ("    rsx_draw_engine_set_backend(&s_vk_engine_backend);\n", "    rsx_draw_engine_set_backend(nxr_backend(&s_vk_engine_backend));\n"),
     # The touch controls and the performance overlay are drawn here; Android draws them in Java.
     (".imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT,\n        .imageSharingMode", ".imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,\n        .imageSharingMode"),
@@ -136,7 +138,9 @@ void rsx_draw_engine_method_run(u32 subch, u32 method, u32 type, const u8* be_wo
 """),
 ]
 ENGINE += [
-    ("    memcpy(g.vp_cb, g.rsx.constants, RSX_DSP_NUM_CONSTANTS * 16u);\n", "    nx_constants_copy(g.vp_cb, &g.rsx);\n"),
+    # In place of the block copy and the runs of commands of the Android tree.
+    ("    for (u32 m = rsx_draw_engine_runs() ? s_const_blocks & 0xFFFFu : 0xFFFFu; m; m &= m - 1u) {\n        const u32 b = (u32)__builtin_ctz(m);\n        memcpy(g.vp_cb + b * 512u, g.rsx.constants[b * 32u], 512u);\n    }\n", "    nx_constants_copy(g.vp_cb, &g.rsx);\n"),
+    ("const char* e = getenv(\"PS3RECOMP_RSX_FIFO_RUN\"); on = !(e && *e == '0');", "on = 0;"),
     ("    eng_texture_decode_invalidate(m, arg);\n    rsx_dispatch_method(&g.rsx, m, arg);\n    if (prof)", "    if (m - 0x1F00u < 0x80u) { s_nx_const_unknown = 1; s_nx_const_changed = ~0u; }\n    eng_texture_decode_invalidate(m, arg);\n    rsx_dispatch_method(&g.rsx, m, arg);\n    if (prof)"),
     ("    g.vp_cb = (u8*)calloc(1, ENG_VP_CB_BYTES);\n", "    s_nx_const_changed = ~0u;\n    g.vp_cb = (u8*)calloc(1, ENG_VP_CB_BYTES);\n"),
 ]
@@ -271,7 +275,7 @@ VULKAN_SETS = [
     ("        VK_LOG(\"draw batching: %llu draws in %llu submissions\\n\", s_eb.draws, s_eb.flushes);", "        VK_LOG(\"draw batching: %llu draws in %llu submissions, %llu descriptor sets\\n\", s_eb.draws, s_eb.flushes, (unsigned long long)s_nx_sets_made);"),
 ]
 
-# With patches/copy-swap.patch too: the copy it draws later needs the positions of its constants.
+# The full-screen copy that is drawn later (PS3RECOMP_VK_COPY_SWAP) needs the positions of its constants.
 SWAP_SETS = [
     ("    VkDescriptorSet set;\n    VkBuffer vbuf, ibuf;\n", "    VkDescriptorSet set;\n    uint32_t dyn[2];\n    VkBuffer vbuf, ibuf;\n"),
     ("s_swap.pipe = pipe; s_swap.set = set;", "s_swap.pipe = pipe; s_swap.set = set; s_swap.dyn[0] = dyn[0]; s_swap.dyn[1] = dyn[1];"),
@@ -295,16 +299,6 @@ SCHEDULER = [
     ("    for (auto& t:threads) if (t.wait_key==key", "    for (auto& t:nx_used) if (t.wait_key==key"),
 ]
 
-# Found by the Android renderer's picture test and Vulkan's validation; after copy-swap.patch.
-SWAP_ORDER = [
-    ("    vk_eng_transition(cb, s, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);\n    pvkCmdCopyImage(cb, d->im.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,\n                    s->im.img,",
-     """    if (s->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {    /* a clear or a copy wrote it last: no layout change, but an order */
-        const VkMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT };
-        pvkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &b, 0, NULL, 0, NULL);
-    }
-    vk_eng_transition(cb, s, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);\n    pvkCmdCopyImage(cb, d->im.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,\n                    s->im.img,"""),
-    ("    if (s_eb_pending) vk_eng_flush();\n    for (u32 i = 0; i < s_e2.fb_count; i++)\n", "    if (s_eb_pending) vk_eng_flush();\n    if (s_e2.fb_count) vk_slots_wait_all();             /* submitted frames may still draw into them */\n    for (u32 i = 0; i < s_e2.fb_count; i++)\n"),
-]
 # A swap gives the bound views to the other surface: the next draw asks for them again. The
 # recording thread looks its views up itself (nx_record_thread.h) and does not need it.
 SWAP_REPEAT = [("static void vk_swap_images(u32 s, u32 d)\n{\n", "extern int nx_views_moved;\nstatic void vk_swap_images(u32 s, u32 d)\n{\n    __atomic_store_n(&nx_views_moved, 1, __ATOMIC_RELAXED);\n")]

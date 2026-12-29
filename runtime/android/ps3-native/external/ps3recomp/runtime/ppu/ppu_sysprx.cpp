@@ -37,6 +37,7 @@ extern "C" uint64_t ps3_system_time_us(void);
 extern "C" uint8_t* vm_base;
 extern "C" void ps3_hle_register_ctx(uint32_t nid, const char* name, void (*fn)(ppu_context*));
 extern "C" void ps3_hle_register_fast(uint32_t nid, int (*fn)(ppu_context*));
+extern "C" void ps3_hle_register_ungated(uint32_t nid);
 extern "C" uint32_t vm_read32(uint64_t a);
 extern "C" uint64_t vm_read64(uint64_t a);
 extern "C" void     vm_write32(uint64_t a, uint32_t v);
@@ -196,6 +197,8 @@ static struct LwmSlot* lwm_find(uint32_t addr){
         if(cur==0) return nullptr; }
     return nullptr;
 }
+/* In LwmSlot::references: not alive, or being created or destroyed. */
+#define LWM_CLOSED 0x80000000u
 static struct LwmSlot* lwm_slot(uint32_t addr)
 {
     if (!addr) return nullptr;
@@ -209,6 +212,7 @@ static struct LwmSlot* lwm_slot(uint32_t addr)
             struct LwmSlot* r = nullptr;
             if (g_lwm[idx].addr == 0) {
                 g_lwm[idx].state = 0;                                   /* free */
+                g_lwm[idx].references = LWM_CLOSED;                     /* until its creation ends */
                 g_lwm[idx].addr = (long)addr;   /* publish AFTER init (x86 TSO: readers see init) */
                 g_lwm[idx].active = true;
                 r = &g_lwm[idx];
@@ -226,16 +230,26 @@ static struct LwmSlot* lwm_slot(uint32_t addr)
 extern "C" int ps3_native_guest_range_backed(uint32_t, uint32_t);
 extern "C" void ps3_native_stop(void);
 static std::mutex lwm_lifecycle;
+/* A live mutex is referenced with one atomic operation. Creation and destruction hold
+ * lwm_lifecycle and keep the word closed meanwhile; who finds it closed waits for them there. */
 struct NativeLwmUse {
     LwmSlot* slot = nullptr;
     explicit NativeLwmUse(uint64_t address) {
-        std::lock_guard<std::mutex> lock(lwm_lifecycle);
         if (address > UINT32_MAX || (address & 7) ||
             !ps3_native_guest_range_backed((uint32_t)address, 24)) return;
         auto* found = lwm_find((uint32_t)address);
-        if (found && found->active) { slot = found; ++slot->references; }
+        if (found) {
+            unsigned count = __atomic_load_n(&found->references, __ATOMIC_ACQUIRE);
+            while (!(count & LWM_CLOSED))
+                if (__atomic_compare_exchange_n(&found->references, &count, count + 1, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+                    slot = found; return;
+                }
+        }
+        std::lock_guard<std::mutex> lock(lwm_lifecycle);
+        found = lwm_find((uint32_t)address);
+        if (found && found->active) { slot = found; __atomic_fetch_add(&slot->references, 1u, __ATOMIC_ACQ_REL); }
     }
-    ~NativeLwmUse() { if (slot) { std::lock_guard<std::mutex> lock(lwm_lifecycle); --slot->references; } }
+    ~NativeLwmUse() { if (slot) __atomic_fetch_sub(&slot->references, 1u, __ATOMIC_ACQ_REL); }
 };
 void native_lwm_create(ppu_context* ctx) {
     const auto address = ctx->gpr[3], attr = ctx->gpr[4];
@@ -258,6 +272,7 @@ void native_lwm_create(ppu_context* ctx) {
     vm_write32(address, 0); vm_write32(address + 4, 0);
     vm_write32(address + LWM_ATTR, protocol | recursive);
     vm_write32(address + LWM_RECUR, 0); vm_write32(address + 16, 0); vm_write32(address + 20, 0);
+    __atomic_store_n(&slot->references, 0u, __ATOMIC_RELEASE);
     ctx->gpr[3] = CELL_OK;
 }
 #endif
@@ -423,10 +438,27 @@ static void sys_lwmutex_lock(ppu_context* ctx)
 /* Fast forms for ps3_hle_call (see ps3_hle_register_fast): a lock that is
  * free or already ours, and any unlock. A lock that has to wait, and every
  * call while PS3_LWMUTEX_TRACE is on, take the full handler. */
+extern "C" uint32_t prx_resolve_export(uint32_t nid);
+extern "C" __attribute__((weak)) void ppu_gcm_pump(void);
 static int sys_lwmutex_lock_fast(ppu_context* ctx)
 {
 #ifdef PS3_NATIVE_STRICT
-    return 0; // Lifecycle references span the full handler, including parked waiters.
+    /* Only what cannot wait or fail: the rest, with its reference held while parked, is the full handler's. */
+    static const uint32_t nid = ps3_compute_nid("sys_lwmutex_lock");
+    if (lwm_trace() || prx_resolve_export(nid)) return 0;
+    if (ppu_gcm_pump) ppu_gcm_pump();               /* as the full call does */
+    NativeLwmUse use(ctx->gpr[3]);
+    if (!use.slot) return 0;
+    const uint32_t ea = (uint32_t)ctx->gpr[3], me = LWM_SELF(ctx), held = vm_read32(ea + LWM_RECUR);
+    if (vm_read32(ea + LWM_OWNER) == me && held > 0) {
+        if (!(vm_read32(ea + LWM_ATTR) & 0x10) || held == UINT32_MAX) return 0;
+        vm_write32(ea + LWM_RECUR, held + 1);
+    } else if (lwm_try(use.slot)) {
+        vm_write32(ea + LWM_OWNER, me);
+        vm_write32(ea + LWM_RECUR, 1);
+    } else return 0;
+    ctx->gpr[3] = 0;
+    return 1;
 #endif
     const uint32_t lwm = (uint32_t)ctx->gpr[3];
     struct LwmSlot* sl = lwm_slot(lwm);
@@ -735,6 +767,18 @@ static void sys_ppu_thread_get_id(ppu_context* ctx)
     ctx->gpr[3] = 0;
 }
 
+#ifdef PS3_NATIVE_STRICT
+/* The game asks for it before every lock it takes. */
+static int sys_ppu_thread_get_id_fast(ppu_context* ctx)
+{
+    static const uint32_t nid = ps3_compute_nid("sys_ppu_thread_get_id");
+    if (prx_resolve_export(nid)) return 0;
+    if (ppu_gcm_pump) ppu_gcm_pump();               /* as the full call does */
+    sys_ppu_thread_get_id(ctx);
+    return 1;
+}
+#endif
+
 /* sys_mmapper_allocate_memory(u32 size, u64 flags, vm::ptr<u32> mem_id) ->
  * hand back a unique opaque id; the backing is the flat VM, so the later
  * search_and_map just needs a non-zero id to track. */
@@ -807,7 +851,12 @@ static void sys_lwmutex_destroy_counted(ppu_context* ctx)
     std::lock_guard<std::mutex> lock(lwm_lifecycle);
     auto* slot = lwm_find((uint32_t)address);
     if (!slot || !slot->active) { ctx->gpr[3] = (int64_t)(int32_t)CELL_ESRCH; return; }
-    if (slot->references || InterlockedCompareExchange(&slot->state, 0, 0)) {
+    unsigned unused = 0;
+    if (!__atomic_compare_exchange_n(&slot->references, &unused, LWM_CLOSED, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        ctx->gpr[3] = (int64_t)(int32_t)CELL_EBUSY; return;
+    }
+    if (InterlockedCompareExchange(&slot->state, 0, 0)) {
+        __atomic_store_n(&slot->references, 0u, __ATOMIC_RELEASE);
         ctx->gpr[3] = (int64_t)(int32_t)CELL_EBUSY; return;
     }
     if (slot->conditions) {
@@ -1341,9 +1390,16 @@ extern "C" void ppu_sysprx_register(void)
     ps3_hle_register_ctx(ps3_compute_nid("sys_lwmutex_unlock"),  "sys_lwmutex_unlock",  sys_lwmutex_unlock);
     ps3_hle_register_ctx(ps3_compute_nid("sys_lwmutex_trylock"), "sys_lwmutex_trylock", sys_lwmutex_trylock);
     ps3_hle_register_fast(ps3_compute_nid("sys_lwmutex_lock"),   sys_lwmutex_lock_fast);
+#ifdef PS3_NATIVE_STRICT
+    ps3_hle_register_fast(ps3_compute_nid("sys_ppu_thread_get_id"), sys_ppu_thread_get_id_fast);
+#endif
     ps3_hle_register_fast(ps3_compute_nid("sys_lwmutex_unlock"), sys_lwmutex_unlock_fast);
     ps3_hle_register_fast(ps3_compute_nid("cellSyncMutexTryLock"), cell_sync_mutex_try_lock_fast);
     ps3_hle_register_fast(ps3_compute_nid("cellSyncMutexUnlock"), cell_sync_mutex_unlock_fast);
+#ifdef PS3_NATIVE_STRICT
+    for (const char* name : {"sys_ppu_thread_get_id", "sys_lwmutex_lock", "sys_lwmutex_unlock"})
+        ps3_hle_register_ungated(ps3_compute_nid(name));
+#endif
 
     /* Spinlocks. One guest word each, no kernel object; see the block above. */
     ps3_hle_register_ctx(ps3_compute_nid("sys_spinlock_initialize"), "sys_spinlock_initialize", sys_spinlock_initialize);

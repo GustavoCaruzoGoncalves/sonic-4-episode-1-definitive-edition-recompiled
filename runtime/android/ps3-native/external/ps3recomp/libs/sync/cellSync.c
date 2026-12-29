@@ -139,6 +139,20 @@ static void sync_note_busy(uint32_t ea, uint32_t word)
 #define sync_note_busy(ea, word) ((void)0)
 #endif
 
+/* The game has no blocking form of this lock: it repeats TryLock until the holder lets go, and
+ * the holder is often the SPU sound task, for milliseconds. A PS3 hardware thread that spins costs
+ * nobody anything; here it takes a core from the holder. After a few equal answers, sleep between
+ * looks. The answer is still BUSY, only later. */
+#include <time.h>
+static void sync_wait_busy(CellSyncMutex* m, uint32_t ea, uint32_t raw)
+{
+    static _Thread_local uint32_t last_ea, last_raw, n;
+    if (ea != last_ea || raw != last_raw) { last_ea = ea; last_raw = raw; n = 0; }
+    if (++n < 8) return;
+    const struct timespec t = {0, 50000};
+    if (atomic_load(&m->lock) == raw) nanosleep(&t, NULL);
+}
+
 s32 cellSyncMutexInitialize(CellSyncMutex* mutex)
 {
     unsigned int _ea = (unsigned int)(uintptr_t)mutex;
@@ -207,6 +221,7 @@ s32 cellSyncMutexTryLock(CellSyncMutex* mutex)
 
     if (freed != order) {                           /* someone holds it */
         sync_note_busy(_ea, g);
+        sync_wait_busy(mutex, _ea, raw);
         return CELL_SYNC_ERROR_BUSY;
     }
 

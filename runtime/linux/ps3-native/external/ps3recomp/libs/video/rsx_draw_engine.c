@@ -2203,6 +2203,16 @@ u64 rsx_draw_engine_test_texture_decodes(void) { return s_texture_decodes; }
  * SIZE1 word. Keep this pure decode across draws; guest content, aliases,
  * uploads and bindings are still checked at every normal consumption point.
  * All writes to these registers enter through rsx_draw_engine_method. */
+/* PS3RECOMP_RSX_FIFO_RUN=0: commands word by word and all constants copied for every draw, as before. */
+int rsx_draw_engine_runs(void)
+{
+    static int on = -1;
+    if (on < 0) { const char* e = getenv("PS3RECOMP_RSX_FIFO_RUN"); on = !(e && *e == '0'); }
+    return on;
+}
+/* The constants written since the last copy to vp_cb, one bit for every 32. */
+static u32 s_const_blocks = 0xFFFFFFFFu;
+
 static void eng_texture_decode_invalidate(u32 method, u32 arg)
 {
     u32 unit;
@@ -3998,7 +4008,9 @@ static void eng_point_row(float row[RSX_VP_POINT_SIZE_ROW_FLOATS])
  * reading its indices one by one. The second key (vkey) adds those bytes and
  * finds the converted copy. */
 
-#define ENG_VC_CHUNK_BYTES (32u << 20)
+/* Clearing a new chunk holds the render thread: 32 MB took 10 to 12 ms on a small processor, in the
+ * middle of a stage. */
+#define ENG_VC_CHUNK_BYTES (8u << 20)
 
 /* Draws whose vertex range is this much larger than what they use (sparse
  * indices into a big buffer), plus ENG_VC_SPAN_MIN_BYTES, are not cached:
@@ -4411,7 +4423,11 @@ static void sink_end(void* user, const rsx_dispatch* r)
         xf[5] = -((vp.translate[1] - Hv * 0.5f) / (Hv * 0.5f));
         xf[6] = vp.translate[2];
     }
-    memcpy(g.vp_cb, g.rsx.constants, RSX_DSP_NUM_CONSTANTS * 16u);
+    for (u32 m = rsx_draw_engine_runs() ? s_const_blocks & 0xFFFFu : 0xFFFFu; m; m &= m - 1u) {
+        const u32 b = (u32)__builtin_ctz(m);
+        memcpy(g.vp_cb + b * 512u, g.rsx.constants[b * 32u], 512u);
+    }
+    s_const_blocks = 0;
     memcpy(g.vp_cb + RSX_DSP_NUM_CONSTANTS * 16u, xf, sizeof xf);
     {
         float ps[RSX_VP_POINT_SIZE_ROW_FLOATS];
@@ -4922,6 +4938,7 @@ int rsx_draw_engine_init(u32 width, u32 height)
     sink.immediate_vertex = sink_immediate_vertex;
     sink.flip             = sink_flip;
     rsx_dispatch_init(&g.rsx, &sink);
+    s_const_blocks = 0xFFFFFFFFu;
     g.decoded_textures_valid = 0;
     g.opt_wcb = (getenv("PS3RECOMP_RSX_WCB") && !strcmp(getenv("PS3RECOMP_RSX_WCB"), "1")) ? 1 : 0;
     g.opt_rcb = (getenv("PS3RECOMP_RSX_RCB") && !strcmp(getenv("PS3RECOMP_RSX_RCB"), "1")) ? 1 : 0;
@@ -5103,9 +5120,29 @@ void rsx_draw_engine_method(u32 method, u32 arg)
      * (0xE9xx, 0xEBxx) encode the subchannel bits as part of the address;
      * preserve them with the wider mask. */
     u32 m = (method >= 0xE000u) ? (method & 0xFFFCu) : (method & 0x1FFCu);
+    if (m >= 0x1F00u && m < 0x1F80u) s_const_blocks = 0xFFFFFFFFu;
     eng_texture_decode_invalidate(m, arg);
     rsx_dispatch_method(&g.rsx, m, arg);
     if (prof) eng_prof_add(method, eng_prof_now() - t0);
+}
+
+static void eng_run_other(u32 method, u32 arg)
+{
+    eng_texture_decode_invalidate(method, arg);
+    rsx_dispatch_method(&g.rsx, method, arg);
+}
+
+void rsx_draw_engine_method_run(u32 subch, u32 method, u32 type, const u8* be_words, u32 count)
+{
+    if (!g.ready) return;
+    if (!eng_prof_on() && type == 0 && rsx_draw_engine_runs() &&
+        rsx_dispatch_run(&g.rsx, method, be_words, count, &s_const_blocks, eng_run_other))
+        return;
+    for (u32 i = 0; i < count; i++) {
+        const u8* const w = be_words + i * 4u;
+        rsx_draw_engine_method((subch << 13) | (type == 0 ? method + i * 4u : method),
+                               (u32)w[0] << 24 | (u32)w[1] << 16 | (u32)w[2] << 8 | w[3]);
+    }
 }
 
 void rsx_draw_engine_set_display_buffer(u32 buffer_id, u32 location, u32 offset,

@@ -80,7 +80,16 @@ static void vp_eval_src(u32 src, int is_abs, const float* in, const float* con,
 int rsx_vp_eval_position(const u8* ucode, u32 instrs, const float v[16][4],
                          const float* consts, float pos[4])
 {
-    float r[32][4], o[16][4];
+    float o[16][4];
+    if (!rsx_vp_eval_outputs(ucode, instrs, v, consts, o)) return 0;
+    memcpy(pos, o[0], sizeof o[0]);
+    return 1;
+}
+
+int rsx_vp_eval_outputs(const u8* ucode, u32 instrs, const float v[16][4],
+                        const float* consts, float o[16][4])
+{
+    float r[32][4];
     memset(r, 0, sizeof r);
     for (int i = 0; i < 16; i++) { o[i][0] = o[i][1] = o[i][2] = 0.0f; o[i][3] = 1.0f; }
     for (u32 k = 0; k < instrs; k++) {
@@ -131,7 +140,7 @@ int rsx_vp_eval_position(const u8* ucode, u32 instrs, const float v[16][4],
                 if (sca_tmp != 0x3Fu) r[sca_tmp & 31u][c] = C[c];
             }
         }
-        if (d3 & 1u) { memcpy(pos, o[0], sizeof o[0]); return 1; }
+        if (d3 & 1u) return 1;
     }
     return 0;
 }

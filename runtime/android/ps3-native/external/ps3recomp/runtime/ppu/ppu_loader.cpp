@@ -4482,6 +4482,7 @@ static uint64_t be64(const uint8_t* p) { return ((uint64_t)be32(p) << 32) | be32
 /* Loaded image ranges remain live during entry-stack construction and later
  * allocations. BSS is owned too, even though it has no file-backed bytes. */
 #define g_ppu_image_ranges (ppu_process_state().images)
+extern "C" void sys_memory_backing_removed(void);
 extern "C" int ppu_register_image_region(uint32_t address, uint32_t size)
 {
     std::lock_guard lock(ppu_process_state().images_mutex);
@@ -4513,7 +4514,7 @@ extern "C" int ppu_unregister_image_region(uint32_t address,uint32_t size) {
     if (guest_process_current()) {
         if (!guest_process_unmap(begin,mapped_end-begin)) return 0;
     } else if (vm_protect(begin,(uint32_t)(mapped_end-begin),0,0,0)!=0) return 0;
-    g_ppu_image_ranges.erase(found); return 1;
+    g_ppu_image_ranges.erase(found); sys_memory_backing_removed(); return 1;
 }
 extern "C" void sys_memory_set_image_query(uint64_t (*query)(uint64_t, uint64_t));
 
@@ -4590,7 +4591,7 @@ extern "C" uint32_t ppu_load_elf(const char* path)
     uint16_t phentsize = be16(file + 54);
     uint16_t phnum = be16(file + 56);
 
-    g_ppu_image_ranges.clear();
+    g_ppu_image_ranges.clear();   /* the next line also retires remembered answers */
     sys_memory_set_image_query(ppu_image_overlap_end);
     int loaded = 0;
     for (uint16_t i = 0; i < phnum; i++) {

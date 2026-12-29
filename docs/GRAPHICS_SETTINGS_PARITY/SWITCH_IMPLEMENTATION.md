@@ -5,7 +5,7 @@ O jogo do Switch é compilado a partir do renderizador do Android, com adaptaç�
 ## O que é próprio do Switch
 
 - `runtime/switch/configure.py` inclui `runtime/common/graphics_settings`.
-- `runtime/switch/patches/copy-swap.patch` foi refeito sobre o renderizador novo. A troca de imagens em cópias de tela cheia continua valendo e, com MSAA, só é usada onde é segura.
+- A troca de imagens (`PS3RECOMP_VK_COPY_SWAP`) agora faz parte do renderizador de `runtime/android`; o Switch não aplica mais um patch próprio. A troca de imagens em cópias de tela cheia continua valendo e, com MSAA, só é usada onde é segura.
 - O launcher escreve `play.env` só com o que difere do padrão, para não anular os padrões do jogo no console.
 
 ## Do launcher ao jogo

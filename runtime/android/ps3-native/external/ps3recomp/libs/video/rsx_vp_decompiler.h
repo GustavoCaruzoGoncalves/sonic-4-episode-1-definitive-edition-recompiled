@@ -115,6 +115,9 @@ int rsx_vp_analyze_inputs(const u8* ucode, u32 max_bytes,
  *   consts: 512 vec4. */
 int rsx_vp_eval_position(const u8* ucode, u32 instrs, const float v[16][4],
                          const float* consts, float pos[4]);
+/* The same, all sixteen outputs (o0 position, o1 colour 0, o7 texture coordinate 0). */
+int rsx_vp_eval_outputs(const u8* ucode, u32 instrs, const float v[16][4],
+                        const float* consts, float o[16][4]);
 
 /* Decompile an NV40 vertex program into an HLSL vertex shader.
  *   ucode    : VP bytecode (little-endian words, as in RPCS3's shader cache).

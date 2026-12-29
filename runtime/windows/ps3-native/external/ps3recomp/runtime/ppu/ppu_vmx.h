@@ -19,6 +19,10 @@
 #include <string.h>
 #include <math.h>
 
+#if !defined(__aarch64__) && (defined(__SSE2__) || defined(_M_X64))
+#include <immintrin.h>
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -26,6 +30,11 @@ extern "C" {
 #define VMX_SAT 0x00000001u
 #define VMX_NJ  0x00010000u
 #define VMX_INL static inline
+#if defined(__GNUC__) || defined(__clang__)
+#define VMX_LIKELY(x) __builtin_expect(!!(x), 1)
+#else
+#define VMX_LIKELY(x) (x)
+#endif
 
 /* ---- element access (big-endian) ---- */
 VMX_INL uint16_t vmx_h(const uint8_t* v, int i) { return (uint16_t)(v[2 * i] << 8 | v[2 * i + 1]); }
@@ -270,10 +279,65 @@ VMX_INL float vmx_minf(float x, float y) {
     if (x == 0 && y == 0) return signbit(x) ? x : y;      /* min(-0,+0) = -0 */
     return x < y ? x : y;
 }
-VMX_FBIN(vmx_vaddfp, vmx_f(x) + vmx_f(y), 1)
-VMX_FBIN(vmx_vsubfp, vmx_f(x) - vmx_f(y), 1)
-VMX_FBIN(vmx_vmaxfp, vmx_maxf(vmx_f(x), vmx_f(y)), 0)
-VMX_FBIN(vmx_vminfp, vmx_minf(vmx_f(x), vmx_f(y)), 0)
+VMX_FBIN(vmx_vaddfp_ref, vmx_f(x) + vmx_f(y), 1)
+VMX_FBIN(vmx_vsubfp_ref, vmx_f(x) - vmx_f(y), 1)
+VMX_FBIN(vmx_vmaxfp_ref, vmx_maxf(vmx_f(x), vmx_f(y)), 0)
+VMX_FBIN(vmx_vminfp_ref, vmx_minf(vmx_f(x), vmx_f(y)), 0)
+
+/* ---- the same, four lanes at a time ----
+ * The host's add, subtract and fused multiply-add give the bits asked for above in every lane whose
+ * result is not a NaN (IEEE single, round to nearest). A vector with a NaN result, or VSCR[NJ] set
+ * (denormals flushed; the games seen here leave it clear), goes to the _ref form, which stays the
+ * definition. tests/vmx_simd compares the two. */
+#if defined(__aarch64__) || defined(__SSE2__) || defined(_M_X64)
+#if defined(__aarch64__)
+typedef float32x4_t vmx_v4;
+VMX_INL vmx_v4 vmx_v4_ld(const void* p) { return vreinterpretq_f32_u8(vrev32q_u8(vld1q_u8((const uint8_t*)p))); }
+VMX_INL void vmx_v4_st(void* p, vmx_v4 v) { vst1q_u8((uint8_t*)p, vrev32q_u8(vreinterpretq_u8_f32(v))); }
+VMX_INL int vmx_v4_ordered(vmx_v4 r) { return vminvq_u32(vceqq_f32(r, r)) != 0; }
+VMX_INL vmx_v4 vmx_v4_add(vmx_v4 x, vmx_v4 y) { return vaddq_f32(x, y); }
+VMX_INL vmx_v4 vmx_v4_sub(vmx_v4 x, vmx_v4 y) { return vsubq_f32(x, y); }
+VMX_INL vmx_v4 vmx_v4_max(vmx_v4 x, vmx_v4 y) { return vmaxq_f32(x, y); }     /* +0 over -0; NaN if either is */
+VMX_INL vmx_v4 vmx_v4_min(vmx_v4 x, vmx_v4 y) { return vminq_f32(x, y); }
+#else
+typedef __m128 vmx_v4;
+VMX_INL __m128i vmx_v4_swap(__m128i v) {
+#if defined(__SSSE3__)
+    return _mm_shuffle_epi8(v, _mm_set_epi8(12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3));
+#else
+    v = _mm_or_si128(_mm_slli_epi16(v, 8), _mm_srli_epi16(v, 8));
+    return _mm_shufflehi_epi16(_mm_shufflelo_epi16(v, _MM_SHUFFLE(2, 3, 0, 1)), _MM_SHUFFLE(2, 3, 0, 1));
+#endif
+}
+VMX_INL vmx_v4 vmx_v4_ld(const void* p) { return _mm_castsi128_ps(vmx_v4_swap(_mm_loadu_si128((const __m128i*)p))); }
+VMX_INL void vmx_v4_st(void* p, vmx_v4 v) { _mm_storeu_si128((__m128i*)p, vmx_v4_swap(_mm_castps_si128(v))); }
+VMX_INL int vmx_v4_ordered(vmx_v4 r) { return _mm_movemask_ps(_mm_cmpunord_ps(r, r)) == 0; }
+VMX_INL vmx_v4 vmx_v4_add(vmx_v4 x, vmx_v4 y) { return _mm_add_ps(x, y); }
+VMX_INL vmx_v4 vmx_v4_sub(vmx_v4 x, vmx_v4 y) { return _mm_sub_ps(x, y); }
+/* maxps gives the second operand for two zeros and for a NaN: equal lanes are combined bit by bit
+ * (they differ only when they are +0 and -0), and a NaN in either operand is kept in the result */
+VMX_INL vmx_v4 vmx_v4_pick(vmx_v4 x, vmx_v4 y, vmx_v4 r, vmx_v4 same) {
+    const __m128 eq = _mm_cmpeq_ps(x, y);
+    return _mm_or_ps(_mm_or_ps(_mm_and_ps(eq, same), _mm_andnot_ps(eq, r)), _mm_cmpunord_ps(x, y));
+}
+VMX_INL vmx_v4 vmx_v4_max(vmx_v4 x, vmx_v4 y) { return vmx_v4_pick(x, y, _mm_max_ps(x, y), _mm_and_ps(x, y)); }
+VMX_INL vmx_v4 vmx_v4_min(vmx_v4 x, vmx_v4 y) { return vmx_v4_pick(x, y, _mm_min_ps(x, y), _mm_or_ps(x, y)); }
+#endif
+#define VMX_V4BIN(name, op) \
+VMX_INL void name(VMX_D, VMX_A, VMX_B, uint32_t vscr) { \
+    const vmx_v4 x = vmx_v4_ld(a_), y = vmx_v4_ld(b_), z = op(x, y); \
+    if (VMX_LIKELY(!(vscr & VMX_NJ) && vmx_v4_ordered(z))) { vmx_v4_st(d_, z); return; } \
+    name##_ref(d_, a_, b_, vscr); }
+VMX_V4BIN(vmx_vaddfp, vmx_v4_add)
+VMX_V4BIN(vmx_vsubfp, vmx_v4_sub)
+VMX_V4BIN(vmx_vmaxfp, vmx_v4_max)
+VMX_V4BIN(vmx_vminfp, vmx_v4_min)
+#else
+VMX_INL void vmx_vaddfp(VMX_D, VMX_A, VMX_B, uint32_t vscr) { vmx_vaddfp_ref(d_, a_, b_, vscr); }
+VMX_INL void vmx_vsubfp(VMX_D, VMX_A, VMX_B, uint32_t vscr) { vmx_vsubfp_ref(d_, a_, b_, vscr); }
+VMX_INL void vmx_vmaxfp(VMX_D, VMX_A, VMX_B, uint32_t vscr) { vmx_vmaxfp_ref(d_, a_, b_, vscr); }
+VMX_INL void vmx_vminfp(VMX_D, VMX_A, VMX_B, uint32_t vscr) { vmx_vminfp_ref(d_, a_, b_, vscr); }
+#endif
 
 /* Fused multiply-add without a libm call per lane. Without -mfma, fmaf is a
  * software routine on MinGW, and vmaddfp/vnmsubfp called it once per lane. The
@@ -296,16 +360,51 @@ VMX_INL float vmx_fmaf(float x, float z, float y) {
     return fmaf(x, z, y);
 #endif
 }
-VMX_INL void vmx_vmaddfp(VMX_D, VMX_A, VMX_B, VMX_C, uint32_t vscr) { VMX_ARGS_PREP; const uint8_t* c = (const uint8_t*)c_;
+VMX_INL void vmx_vmaddfp_ref(VMX_D, VMX_A, VMX_B, VMX_C, uint32_t vscr) { VMX_ARGS_PREP; const uint8_t* c = (const uint8_t*)c_;
     for (int i = 0; i < 4; i++) {
         float x = vmx_f(vmx_flush(vmx_w(a, i), vscr)), y = vmx_f(vmx_flush(vmx_w(b, i), vscr)),
               z = vmx_f(vmx_flush(vmx_w(c, i), vscr));
         vmx_sw(r, i, vmx_flush(vmx_fix(vmx_u(vmx_fmaf(x, z, y))), vscr)); } VMX_OUT; }
-VMX_INL void vmx_vnmsubfp(VMX_D, VMX_A, VMX_B, VMX_C, uint32_t vscr) { VMX_ARGS_PREP; const uint8_t* c = (const uint8_t*)c_;
+VMX_INL void vmx_vnmsubfp_ref(VMX_D, VMX_A, VMX_B, VMX_C, uint32_t vscr) { VMX_ARGS_PREP; const uint8_t* c = (const uint8_t*)c_;
     for (int i = 0; i < 4; i++) {
         float x = vmx_f(vmx_flush(vmx_w(a, i), vscr)), y = vmx_f(vmx_flush(vmx_w(b, i), vscr)),
               z = vmx_f(vmx_flush(vmx_w(c, i), vscr));
         vmx_sw(r, i, vmx_flush(vmx_fix(vmx_u(-vmx_fmaf(x, z, -y))), vscr)); } VMX_OUT; }
+#if defined(__SSE2__) || defined(_M_X64)
+/* x86: x*z + y in one rounding, four lanes. With FMA3 it is one instruction. Without it, the reasoning
+ * of vmx_fmaf above: the product is exact in double and the sum rounds once, so narrowing it is the fused
+ * result unless the sum lies on a midpoint between two singles or outside their normal range. An exact
+ * zero sum is right too, sign included: in double neither the product nor the sum can underflow to it. */
+VMX_INL int vmx_v4_fma(vmx_v4 x, vmx_v4 z, vmx_v4 y, vmx_v4* out) {
+#if defined(__FMA__)
+    *out = _mm_fmadd_ps(x, z, y);
+    return vmx_v4_ordered(*out);
+#else
+    const __m128d lo = _mm_add_pd(_mm_mul_pd(_mm_cvtps_pd(x), _mm_cvtps_pd(z)), _mm_cvtps_pd(y));
+    const __m128d hi = _mm_add_pd(_mm_mul_pd(_mm_cvtps_pd(_mm_movehl_ps(x, x)), _mm_cvtps_pd(_mm_movehl_ps(z, z))), _mm_cvtps_pd(_mm_movehl_ps(y, y)));
+    const __m128i low = _mm_castps_si128(_mm_shuffle_ps(_mm_castpd_ps(lo), _mm_castpd_ps(hi), _MM_SHUFFLE(2, 0, 2, 0)));
+    const __m128i high = _mm_and_si128(_mm_castps_si128(_mm_shuffle_ps(_mm_castpd_ps(lo), _mm_castpd_ps(hi), _MM_SHUFFLE(3, 1, 3, 1))), _mm_set1_epi32(0x7FFFFFFF));
+    const __m128i mid = _mm_cmpeq_epi32(_mm_and_si128(low, _mm_set1_epi32(0x1FFFFFFF)), _mm_set1_epi32(0x10000000));
+    const __m128i in = _mm_and_si128(_mm_cmpgt_epi32(high, _mm_set1_epi32(((1023 - 126) << 20) - 1)), _mm_cmpgt_epi32(_mm_set1_epi32((1023 + 127) << 20), high));
+    const __m128i zero = _mm_cmpeq_epi32(_mm_or_si128(high, low), _mm_setzero_si128());
+    *out = _mm_movelh_ps(_mm_cvtpd_ps(lo), _mm_cvtpd_ps(hi));
+    return _mm_movemask_ps(_mm_castsi128_ps(_mm_or_si128(_mm_andnot_si128(mid, in), zero))) == 15;
+#endif
+}
+VMX_INL void vmx_vmaddfp(VMX_D, VMX_A, VMX_B, VMX_C, uint32_t vscr) {
+    vmx_v4 r;
+    if (VMX_LIKELY(!(vscr & VMX_NJ) && vmx_v4_fma(vmx_v4_ld(a_), vmx_v4_ld(c_), vmx_v4_ld(b_), &r))) { vmx_v4_st(d_, r); return; }
+    vmx_vmaddfp_ref(d_, a_, b_, c_, vscr);
+}
+VMX_INL void vmx_vnmsubfp(VMX_D, VMX_A, VMX_B, VMX_C, uint32_t vscr) {
+    const vmx_v4 sign = _mm_set1_ps(-0.0f); vmx_v4 r;
+    if (VMX_LIKELY(!(vscr & VMX_NJ) && vmx_v4_fma(vmx_v4_ld(a_), vmx_v4_ld(c_), _mm_xor_ps(vmx_v4_ld(b_), sign), &r))) { vmx_v4_st(d_, _mm_xor_ps(r, sign)); return; }
+    vmx_vnmsubfp_ref(d_, a_, b_, c_, vscr);
+}
+#else
+VMX_INL void vmx_vmaddfp(VMX_D, VMX_A, VMX_B, VMX_C, uint32_t vscr) { vmx_vmaddfp_ref(d_, a_, b_, c_, vscr); }
+VMX_INL void vmx_vnmsubfp(VMX_D, VMX_A, VMX_B, VMX_C, uint32_t vscr) { vmx_vnmsubfp_ref(d_, a_, b_, c_, vscr); }
+#endif
 
 #define VMX_FUN(name, expr, flush_in, nanmode) \
 VMX_INL void name(VMX_D, VMX_B, uint32_t vscr) { const uint8_t* b = (const uint8_t*)b_; uint8_t r[16]; \

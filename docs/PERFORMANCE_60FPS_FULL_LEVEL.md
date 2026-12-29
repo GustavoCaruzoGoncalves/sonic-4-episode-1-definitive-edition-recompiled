@@ -176,9 +176,8 @@ Com a fila em pedaços de 32 KB (2 rodadas): 99,9% dos quadros abaixo de 19,1 ms
 - **Análise de shaders memorizada** (`nx_program_memo.h`): a mesma análise era refeita a cada desenho.
 - **Constantes em bloco** (`nx_dispatch_run.h`): vídeo 8,86 → 8,59 ms.
 - Teste no PC contra o código original: `runtime/switch/tests/renderer.sh`.
-- **Troca de imagens nas cópias de tela inteira** (`patches/copy-swap.patch`, ligada por padrão): quando o jogo copia
-  uma tela inteira para outra, as duas trocam de imagem em vez de a GPU redesenhar tudo. Para compilar sem ela:
-  `configure.py --copy-swap 0`. Para desligar no jogo: `PS3RECOMP_VK_COPY_SWAP=0`.
+- **Troca de imagens nas cópias de tela inteira** (no renderizador de `runtime/android`, ligada por padrão): quando o jogo copia
+  uma tela inteira para outra, as duas trocam de imagem em vez de a GPU redesenhar tudo. Para desligar no jogo: `PS3RECOMP_VK_COPY_SWAP=0`.
 
 | Troca de imagens (portátil, fase inteira) | Desligada | Ligada |
 |---|---|---|
@@ -299,8 +298,8 @@ correção: 20 carregamentos seguidos sem travar.
 | Repetir o treino do perfil sem mudar o código | Sem ganho mensurável |
 | Prioridade da lógica e do desenho igual à do vídeo | Quadros atrasados: 17–20 → 44–69 |
 | Laço próprio para comandos 3D comuns | Sem ganho: 8,45–8,48 ms de vídeo contra 8,35–8,53 |
-| Modelos animados lendo só os ossos com peso (`--skip-bones`) | GPU 5,31 / 5,33 ms com, 5,31 / 5,28 sem: sem ganho. No Moto G52 ajuda |
-| Texturas BC opacas desenhadas sem mistura (`--opaque-more`) | GPU 5,69→5,88 e 5,84→5,62 ms, alternando na mesma rodada: sem ganho |
+| Modelos animados lendo só os ossos com peso (`PS3RECOMP_VK_SKIP_BONES`) | GPU 5,31 / 5,33 ms com, 5,31 / 5,28 sem: sem ganho. No Moto G52 ajuda |
+| Texturas BC opacas desenhadas sem mistura (`opaque-more`) | GPU 5,69→5,88 e 5,84→5,62 ms, alternando na mesma rodada: sem ganho |
 | Encerrar a espera do jogo pelo vídeo assim que ele responde, em vez de dormir 30 µs por vez (`gpu-wait`) | Desenho 7,0 → 5,6 ms, mas quadros acima de 18 ms variaram nos dois sentidos (106→67, 67→52, 81→60) e o P99,9 ficou um pouco pior; fica desligado |
 
 ## Em aberto

@@ -107,7 +107,7 @@ extern "C" void ps3_hle_register_ctx(uint32_t nid, const char* name, hle_ctx_fn 
  * Fast calls do not show in PS3_FTRACE. */
 typedef int (*hle_fast_fn)(ppu_context*);
 #define HLE_FAST_N 64u
-static struct { uint32_t nid; hle_fast_fn fn; } g_hle_fast[HLE_FAST_N];
+static struct { uint32_t nid; hle_fast_fn fn; bool ungated; } g_hle_fast[HLE_FAST_N];
 extern "C" void ps3_hle_register_fast(uint32_t nid, hle_fast_fn fn)
 {
     const uint32_t h = (nid * 2654435761u) >> 26;
@@ -116,6 +116,16 @@ extern "C" void ps3_hle_register_fast(uint32_t nid, hle_fast_fn fn)
         if (!e.fn || e.nid == nid) { e.nid = nid; e.fn = fn; return; }
     }
 }
+#ifdef PS3_NATIVE_STRICT
+/* A fast call whose arguments ps3_native_hle_gate does not look at: with no original PRX
+ * loaded and no isolated process, the gate and the PRX dispatch have nothing to decide. */
+extern "C" void ps3_hle_register_ungated(uint32_t nid)
+{
+    for (auto& e : g_hle_fast) if (e.fn && e.nid == nid) e.ungated = true;
+}
+extern "C" size_t ps3_native_lle_count(void);
+extern "C" uint64_t guest_process_current(void);
+#endif
 static inline hle_fast_fn hle_fast(uint32_t nid)
 {
     const uint32_t h = (nid * 2654435761u) >> 26;
@@ -338,6 +348,20 @@ extern "C" int ps3_native_lle_dispatch(uint32_t nid, ppu_context* ctx);
 extern "C" void ps3_hle_call(uint32_t nid, ppu_context* ctx)
 {
 #ifdef PS3_NATIVE_STRICT
+    {
+        const uint32_t h = (nid * 2654435761u) >> 26;
+        const auto* e = &g_hle_fast[h];
+        for (uint32_t i = 1; e->fn && e->nid != nid && i < HLE_FAST_N; i++) e = &g_hle_fast[(h + i) & (HLE_FAST_N - 1)];
+        if (e->ungated && e->nid == nid && !ps3_native_lle_count() && !guest_process_current()) {
+            /* As below: a checkpoint on each side, none while an exception leaves. */
+            ppu_scheduler_checkpoint(ctx->thread_id);
+            const uint64_t toc = ctx->gpr[2], sp = ctx->gpr[1];
+            if (e->fn(ctx)) {
+                ctx->gpr[2] = toc; vm_write64(sp + 0x28, toc);
+                ppu_scheduler_checkpoint(ctx->thread_id); return;
+            }
+        }
+    }
     if (ps3_native_lle_dispatch(nid, ctx)) return;
     ps3_native_hle_gate(nid, ctx);
     PpuSchedulerService scheduled(ctx->thread_id);

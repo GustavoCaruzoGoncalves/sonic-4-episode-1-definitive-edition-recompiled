@@ -4649,6 +4649,7 @@ typedef struct vk_eng_pipe {
     VkRenderPass        async_rp;
     VkPipelineLayout    async_layout;
 #endif
+    u16                 const_blocks; /* the blocks of 32 constants its vertex shader reads */
 } vk_eng_pipe;
 
 static vk_eng_pipe s_epipe[VK_ENG_MAX_PIPE];
@@ -4664,6 +4665,7 @@ static struct {
     u32          pipeline;
     u32          vs_bytes, ps_bytes;
     u8*          ucpu;                /* the constants, in the shared UBO's layout */
+    const void*  vs_src;              /* the vertex constants: the engine's own block, valid until its next draw */
     u32          tex[RSX_BE_MAX_TEXTURES];
     rsx_be_sampler_desc samp[RSX_BE_MAX_TEXTURES];
     u32          tex_mask;
@@ -5143,6 +5145,37 @@ static void vk_async_shader_shutdown(void)
 }
 #endif
 
+/* Which blocks of 32 constants a vertex shader reads; all when it picks one by a computed number.
+ * PS3RECOMP_VK_CONST_BLOCKS=0: always all. */
+static u16 vk_const_blocks(const char* hlsl)
+{
+    const char* e = getenv("PS3RECOMP_VK_CONST_BLOCKS");
+    const char* body = strstr(hlsl, "VSOutput main");
+    u16 mask = 0;
+    if ((e && *e == '0') || !body) return 0xFFFFu;
+    for (const char* p = strstr(body, "vp_c["); p; p = strstr(p, "vp_c[")) {
+        char* end;
+        p += 5;
+        if (*p < '0' || *p > '9') return 0xFFFFu;
+        const unsigned long at = strtoul(p, &end, 10);
+        if (*end != ']' || at >= 512u) return 0xFFFFu;
+        mask |= (u16)(1u << (at >> 5));
+    }
+    return mask;
+}
+/* The vertex constants a draw with this pipeline needs, to their place in the UBO. */
+static void vk_put_vs_constants(const vk_eng_pipe* P, u8* to, u32 bytes)
+{
+    const u8* const from = (const u8*)(s_e2.vs_src ? s_e2.vs_src : s_e2.ucpu);
+    const u32 table = 512u * 16u;
+    if (P->const_blocks == 0xFFFFu || bytes < table) { memcpy(to, from, bytes); return; }
+    for (u32 m = P->const_blocks; m; m &= m - 1u) {
+        const u32 b = (u32)__builtin_ctz(m);
+        memcpy(to + b * 512u, from + b * 512u, 512u);
+    }
+    memcpy(to + table, from + table, bytes - table);      /* the viewport rows */
+}
+
 static u32 vk_eng_pipeline_create(void* user, const char* vs_hlsl, const char* ps_hlsl,
                                   const rsx_be_render_state* rs, const rsx_vertex_layout_plan* layout,
                                   u32 vertex_stride, rsx_be_format rt_fmt, u32 rt_count)
@@ -5175,6 +5208,7 @@ static u32 vk_eng_pipeline_create(void* user, const char* vs_hlsl, const char* p
     P->rt_count = rt_count;
     P->rt_fmt = cf;
     P->cube_mask = vk_eng_cube_units(ps_hlsl);
+    P->const_blocks = vk_const_blocks(vs_hlsl);
 
 #ifdef _WIN32
     if (s_vk.shader_async_on && s_as.inited) {
@@ -5483,7 +5517,7 @@ static void vk_eng_bind_vs_constants(void* user, const void* data, u32 bytes)
     }
     const u32 cap = (u32)s_g.ps_off;
     if (bytes > cap) { bytes = cap; if (!(s_e2.warned & 2u)) { VK_LOG("engine: VS constants truncated\n"); s_e2.warned |= 2u; } }
-    memcpy(s_e2.ucpu, data, bytes);
+    s_e2.vs_src = data;
     s_e2.vs_bytes = bytes;
 }
 static void vk_eng_bind_ps_constants(void* user, const void* data, u32 bytes)
@@ -6224,7 +6258,7 @@ static void vk_eng_draw_body(void* user, rsx_topology topology, const void* vert
                 if (pvkAllocateDescriptorSets(s_vk.device, &dai, &set) == VK_SUCCESS) {
                     s_eb.sets++;
                     s_eb.vb_head = vh; s_eb.ib_head = ih; s_eb.ub_head = uh;
-                    memcpy((u8*)s_eb.ub.ptr + uvs, vk_eng_ucpu(), vsb);
+                    vk_put_vs_constants(P, (u8*)s_eb.ub.ptr + uvs, vsb);
                     memcpy((u8*)s_eb.ub.ptr + ups, vk_eng_ucpu() + s_g.ps_off, psb);
                     if (!vk_eng_write_descriptors_to(P, set, s_eb.ub.buf, uvs, ups)) { vk_draw_audit("descriptor", 0, 0); return; }
                     break;
@@ -6261,7 +6295,7 @@ static void vk_eng_draw_body(void* user, rsx_topology topology, const void* vert
             vbuf = s_vk.vertices.buf; ibuf = s_e2.indices.buf; voff = ioff = 0;
         }
         if (!vk_eng_ucpu()) { vk_draw_audit("no-ucpu", 0, 0); return; }
-        memcpy(s_g.ubo.ptr, s_e2.ucpu, vsb);
+        vk_put_vs_constants(P, (u8*)s_g.ubo.ptr, vsb);
         memcpy((u8*)s_g.ubo.ptr + s_g.ps_off, s_e2.ucpu + s_g.ps_off, psb);
         set = vk_eng_write_descriptors(P);
         if (!set) { vk_draw_audit("no-set", 0, 0); return; }

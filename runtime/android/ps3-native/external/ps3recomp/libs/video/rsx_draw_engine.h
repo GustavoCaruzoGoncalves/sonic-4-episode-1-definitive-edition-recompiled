@@ -401,6 +401,7 @@ void rsx_draw_engine_shutdown(void);
  * SPU-built command lists bind NV4097 to another subchannel would otherwise
  * write its state into the wrong register bank. */
 void rsx_draw_engine_method(u32 method, u32 arg);
+int  rsx_draw_engine_runs(void);
 void rsx_draw_engine_method_run(u32 subch, u32 method, u32 type, const u8* be_words, u32 count);
 
 /* cellGcmSetDisplayBuffer, so the flip can resolve a buffer id to a surface

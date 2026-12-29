@@ -98,6 +98,7 @@ static inline void auto_gfx_presented(double now, unsigned step) { (void)now; (v
 #endif
 #include <stddef.h>
 #include <stdint.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -3579,6 +3580,8 @@ typedef struct vk_eng_obj {
     u8       was_read;               /* COLOR: content used since its last clear */
     int8_t   dead_runs;              /* COLOR: contents begun by a clear, in a row, that went unread */
     u8       overwritten;            /* COLOR: a draw replaced what the last clear began */
+    u32      image_id;               /* COLOR: names `im` in the framebuffer cache; moves with it (copy swaps) */
+    u8       swap_hold;              /* COLOR: copies from it to make as asked, after a swap that did not pay */
     /* COLOR/DEPTH with MSAA: what the draws go to (s_ms below). `im` stays the
      * one-sample picture everything else reads. */
     vk_image ms;
@@ -3738,6 +3741,71 @@ static void vk_dead_run(VkCommandBuffer cb, u32 why)
     if (keep) vk_dead_copy(cb, rt, rt->layout, 0);
 }
 
+/* ---------------------------------------------------------------------------
+ * Copy swaps
+ *
+ * Sonic 4 copies its 1080p scene twice a frame by drawing it over another
+ * target: once to a texture that the effects drawn next into the scene read,
+ * once to the display buffer. A tiled GPU stores and loads whole targets for
+ * each. When a draw is proved to be an exact copy of S to D (vk_draw_copies),
+ * the two targets swap images instead: D holds the picture at once, and S
+ * owes itself a copy of D. What happens to S next decides:
+ *   it is cleared or replaced           nothing is ever copied;
+ *   it is drawn into, in the same batch the game's own copy draw becomes the
+ *                                       first of that pass, which then loads
+ *                                       nothing;
+ *   anything else, or D is written      the copy is made there and then.
+ * -------------------------------------------------------------------------*/
+static struct {
+    int      active;
+    u32      s, d;
+    u64      serial;                 /* the batch whose rings and sets the draw below uses */
+    VkPipeline pipe;
+    VkPipelineLayout layout;
+    VkDescriptorSet set;
+    VkBuffer vbuf, ibuf;
+    VkDeviceSize voff, ioff;
+    u32      vertices, indices;
+    VkViewport vp;
+    u64      n_swapped, n_unneeded, n_merged, n_copied;
+} s_swap;
+static int s_swap_switch = -1;
+static void vk_eng_transition(VkCommandBuffer cb, vk_eng_obj* o, VkImageLayout newL);
+
+/* The copy S is owed, recorded into `cb` outside a pass. */
+static void vk_swap_copy(VkCommandBuffer cb)
+{
+    vk_eng_obj *const s = &s_eobj[s_swap.s], *const d = &s_eobj[s_swap.d];
+    s_swap.active = 0;
+    s_swap.n_copied++;
+    s->swap_hold = 30;
+    const VkImageLayout back = d->layout;
+    const VkImageCopy r = { .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                            .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .extent = { s->w, s->h, 1 } };
+    vk_eng_transition(cb, d, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    if (s->layout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {    /* a clear or a copy wrote it last: no layout change, but an order */
+        const VkMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT };
+        pvkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &b, 0, NULL, 0, NULL);
+    }
+    vk_eng_transition(cb, s, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    pvkCmdCopyImage(cb, d->im.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    s->im.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
+    vk_eng_transition(cb, d, back);
+}
+static void vk_swap_touch(VkCommandBuffer cb, const vk_eng_obj* o, VkImageLayout newL)
+{
+    if (!s_swap.active) return;
+    if (o == &s_eobj[s_swap.s] ||
+        (o == &s_eobj[s_swap.d] && newL != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL && newL != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL))
+        vk_swap_copy(cb);
+}
+/* S's contents are being replaced whole. */
+static void vk_swap_forget(const vk_eng_obj* o)
+{
+    if (s_swap.active && o == &s_eobj[s_swap.s]) { s_swap.active = 0; s_swap.n_unneeded++; }
+}
+static void vk_swap_settle(void);
+
 static void vk_dead_touch(VkCommandBuffer cb, const vk_eng_obj* o)
 {
     if (!s_dead.active) return;
@@ -3751,6 +3819,7 @@ static void vk_eng_transition(VkCommandBuffer cb, vk_eng_obj* o, VkImageLayout n
 {
     if (!o || !o->im.img) return;
     vk_dead_touch(cb, o);
+    vk_swap_touch(cb, o, newL);
     if (newL == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL || newL == VK_IMAGE_LAYOUT_GENERAL) o->was_read = 1;
     if (o->layout == newL) return;
     const VkImageAspectFlags aspect = (o->kind == VK_ENG_DEPTH) ? s_vk.depth_aspect : VK_IMAGE_ASPECT_COLOR_BIT;
@@ -4254,6 +4323,8 @@ static void vk_eng_release(void* user, u32 handle)
 {
     (void)user;
     if (!handle || handle >= VK_ENG_MAX_OBJ || s_eobj[handle].kind == VK_ENG_FREE) return;
+    if (s_swap.active && s_swap.s == handle) vk_swap_forget(&s_eobj[handle]);
+    if (s_swap.active && s_swap.d == handle) vk_swap_settle();
     if (s_eobj[handle].kind == VK_ENG_COLOR)
         for (u32 i = 1; i < VK_ENG_MAX_OBJ; i++)
             if (s_eobj[i].kind == VK_ENG_VIEW && s_eobj[i].surface == handle) {
@@ -4472,6 +4543,7 @@ static u32 vk_eng_color_target_create(void* user, rsx_be_format fmt, u32 w, u32 
     }
     o->kind = VK_ENG_COLOR; o->fmt = vf; o->bpp = bpp; o->w = rw; o->h = rh;
     o->guest_w = gw; o->guest_h = gh;
+    o->image_id = hd;
     o->layout = VK_IMAGE_LAYOUT_UNDEFINED;
     {
         const int batch = vk_eb_active();
@@ -4608,6 +4680,7 @@ static void vk_eng_clear_color(void* user, u32 surface, const float rgba[4])
                        (u32)(rgba[2] * 255.0f + 0.5f);
     vk_eng_obj* o = vk_eng_get(surface, VK_ENG_COLOR);
     if (!o) return;
+    vk_swap_forget(o);
     if (vk_eb_active()) {
         if (s_eb_pending) vk_eb_end_rp_why(RP_END_CLRC);
         memcpy(o->clear_rgba, rgba, sizeof o->clear_rgba);
@@ -6117,6 +6190,7 @@ typedef struct vk_eng_pipe {
     /* A pipeline whose draws replace every pixel they touch keeps its short
      * vertex program, to work out which pixels those are. */
     u8                  replaces;        /* no blend, test, discard or masked channel */
+    u8                  modulates;       /* its colour is unit 0's texel at coordinate 0 times colour 0, nothing else */
     u32                 pos_instrs;      /* 0: not such a pipeline */
     s8                  pos_slot[16];
     u8                  pos_uc[16 * 16];
@@ -6170,6 +6244,7 @@ static void vk_eng_drop_framebuffers(void)
 {
     vk_dead_settle();
     if (s_eb_pending) vk_eng_flush();
+    if (s_e2.fb_count) vk_slots_wait_all();             /* submitted frames may still draw into them */
     for (u32 i = 0; i < s_e2.fb_count; i++)
         if (s_e2.fb[i].fb) pvkDestroyFramebuffer(s_vk.device, s_e2.fb[i].fb, NULL);
     s_e2.fb_count = 0;
@@ -6362,6 +6437,7 @@ static int vk_sm_warm_one(void* user, const char* hlsl, int stage, const u32* wo
 }
 static void vk_pl_run(void);
 static void vk_pl_note(const vk_eng_pipe* P, u32 variant);
+static void vk_pl_flush(void);
 static const char* vk_pipe_cache_path(void);
 static void* vk_sm_warm(void* arg)
 {
@@ -6388,6 +6464,7 @@ static void vk_sm_shutdown(void)
     __atomic_store_n(&s_sm_stop, 1, __ATOMIC_RELEASE);
     if (s_sm_running) pthread_join(s_sm_thread, NULL);
     s_sm_running = 0;
+    vk_pl_flush();
     for (u32 i = 0; i < s_sm_n; i++) { pvkDestroyShaderModule(s_vk.device, s_sm[i].mod, NULL); free(s_sm[i].hlsl); }
     s_sm_n = 0;
 }
@@ -6495,6 +6572,109 @@ static u16 vk_scan_vs_block_mask(const char* hlsl)
 }
 
 static int vk_switch_on(const char* name, int* cached);
+
+/* A skinned vertex adds four bones' matrices, each row read from the constants
+ * by a register and multiplied by the bone's weight; most vertices have one or
+ * two weights that are not 0. Where the program's text shows that every read
+ * through a component of the address register is a factor of one weight, those
+ * statements run only if the weight is not 0, and on zeros instead of the
+ * matrix if it is: the products are 0 either way. The statements themselves
+ * stay as they were, or a driver may round them differently. Returns the new text, or NULL when the text
+ * is not of that form. */
+static char* vk_eng_skip_bones(const char* hlsl)
+{
+    static int on = -1;
+    static const char set[] = "a0.xyzw = _a.xyzw;", mul[] = "vp_mul((", mid[] = "),((";
+    enum { ROWS = 16 };
+    const char* const at = strstr(hlsl, set);
+    if (!vk_switch_on("PS3RECOMP_VK_SKIP_BONES", &on) || !at || strstr(at + 1, "a0.x = ") || strstr(at + 1, set)) return NULL;
+    /* One assignment of the register, and straight code after it. */
+    for (const char* p = hlsl; (p = strstr(p, "a0.")) != NULL; p += 3) {
+        const char* q = p + 3;
+        while (*q == 'x' || *q == 'y' || *q == 'z' || *q == 'w') q++;
+        if (p != at && !strncmp(q, " = ", 3)) return NULL;
+    }
+    if (strstr(at, "if (") || strstr(at, "while") || strstr(at, "for (") || strstr(at, "switch") || strstr(at, "a1")) return NULL;
+    struct { char w[24]; const char *first, *last; u32 base[ROWS], n; } c[4];
+    memset(c, 0, sizeof c);
+    u32 uses = 0;
+    for (const char* p = hlsl; (p = strstr(p, "vp_c[(")) != NULL; p++) {
+        unsigned base; char k; int len = 0;
+        if (p < at || sscanf(p, "vp_c[(%uu + a0.%c) & 511u]%n", &base, &k, &len) != 2 || !len) return NULL;
+        const int i = k == 'x' ? 0 : k == 'y' ? 1 : k == 'z' ? 2 : k == 'w' ? 3 : -1;
+        const char* line = p;
+        while (line > hlsl && line[-1] != '\n') line--;
+        const char* m = NULL;
+        for (const char* q = line; (q = strstr(q, mul)) != NULL && q < p; q++) m = q;
+        if (i < 0 || !m) return NULL;
+        m += sizeof mul - 1u;
+        const ptrdiff_t wl = p - (sizeof mid - 1) - m;                 /* "(v[1]).yyyy" */
+        if (wl < 6 || wl >= (ptrdiff_t)sizeof c[0].w || strncmp(p - (sizeof mid - 1), mid, sizeof mid - 1)) return NULL;
+        const char* const sw = m + wl - 5;
+        if (*m != '(' || sw[0] != '.' || sw[1] != sw[2] || sw[1] != sw[3] || sw[1] != sw[4] || sw[-1] != ')' ||
+            (m[1] != 'v' && m[1] != 'r')) return NULL;
+        if (!c[i].first) { memcpy(c[i].w, m, (size_t)wl); c[i].first = line; }
+        else if (strncmp(c[i].w, m, (size_t)wl) || c[i].w[wl]) return NULL;
+        c[i].last = p;
+        u32 r = 0;
+        while (r < c[i].n && c[i].base[r] != base) r++;
+        if (r == c[i].n) { if (r == ROWS) return NULL; c[i].base[c[i].n++] = base; }
+        uses++;
+    }
+    if (!uses) return NULL;
+    /* The weight keeps its value from the first read to the last. */
+    for (u32 i = 0; i < 4u; i++) if (c[i].first) {
+        const size_t l = strlen(c[i].w);
+        char reg[24];
+        memcpy(reg, c[i].w + 1, l - 7u); reg[l - 7u] = 0;               /* "v[1]" */
+        const char comp = c[i].w[l - 1u];
+        for (const char* p = c[i].first; (p = strstr(p, reg)) != NULL && p < c[i].last; p++) {
+            const char* q = p + strlen(reg);
+            if (*q != '.') continue;
+            int hit = 0;
+            for (q++; *q == 'x' || *q == 'y' || *q == 'z' || *q == 'w'; q++) hit |= *q == comp;
+            if (hit && !strncmp(q, " = ", 3)) return NULL;
+        }
+    }
+    /* Statements in a row that read the same bone go under one test, as they
+     * are; where the weight is 0 they run on a matrix of zeros instead. */
+    char* const out = (char*)malloc(strlen(hlsl) * 2u + 4096u);
+    if (!out) return NULL;
+    char* w = out;
+    static const char open[] = "    { float4 _v = ", shut[] = "\n    }\n";
+    for (const char* p = hlsl; *p;) {
+        const char* end = p;
+        int bone = -1;
+        for (const char* q = p; !strncmp(q, open, sizeof open - 1u);) {
+            const char* e = strstr(q, shut);
+            if (!e) break;
+            e += sizeof shut - 1u;
+            int k = -1, many = 0;
+            for (const char* l = q; (l = strstr(l, "vp_c[(")) != NULL && l < e; l++) {
+                const char* a = strstr(l, "a0.");
+                const int c4 = a && a < e ? (a[3] == 'x' ? 0 : a[3] == 'y' ? 1 : a[3] == 'z' ? 2 : 3) : -1;
+                if (k >= 0 && c4 != k) many = 1;
+                k = c4;
+            }
+            if (many) { free(out); return NULL; }
+            if (k < 0 || (bone >= 0 && k != bone)) break;
+            bone = k; q = end = e;
+        }
+        if (bone < 0) { const char* e = strchr(p, '\n'); e = e ? e + 1 : p + strlen(p); memcpy(w, p, (size_t)(e - p)); w += e - p; p = e; continue; }
+        w += sprintf(w, "    [branch] if ((%s).x != 0.0) {\n", c[bone].w);
+        memcpy(w, p, (size_t)(end - p)); w += end - p;
+        w += sprintf(w, "    } else {\n");
+        while (p < end) {
+            unsigned base; char k; int len = 0;
+            if (!strncmp(p, "vp_c[(", 6) && sscanf(p, "vp_c[(%uu + a0.%c) & 511u]%n", &base, &k, &len) == 2 && len) {
+                w += sprintf(w, "(float4)0"); p += len;
+            } else *w++ = *p++;
+        }
+        w += sprintf(w, "    }\n");
+    }
+    *w = 0;
+    return out;
+}
 
 /* The decompiler gives a program one output per register that could be a colour
  * export, but R2..R4 are also ordinary temporaries: a program for one target
@@ -6650,6 +6830,22 @@ static void vk_as_stop(void)
     s_as.seconds = 0;
 }
 
+/* The generated pixel program is exactly "texel of unit 0 at coordinate 0,
+ * times saturated colour 0" (rsx_fp_decompiler.c's text for it). */
+static int vk_modulates(const char* hlsl)
+{
+    static const char body[] =
+        "float4 main(PSInput input) : SV_TARGET {\n"
+        "    float4 r_0 = (float4)0;\n"
+        "    { float4 _v = (float4)(rsx_tex[0].Sample(rsx_samp[0], ((input.tc0).xyzw).xy)); r_0.xyzw = _v.xyzw; }\n"
+        "    { float4 _v = (float4)(((r_0).xyzw) * ((saturate(input.col0)).xyzw)); r_0.xyzw = _v.xyzw; }\n"
+        "    float4 _o = (float4)r_0;\n"
+        "    return (_o == _o) ? _o : (float4)0;\n"
+        "}";
+    const char* at = strstr(hlsl, "float4 main(");
+    return at && !strncmp(at, body, sizeof body - 1u) && strspn(at + sizeof body - 1u, " \r\n") == strlen(at + sizeof body - 1u);
+}
+
 static u32 vk_eng_pipeline_create(void* user, const char* vs_hlsl, const char* ps_hlsl,
                                   const rsx_be_render_state* rs, const rsx_vertex_layout_plan* layout,
                                   u32 vertex_stride, rsx_be_format rt_fmt, u32 rt_count)
@@ -6677,7 +6873,12 @@ static u32 vk_eng_pipeline_create(void* user, const char* vs_hlsl, const char* p
     vk_eng_pipe* P = &s_epipe[slot];
     memset(P, 0, sizeof *P);
     const int later = vk_as_on();
-    if (!later && vk_eng_translate(vs_hlsl, RSX_SHADER_STAGE_VERTEX, &P->vs)) return 0;
+    if (!later) {
+        char* const skinned = vk_eng_skip_bones(vs_hlsl);
+        const int vs_bad = vk_eng_translate(skinned ? skinned : vs_hlsl, RSX_SHADER_STAGE_VERTEX, &P->vs);
+        free(skinned);
+        if (vs_bad) return 0;
+    }
     char* const stripped = vk_eng_strip_outputs(ps_hlsl, rt_count);
     if (later) {
         P->vs_text = strdup(vs_hlsl);
@@ -6704,6 +6905,7 @@ static u32 vk_eng_pipeline_create(void* user, const char* vs_hlsl, const char* p
     P->replaces = rt_count == 1 && !rs->blend_enable && !P->uses_depth && !rs->depth_bounds_test && !rs->cull_enable &&
                   (rs->color_mask & 0x01010101u) == 0x01010101u && vertex_stride == layout->count * 16u &&
                   !strstr(ps_hlsl, "discard") && !strstr(ps_hlsl, "clip(");
+    P->modulates = P->replaces && vk_modulates(ps_hlsl);
     for (u32 a = 0; a < 16u; a++) P->pos_slot[a] = layout->slot_by_attr[a];
     P->used = 1;
     if (later) vk_as_queue(slot);
@@ -6915,6 +7117,7 @@ static struct {
     pthread_mutex_t mu;
     u64* seen; u32 n, cap;              /* sums of the payloads already listed */
     u32 grew;                           /* pipelines built since the last save */
+    vk_pl_rec* todo; u32 n_todo, todo_cap;  /* noted by a draw, not in the file yet */
 } s_pl = { .mu = PTHREAD_MUTEX_INITIALIZER };
 
 static u64 vk_pl_sum(const void* p, size_t n)
@@ -6942,43 +7145,77 @@ static int vk_pl_first(u64 sum)         /* s_pl.mu held */
 }
 static void vk_pl_path(char* out, size_t n) { snprintf(out, n, "%s.list", vk_pipe_cache_path()); }
 
-static void vk_pl_write(FILE* f, u32 kind, const void* data, u32 bytes)
-{
-    const u64 sum = vk_pl_sum(data, bytes);
-    if (!vk_pl_first(sum)) return;
-    const struct { u32 magic, kind, bytes, zero; u64 sum; } h = { VK_PL_MAGIC, kind, bytes, 0, sum };
-    fwrite(&h, sizeof h, 1, f);
-    fwrite(data, bytes, 1, f);
-}
+/* Called while drawing, so no file and no shader text here: opening one took 58 ms on an SD card. */
 static void vk_pl_note(const vk_eng_pipe* P, u32 variant)
 {
-    __atomic_fetch_add(&s_pl.grew, 1, __ATOMIC_RELAXED);
-    char path[700];
-    vk_pl_path(path, sizeof path);
     vk_pl_rec q;
     memset(&q, 0, sizeof q);
     q.variant = variant; q.nslots = P->nslots; q.stride = P->stride; q.rt_count = P->rt_count;
     q.rt_fmt = (u32)P->rt_fmt; q.cube_mask = P->cube_mask; q.rs_bytes = (u32)sizeof q.rs; q.rs = P->rs;
-    pthread_mutex_lock(&s_sm_mu);
-    pthread_mutex_lock(&s_pl.mu);
-    FILE* const f = fopen(path, "ab");
     u32 found = 0;
-    for (u32 i = 0; f && i < s_sm_n; i++) {
-        if (s_sm[i].mod != P->vs && s_sm[i].mod != P->fs) continue;
-        const size_t n = strlen(s_sm[i].hlsl) + 1u;
-        char* const text = (char*)malloc(n + 1u);
-        if (!text) break;
-        text[0] = (char)s_sm[i].stage;
-        memcpy(text + 1, s_sm[i].hlsl, n);
-        vk_pl_write(f, VK_PL_SHADER, text, (u32)n + 1u);
-        free(text);
-        *(s_sm[i].mod == P->vs ? &q.vs : &q.fs) = s_sm[i].hash;
-        found++;
+    pthread_mutex_lock(&s_sm_mu);
+    for (u32 i = 0; i < s_sm_n; i++) {
+        if (s_sm[i].mod == P->vs) { q.vs = s_sm[i].hash; found |= 1u; }
+        else if (s_sm[i].mod == P->fs) { q.fs = s_sm[i].hash; found |= 2u; }
     }
-    if (found == 2u) vk_pl_write(f, VK_PL_PIPE, &q, (u32)sizeof q);
-    if (f) fclose(f);
-    pthread_mutex_unlock(&s_pl.mu);
     pthread_mutex_unlock(&s_sm_mu);
+    const u64 sum = vk_pl_sum(&q, sizeof q);
+    pthread_mutex_lock(&s_pl.mu);
+    if (!vk_pl_listed(sum)) {
+        __atomic_fetch_add(&s_pl.grew, 1, __ATOMIC_RELAXED);
+        if (found == 3u && s_pl.n_todo == s_pl.todo_cap) {
+            const u32 cap = s_pl.todo_cap ? s_pl.todo_cap * 2u : 32u;
+            vk_pl_rec* const v = (vk_pl_rec*)realloc(s_pl.todo, cap * sizeof *v);
+            if (v) { s_pl.todo = v; s_pl.todo_cap = cap; }
+        }
+        if (found == 3u && s_pl.n_todo < s_pl.todo_cap) s_pl.todo[s_pl.n_todo++] = q;
+    }
+    pthread_mutex_unlock(&s_pl.mu);
+}
+static void vk_pl_write(FILE* f, u32 kind, const void* data, u32 bytes)
+{
+    const u64 sum = vk_pl_sum(data, bytes);
+    pthread_mutex_lock(&s_pl.mu);
+    const int first = vk_pl_first(sum);
+    pthread_mutex_unlock(&s_pl.mu);
+    if (!first) return;
+    const struct { u32 magic, kind, bytes, zero; u64 sum; } h = { VK_PL_MAGIC, kind, bytes, 0, sum };
+    fwrite(&h, sizeof h, 1, f);
+    fwrite(data, bytes, 1, f);
+}
+static void vk_pl_write_shader(FILE* f, u64 hash)
+{
+    const char* hlsl = NULL;            /* lives until vk_sm_shutdown, which writes first */
+    int stage = 0;
+    pthread_mutex_lock(&s_sm_mu);
+    for (u32 i = 0; i < s_sm_n && !hlsl; i++) if (s_sm[i].hash == hash) { hlsl = s_sm[i].hlsl; stage = s_sm[i].stage; }
+    pthread_mutex_unlock(&s_sm_mu);
+    const size_t n = hlsl ? strlen(hlsl) + 1u : 0;
+    char* const text = hlsl ? (char*)malloc(n + 1u) : NULL;
+    if (!text) return;
+    text[0] = (char)stage;
+    memcpy(text + 1, hlsl, n);
+    vk_pl_write(f, VK_PL_SHADER, text, (u32)n + 1u);
+    free(text);
+}
+/* What the draws noted goes into the file; from the preparation thread, and at the end. */
+static void vk_pl_flush(void)
+{
+    pthread_mutex_lock(&s_pl.mu);
+    vk_pl_rec* const todo = s_pl.todo;
+    const u32 n = s_pl.n_todo;
+    s_pl.todo = NULL; s_pl.n_todo = s_pl.todo_cap = 0;
+    pthread_mutex_unlock(&s_pl.mu);
+    char path[700];
+    vk_pl_path(path, sizeof path);
+    FILE* const f = n ? fopen(path, "ab") : NULL;
+    for (u32 i = 0; f && i < n; i++) {
+        vk_pl_write_shader(f, todo[i].vs);
+        vk_pl_write_shader(f, todo[i].fs);
+        vk_pl_write(f, VK_PL_PIPE, &todo[i], (u32)sizeof todo[i]);
+    }
+    if (f) fclose(f);
+    free(todo);
 }
 
 /* Build what one list names. Returns the number of pipelines built. */
@@ -6988,6 +7225,10 @@ static u32 vk_pl_build(const char* path, u32* spv)
     FILE* const f = path && *path ? fopen(path, "rb") : NULL;
     if (!f) return 0;
     struct { u32 magic, kind, bytes, zero; u64 sum; } h;
+    /* A list from before vk_eng_skip_bones, or from a run without it, has the
+     * text it starts from: prepare what the draws will ask for now. */
+    struct { u64 from, to; } now[32];
+    u32 n_now = 0;
     while (!__atomic_load_n(&s_sm_stop, __ATOMIC_ACQUIRE) && fread(&h, sizeof h, 1, f) == 1 &&
            h.magic == VK_PL_MAGIC && h.bytes > 2u && h.bytes < (4u << 20)) {
         u8* const data = (u8*)malloc(h.bytes);
@@ -6995,17 +7236,26 @@ static u32 vk_pl_build(const char* path, u32* spv)
         if (fread(data, h.bytes, 1, f) != 1 || vk_pl_sum(data, h.bytes) != h.sum) { free(data); break; }
         int done = 0;
         if (h.kind == VK_PL_SHADER && data[h.bytes - 1u] == 0) {
-            const char* const text = (const char*)data + 1;
+            const char* text = (const char*)data + 1;
             const int stage = data[0];
+            char* const skinned = stage == RSX_SHADER_STAGE_VERTEX && n_now < 32u ? vk_eng_skip_bones(text) : NULL;
+            if (skinned) {
+                now[n_now].from = vk_sm_hash(text, stage);
+                now[n_now++].to = vk_sm_hash(skinned, stage);
+                text = skinned;
+            }
             VkShaderModule m = vk_sm_get(text, stage);
             u32 words = 0;
             char log[256];
             if (!m && !rsx_hlsl_to_spirv(text, stage, spv, VK_SPV_WORDS, &words, log, sizeof log) && words)
                 m = vk_sm_make(text, stage, spv, words);
             done = m != VK_NULL_HANDLE;
+            free(skinned);
         } else if (h.kind == VK_PL_PIPE && h.bytes == sizeof(vk_pl_rec)) {
             vk_pl_rec q;
             memcpy(&q, data, sizeof q);
+            for (u32 i = 0; i < n_now; i++)
+                if (now[i].from == q.vs) { q.vs = now[i].to; h.sum = vk_pl_sum(&q, sizeof q); break; }
             vk_eng_pipe P;
             memset(&P, 0, sizeof P);
             pthread_mutex_lock(&s_sm_mu);
@@ -7047,6 +7297,7 @@ static void vk_pl_run(void)
     free(spv);
     u32 last = 0;
     while (!__atomic_load_n(&s_sm_stop, __ATOMIC_ACQUIRE)) {
+        vk_pl_flush();
         /* Save once nothing was added for two seconds. */
         const u32 grew = __atomic_load_n(&s_pl.grew, __ATOMIC_RELAXED);
         if (grew && grew == last) {
@@ -7197,7 +7448,7 @@ static VkFramebuffer vk_eng_framebuffer(VkRenderPass rp, const u32* rt, u32 n, V
                                         u32 dkey, u32 w, u32 h)
 {
     u32 key[RSX_BE_MAX_COLOR_TARGETS + 1] = { 0 };
-    for (u32 i = 0; i < n; i++) key[i] = rt[i];
+    for (u32 i = 0; i < n; i++) key[i] = s_eobj[rt[i]].image_id;
     key[RSX_BE_MAX_COLOR_TARGETS] = dkey;
     for (u32 i = 0; i < s_e2.fb_count; i++)
         if (!memcmp(s_e2.fb[i].key, key, sizeof key)) return s_e2.fb[i].fb;
@@ -7419,7 +7670,7 @@ static void vk_ab_present(void)
     if (s_ab.on == 0) return;
     if (s_ab.on < 0) {
         const char* e = getenv("PS3RECOMP_VK_AB");
-        s_ab.sw = !e ? NULL : !strcmp(e, "DEAD_PASS") ? &s_dead_switch : !strcmp(e, "COVER") ? &s_cover_switch
+        s_ab.sw = !e ? NULL : !strcmp(e, "COPY_SWAP") ? &s_swap_switch : !strcmp(e, "DEAD_PASS") ? &s_dead_switch : !strcmp(e, "COVER") ? &s_cover_switch
                 : !strcmp(e, "OPAQUE") ? &s_opaque_switch
                 : !strcmp(e, "CULL") ? &rsx_draw_engine_cull
                 : !strcmp(e, "EARLY_SAMPLE") ? &s_early_sample
@@ -7516,7 +7767,8 @@ static int vk_eb_needs_tex_transition(void)
         vk_eng_obj* t = (o->kind == VK_ENG_VIEW && o->surface < VK_ENG_MAX_OBJ) ? &s_eobj[o->surface]
                       : (o->kind == VK_ENG_COLOR) ? o : NULL;
         if (t) t->was_read = 1;
-        if (t && (t->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL || t->pending_clear))
+        if (t && (t->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL || t->pending_clear ||
+                  (s_swap.active && t == &s_eobj[s_swap.s])))
             return 1;
     }
     return 0;
@@ -7885,6 +8137,15 @@ static void vk_eng_flush(void)
 
 /* Something the held pass refers to is about to be destroyed: run it now and
  * wait until the GPU is done with it. Not for use while recording unbatched. */
+static void vk_swap_settle(void)
+{
+    if (!s_swap.active) return;
+    if (s_eb_pending) vk_eb_end_rp();
+    else if (vk_begin()) { s_swap.active = 0; return; }
+    vk_swap_copy(s_vk.cmd);
+    s_eb_pending++;
+    vk_eng_flush();
+}
 static void vk_dead_settle(void)
 {
     if (s_dead.open) vk_eb_end_rp();
@@ -8233,6 +8494,58 @@ static int vk_draw_covers(const vk_eng_pipe* P, rsx_topology topology, const flo
             ((corners[0] ^ 15u) == 2u && (corners[1] ^ 15u) == 4u) || ((corners[0] ^ 15u) == 4u && (corners[1] ^ 15u) == 2u));
 }
 
+/* Is this draw an exact copy of a whole colour target into this one? Returns
+ * the source. Every pixel must read its own texel: the corners' coordinates
+ * are worked out as vk_draw_covers does, and a linear filter is given no
+ * weight to spread (a five-hundredth of a texel; the hardware keeps 1/256). */
+static u32 vk_draw_copies(const vk_eng_pipe* P, const float* verts, u32 vertex_count, const u32* idx,
+                          const vk_eng_obj* rt, float sx, float sy)
+{
+    if (!P->modulates || (s_e2.tex_mask & 1u) == 0) return 0;
+    const u32 hd = s_e2.tex[0];
+    if (!hd || hd >= VK_ENG_MAX_OBJ || s_eobj[hd].kind != VK_ENG_VIEW) return 0;
+    const VkComponentMapping m = vk_remap(s_eobj[hd].remap, s_eobj[hd].rsx_fmt);
+    if (m.r != VK_COMPONENT_SWIZZLE_R || m.g != VK_COMPONENT_SWIZZLE_G || m.b != VK_COMPONENT_SWIZZLE_B || m.a != VK_COMPONENT_SWIZZLE_A) return 0;
+    const vk_eng_obj* s = vk_eng_get(s_eobj[hd].surface, VK_ENG_COLOR);
+    if (!s || s == rt || s->snapshot || rt->snapshot || s->fmt != rt->fmt || s->w != rt->w || s->h != rt->h ||
+        s->guest_w != rt->guest_w || s->guest_h != rt->guest_h || s->pending_clear) return 0;
+    if (s_e2.have_vp && (fabsf(s_e2.vp[2] * sx - (float)rt->w) > 0.01f || fabsf(s_e2.vp[3] * sy - (float)rt->h) > 0.01f)) return 0;
+    const float* vs = (const float*)(s_e2.vs_src ? s_e2.vs_src : vk_eng_ucpu());
+    const float *scale = vs + RSX_MAX_VERTEX_CONSTANTS * 4u, *offs = scale + 4;
+    const float slack = (s_e2.samp[0].min_linear || s_e2.samp[0].mag_linear) ? 0.002f : 0.25f;
+    float w0 = 0.0f;                    /* y is up here: the vertex stage flips it */
+    for (u32 k = 0; k < 6u; k++) {
+        const float* src = verts + (size_t)(idx ? idx[k] : k) * (P->stride / 4u);
+        float v[16][4], o[16][4];
+        for (u32 a = 0; a < 16u; a++) {
+            v[a][0] = v[a][1] = v[a][2] = 0.0f; v[a][3] = 1.0f;
+            if (P->pos_slot[a] >= 0) memcpy(v[a], src + (u32)P->pos_slot[a] * 4u, 16u);
+        }
+        if (!rsx_vp_eval_outputs(P->pos_uc, P->pos_instrs, (const float (*)[4])v, vs, o)) return 0;
+        for (u32 c = 0; c < 4u; c++) if (!(o[1][c] >= 1.0f)) return 0;
+        if (!k) w0 = o[0][3]; else if (o[0][3] != w0) return 0;       /* no perspective */
+        const float x = (o[0][0] * scale[0] + w0 * offs[0]) / w0, y = (o[0][1] * scale[1] + w0 * offs[1]) / w0;
+        if (!(fabsf(o[7][0] - (x + 1.0f) * 0.5f) * (float)rt->w <= slack) ||
+            !(fabsf(o[7][1] - (1.0f - y) * 0.5f) * (float)rt->h <= slack)) return 0;
+    }
+    (void)vertex_count;
+    return s_eobj[hd].surface;
+}
+
+/* Swap the images of S and D. Views and framebuffers follow their images. */
+static void vk_swap_images(u32 s, u32 d)
+{
+    vk_eng_obj *const a = &s_eobj[s], *const b = &s_eobj[d];
+    const vk_image im = a->im; a->im = b->im; b->im = im;
+    const VkImageLayout l = a->layout; a->layout = b->layout; b->layout = l;
+    const u32 id = a->image_id; a->image_id = b->image_id; b->image_id = id;
+    for (u32 i = 1; i < VK_ENG_MAX_OBJ; i++)
+        if (s_eobj[i].kind == VK_ENG_VIEW) {
+            if (s_eobj[i].surface == s) s_eobj[i].surface = d;
+            else if (s_eobj[i].surface == d) s_eobj[i].surface = s;
+        }
+}
+
 /* The held pass's colour is being replaced; from here only its depth can
  * matter. Needs an image to save the new colour in should that happen. */
 static int vk_dead_lose_colour(const vk_eng_obj* rt)
@@ -8439,6 +8752,50 @@ static void vk_eng_draw_body(void* user, rsx_topology topology, const void* vert
                                           vertex_count, cached ? (index_count ? (const u32*)(cached->cpu + cached->ioff) : NULL) : indices,
                                           has_idx ? index_count : vertex_count, w, h, cx, cy);
         int depth_later = 0;            /* the depth bound here is still to be drawn, by the held pass */
+        /* A clear waiting on this target does not matter to a copy over all of it. */
+        if (coalesce && n == 1 && P->modulates && !(rt0->pending_clear & ~1u) &&
+            !vk_ms_on() /* the samples are in a second image, which a swap would leave behind */ && !s_vk.strict && vk_switch_on("PS3RECOMP_VK_COPY_SWAP", &s_swap_switch)) {
+            const float* cv = cached ? (const float*)(cached->cpu + cached->voff) : (const float*)vertices;
+            const u32* ci = cached ? (index_count ? (const u32*)(cached->cpu + cached->ioff) : NULL) : indices;
+            const u32 cn = has_idx ? index_count : vertex_count, d = s_eng_bound.rt[0];
+            const u32 s = (covers || vk_draw_covers(P, topology, cv, vertex_count, ci, cn, w, h, cx, cy))
+                        ? vk_draw_copies(P, cv, vertex_count, ci, rt0, cx, cy) : 0u;
+            if (s && !((s_dead.active || s_dead.open) && (s_dead.rt == s || s_dead.rt == d))) {
+                vk_eng_obj* const so = &s_eobj[s];
+                if (so->swap_hold) so->swap_hold--;
+                else {
+                    vk_swap_forget(rt0);                                    /* it was owed what is replaced here */
+                    if (s_swap.active) vk_swap_copy(s_vk.cmd);
+                    vk_swap_images(s, d);
+                    rt0->pending_clear = 0;
+                    if (!rt0->overwritten) {
+                        if (rt0->was_read) { if (rt0->dead_runs > 0) rt0->dead_runs = 0; }
+                        else if (rt0->dead_runs < 100) rt0->dead_runs++;
+                    }
+                    rt0->overwritten = 1; rt0->was_read = 0;
+                    so->was_read = 1;
+                    s_swap.active = 1; s_swap.s = s; s_swap.d = d; s_swap.serial = s_ser.next;
+                    s_swap.pipe = pipe; s_swap.set = set;
+                    s_swap.layout = P->cube_mask ? s_e2.split_pipe_layout : s_g.pipe_layout;
+                    s_swap.vbuf = vbuf; s_swap.voff = voff; s_swap.ibuf = ibuf; s_swap.ioff = ioff;
+                    s_swap.vertices = vertex_count; s_swap.indices = has_idx ? index_count : 0;
+                    s_swap.vp = (VkViewport){ 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f };
+                    if (s_e2.have_vp) { s_swap.vp.width = s_e2.vp[2] * cx; s_swap.vp.height = s_e2.vp[3] * cy; }
+                    if ((++s_swap.n_swapped & 0x3FFu) == 1u)
+                        VK_LOG("copy swaps: %llu, of which never copied %llu, drawn in the next pass %llu, copied %llu\n",
+                               (unsigned long long)s_swap.n_swapped, (unsigned long long)s_swap.n_unneeded,
+                               (unsigned long long)s_swap.n_merged, (unsigned long long)s_swap.n_copied);
+                    s_eb.draws++;
+                    if (++s_eb_pending >= s_eb.max_draws) vk_eng_flush();
+                    return;
+                }
+            }
+        }
+        int owed = 0;                   /* the copy this target is owed is this pass's first draw */
+        if (s_swap.active && rt0 == &s_eobj[s_swap.s]) {
+            if (covers || (n == 1 && (rt0->pending_clear & 1u))) vk_swap_forget(rt0);
+            else if (coalesce && n == 1 && s_swap.serial == s_ser.next) { owed = 1; s_swap.active = 0; s_swap.n_merged++; cflags |= 16u; }
+        }
         if (covers) {
             cflags |= 16u;
             if (!rt0->overwritten) {
@@ -8463,6 +8820,7 @@ static void vk_eng_draw_body(void* user, rsx_topology topology, const void* vert
                               !P->uses_depth && !zo->pending_clear;
             }
         }
+        if (owed) vk_eng_transition(s_vk.cmd, &s_eobj[s_swap.d], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         vk_eb_transition_sampled_rts();
         for (u32 i = 0; i < n; i++)
             vk_eng_transition(s_vk.cmd, &s_eobj[s_eng_bound.rt[i]], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -8542,6 +8900,23 @@ static void vk_eng_draw_body(void* user, rsx_topology topology, const void* vert
         if (!(coalesce && n == 1 && zb && vk_dead_begin(rt0, cflags, &rbi))) {
             if (coalesce) vk_ptm_begin(s_vk.cmd, s_eng_bound.rt[0], cflags);
             pvkCmdBeginRenderPass(s_vk.cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+        }
+        if (owed) {
+            const VkRect2D all = { { 0, 0 }, { w, h } };
+            const float none[4] = { 0 };
+            pvkCmdBindPipeline(s_vk.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_swap.pipe);
+            pvkCmdSetViewport(s_vk.cmd, 0, 1, &s_swap.vp);
+            pvkCmdSetScissor(s_vk.cmd, 0, 1, &all);
+            pvkCmdSetStencilReference(s_vk.cmd, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
+            pvkCmdSetBlendConstants(s_vk.cmd, none);
+            if (s_vk.depth_bounds_ok) pvkCmdSetDepthBounds(s_vk.cmd, 0.0f, 1.0f);
+            pvkCmdSetDepthBias(s_vk.cmd, 0.0f, 0.0f, 0.0f);
+            pvkCmdBindDescriptorSets(s_vk.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_swap.layout, 0, 1, &s_swap.set, 0, NULL);
+            pvkCmdBindVertexBuffers(s_vk.cmd, 0, 1, &s_swap.vbuf, &s_swap.voff);
+            if (s_swap.indices) {
+                pvkCmdBindIndexBuffer(s_vk.cmd, s_swap.ibuf, s_swap.ioff, VK_INDEX_TYPE_UINT32);
+                pvkCmdDrawIndexed(s_vk.cmd, s_swap.indices, 1, 0, 0, 0);
+            } else pvkCmdDraw(s_vk.cmd, s_swap.vertices, 1, 0, 0);
         }
         s_eb.rp_begins++;
         s_eb_rp_begins++;

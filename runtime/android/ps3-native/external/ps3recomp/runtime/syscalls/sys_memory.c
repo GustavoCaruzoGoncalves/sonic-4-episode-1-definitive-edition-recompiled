@@ -53,9 +53,16 @@ static image_charge s_image_charges[SYS_MEMORY_ALLOC_MAX];
 static int s_root_quota_known = 1;
 static uint64_t (*s_image_query)(uint64_t addr, uint64_t end);
 
+/* Counts every change that can make a backed address stop being backed: a freed allocation,
+ * an unloaded image, a session reset. A positive answer of sys_memory_range_backed stays true
+ * until it moves. New allocations do not move it: negative answers are never remembered. */
+static unsigned s_backed_generation = 1;
+void sys_memory_backing_removed(void) { __atomic_fetch_add(&s_backed_generation, 1u, __ATOMIC_SEQ_CST); }
+
 void sys_memory_set_image_query(uint64_t (*query)(uint64_t addr, uint64_t end))
 {
     s_image_query = query;
+    sys_memory_backing_removed();
 }
 
 /* Guest threads are real host threads; serialize the bump allocator. */
@@ -366,6 +373,7 @@ int64_t sys_memory_free(ppu_context* ctx)
 #endif
             ct->used_size -= g_sys_mem_allocs[i].size;
             g_sys_mem_allocs[i].active = 0;
+            sys_memory_backing_removed();
             bump_unlock(); return CELL_OK;
         }
     }
@@ -785,6 +793,14 @@ int sys_memory_range_backed(uint32_t address, uint32_t size)
     uint64_t cursor = address, end = cursor + size;
     if (!size || end > 0x100000000ull) return 0;
     const uint64_t process = memory_process();
+#ifdef __ANDROID__
+    /* The game's own locks are checked here on every call, always at the same few addresses. */
+    static _Thread_local struct { uint32_t address, size; unsigned generation; } remembered[64];
+    const unsigned generation = __atomic_load_n(&s_backed_generation, __ATOMIC_ACQUIRE);
+    const unsigned slot = (address >> 2 ^ address >> 8) & 63u;
+    if (!process && remembered[slot].generation == generation && remembered[slot].address == address &&
+        remembered[slot].size == size) return 1;
+#endif
     bump_lock();
     while (cursor < end) {
         uint64_t covered = s_image_query ? s_image_query(cursor, cursor + 1) : cursor;
@@ -801,7 +817,11 @@ int sys_memory_range_backed(uint32_t address, uint32_t size)
         if (covered <= cursor) { bump_unlock(); return 0; }
         cursor = covered;
     }
-    bump_unlock(); return 1;
+    bump_unlock();
+#ifdef __ANDROID__
+    if (!process) { remembered[slot].address = address; remembered[slot].size = size; remembered[slot].generation = generation; }
+#endif
+    return 1;
 }
 
 /* ---------------------------------------------------------------------------
@@ -1002,6 +1022,7 @@ void sys_memory_init(lv2_syscall_table* tbl)
     memset(s_image_charges,0,sizeof(s_image_charges));
     memset(g_sys_mem_containers, 0, sizeof(g_sys_mem_containers));
     memset(g_sys_mmapper_shared, 0, sizeof(g_sys_mmapper_shared));
+    sys_memory_backing_removed();
     g_sys_mem_bump_ptr = 0;
     memset(&s_root_budget,0,sizeof(s_root_budget));
     s_root_budget.active = 1; s_root_budget.total_size = SYS_MEM_USER_TOTAL;
