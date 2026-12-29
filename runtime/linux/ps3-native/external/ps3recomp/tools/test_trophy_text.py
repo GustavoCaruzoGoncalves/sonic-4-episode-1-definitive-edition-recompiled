@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix="trophy-text-") as tmp:
     for lang in LANGS:
         texts = json.loads((project / f"l10n/catalog/{lang}.json").read_text(encoding="utf-8"))
         table = Path(tmp) / f"{lang}.txt"
-        table.write_text("".join(f"{k}\t{v}\n" for k, v in texts.items() if k.startswith("trophy.")), encoding="utf-8")
+        table.write_text("".join(f"{k}\t{v}\n" for k, v in texts.items() if k.startswith(("trophy.", "motion."))), encoding="utf-8")
         font = f"cjk-{lang}-regular.otf" if lang in ("ja", "ko", "zh-CN", "zh-TW") else "body.ttf"
         env = dict(os.environ, SONIC4_LANG=lang, SONIC4_L10N_TEXT=str(table), SONIC4_TROPHY_ANIM="0",
                    SONIC4_FONT=str(project / "l10n/fonts" / font))

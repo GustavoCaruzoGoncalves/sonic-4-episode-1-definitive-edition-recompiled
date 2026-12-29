@@ -182,7 +182,7 @@ void trophy_overlay_enqueue(const TrophyOverlayNotice* notice)
     if (!notice) return;
     if (!g.configured) trophy_overlay_configure_from_env();
     overlay_lock();
-    if (!g.notify || !g.ingame || g.count >= QUEUE_MAX) {
+    if ((!notice->message && (!g.notify || !g.ingame)) || g.count >= QUEUE_MAX) {
         overlay_unlock();
         return;
     }
@@ -209,7 +209,7 @@ void trophy_overlay_enqueue(const TrophyOverlayNotice* notice)
     qcount = g.count;
     copy_utf8(log_name, sizeof log_name, slot->notice.name);
     overlay_unlock();
-    fprintf(stderr, "[trophy] queued notification for #%d (%s), queue=%d\n",
+    if (!notice->message) fprintf(stderr, "[trophy] queued notification for #%d (%s), queue=%d\n",
             notice->trophy_id, log_name, qcount);
     (void)g.sound;
 }
@@ -736,7 +736,13 @@ int trophy_overlay_raster(unsigned char* rgba, int w, int h, int* slide_px, floa
         disp_detail = n.detail;
     }
 
+    if (n.message) {
+        tt_ready();         /* loads the labels */
+        disp_name = tt.label[TT_MESSAGE];
+        disp_detail = tt.label[TT_MESSAGE + 1];
+    }
     grade_color(n.grade, &gr, &gg, &gb);
+    if (n.message) { gr = 30; gg = 200; gb = 255; }
 
     t = elapsed;
     if (g.animations) {
@@ -795,6 +801,11 @@ int trophy_overlay_raster(unsigned char* rgba, int w, int h, int* slide_px, floa
     fill_rect(rgba, w, h, 0, 0, 10, h, gr, gg, gb, 255);
     fill_rect(rgba, w, h, 10, 0, 3, h, 30, 200, 255, 160);
 
+    if (n.message) {
+        draw_text_utf8(rgba, w, h, 34, 26, w - 20, disp_name, 246, 250, 255, 2, 0);
+        draw_text_wrapped(rgba, w, h, 34, 62, w - 60, 24, 3, disp_detail, 170, 194, 232, 2, -1);
+        goto drawn;
+    }
     /* Trophy icon frame (square, zero aspect distortion, bilinear sampled) */
     {
         int icon_x = 28, icon_y = 32, icon_sz = 114;
@@ -846,6 +857,7 @@ int trophy_overlay_raster(unsigned char* rgba, int w, int h, int* slide_px, floa
         draw_text_utf8(rgba, w, h, qx + 8, qy + 6, w - 16, qbuf, 220, 240, 255, 1, 1);
     }
 
+drawn:
     /* Keep the card readable on the opaque Vulkan blit. OpenGL still fades
      * through the shader uniform; here alpha only dims the pixels a little. */
     if (a < 0.999f) {

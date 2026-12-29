@@ -25,6 +25,7 @@
 
 #include "auto_graphics.h"
 #include "glyphs.h"
+#include "motion.h"
 #include "perf_overlay.h"
 #include "../../../common/controls/press_latch.h"
 #include "ultrawide.h"
@@ -782,6 +783,40 @@ Java_com_sonic4recomp_Sonic4Activity_nativeSetPad(JNIEnv*, jclass, jint buttons,
     const uint64_t ms = pad_clock_ms();
     press_latch_set(&g_touch_presses, (uint32_t)buttons & 0xFFFFu, ms);
     glyph_input(GSRC_TOUCH, (uint32_t)buttons & 0xFFFFu, x != 128u || y != 128u, ms);
+}
+
+/* Motion controls: MotionSensors.java, always on its own thread. */
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_sonic4recomp_MotionSensors_nativeWanted(JNIEnv*, jclass)
+{
+    return motion_wanted() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_sonic4recomp_MotionSensors_nativeSource(JNIEnv*, jclass, jint source)
+{
+    motion_source((uint32_t)source);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_sonic4recomp_MotionSensors_nativeSample(JNIEnv*, jclass, jint source, jint rotation,
+    jfloat ax, jfloat ay, jfloat az, jboolean has_gyro, jfloat gx, jfloat gy, jfloat gz)
+{
+    constexpr float G = 9.80665f, DEGREES = 57.29578f;
+    const float a[3] = { ax / G, ay / G, az / G }, w[3] = { gx * DEGREES, gy * DEGREES, gz * DEGREES };
+    motion_sample s = {};
+    s.time_ns = motion_now();
+    s.source = (uint32_t)source;
+    s.flags = MOTION_ACCEL | (has_gyro ? MOTION_GYRO : 0);
+    if (rotation >= 0) {                        /* the phone itself */
+        s.flags |= MOTION_ANY_PITCH | MOTION_SCREEN;
+        motion_from_screen(rotation, a, s.accel);
+        motion_from_screen(rotation, w, s.gyro);
+    } else {                                    /* a controller: Android has its axes as the kernel, the shared ones */
+        memcpy(s.accel, a, sizeof a);
+        memcpy(s.gyro, w, sizeof w);
+    }
+    motion_publish(&s);
 }
 
 /* Vibration of a controller (cellPad.c): the activity finds it by vendor and product. */

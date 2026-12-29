@@ -4,6 +4,7 @@
 #include "nx_input.h"
 #include "nx_touch_text.h"
 #include "nx_pads.h"
+#include "nx_motion.h"
 #include "pad_text.h"
 #include "press_latch.h"
 #include "perf_overlay.h"
@@ -245,9 +246,10 @@ static held controllers(bool focus, const nx_finger* finger, int fingers, bool d
     }
     if (did & NX_PADS_LOST && s_pads.active < 0) pad_menu_notice(pad_text[T_LOST], ms + 4000);
     else if (did & NX_PADS_NEW) pad_menu_notice(pad_text[T_KIND + s_pads.pad[s_pads.active].kind], ms + 2000);
+    const pad_view* v = s_pads.active >= 0 ? &s_pads.pad[s_pads.active] : nullptr;
+    nx_motion_read(&s_pads, v && s_config.kind[v->kind].vertical, focus, ms);
     if (!focus) { since = 0; return out; }
 
-    const pad_view* v = s_pads.active >= 0 ? &s_pads.pad[s_pads.active] : nullptr;
     pad_out mapped = {0, 128, 128, 0, 0};
     if (v) {
         pad_raw raw = v->raw;

@@ -570,6 +570,12 @@ fn controls(b: &mut Builder, look: Look) {
     b.option("keyboard", true, "toggle", "none", t("audio.keyboard"), t("recomp.h_keyboard"), &[],
         off_on(|c, on| c.global_input.keyboard_enabled = on),
         |c| vec![if c.global_input.keyboard_enabled { "-PAD_NO_KEYBOARD".into() } else { "PAD_NO_KEYBOARD=1".into() }]);
+    // Only here is there a choice: elsewhere the controller is the only one with sensors.
+    if cfg!(any(target_os = "android", test)) {
+        b.option("motion_source", true, "list", "none", t("motion.source"), t("motion.source_hint"), &[],
+            MotionSource::ALL.map(|m| change(m.label(), move |c| c.global_input.motion_source = m)).into(),
+            |c| vec![format!("SONIC4_MOTION_SOURCE={}", c.global_input.motion_source.env_value())]);
+    }
     #[cfg(not(switch))]
     for p in &b.facts.pads {
         let values = p.values.iter().map(|(name, set)| (name.clone(), vec![set.clone()])).collect();

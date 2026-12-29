@@ -51,7 +51,10 @@ static void glyph_pads_identify(int i, uint64_t now)
     }
     caps_ex c;
     memset(&c, 0, sizeof c);
-    if (get && get(1, (DWORD)i, 0, &c) == ERROR_SUCCESS) { vid = c.vid; pid = c.pid; }
+    if (i < 4 && get && get(1, (DWORD)i, 0, &c) == ERROR_SUCCESS) { vid = c.vid; pid = c.pid; }
+#ifdef SONIC4_WINDOWS_PADS
+    if (i >= PAD_XINPUT_PORTS) { const windows_pad* w = &s_win_pads[i - PAD_XINPUT_PORTS]; vid = w->vid; pid = w->pid; type = w->type; }
+#endif
 #endif
     int set = glyph_set_for_device(vid, pid, type);
 #if PAD_BACKEND_XINPUT
@@ -77,8 +80,7 @@ static void glyph_pads_play(void)
 #if PAD_BACKEND_SDL2
     pad_sdl_rumble_send(was);
 #elif PAD_BACKEND_XINPUT
-    XINPUT_VIBRATION off = {0, 0};
-    if (p_xi_set_state && s_host_state[was].connected) p_xi_set_state((DWORD)was, &off);
+    if (s_host_state[was].connected) pad_windows_rumble((u32)was, 0, 0);
 #endif
     __atomic_store_n(&s_play_host, play, __ATOMIC_RELEASE);
     fprintf(stderr, "[glyphs] controller %d plays\n", play);

@@ -73,6 +73,10 @@ target_include_directories(ps3recomp_runtime PUBLIC "${SONIC4_ULTRAWIDE_DIR}")
 # Performance overlay, likewise shared.
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/perf_overlay/PerfOverlay.cmake")
 sonic4_perf_overlay(ps3recomp_runtime)
+# Motion controls, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/motion/Motion.cmake")
+sonic4_motion(ps3recomp_runtime)
+sonic4_motion_tests()
 # Controller icons, likewise shared.
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/glyphs/Glyphs.cmake")
 sonic4_glyphs(ps3recomp_runtime)

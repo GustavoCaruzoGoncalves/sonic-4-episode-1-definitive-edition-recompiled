@@ -10,6 +10,7 @@ adaptations required by Sonic 4 Episode I Recompiled:
 * Strict 59.94 Hz VBlank / RESC (`cellRescVideoOutResolutionId2RescBufferMode`,
   `cellRescSetWaitFlip`, `cellRescSetConvertAndFlip`) and `cellVideoOut` (`PS3_VIDEO_RES`).
 * SPURS big-endian guest ABI parity (`cellSpurs.c` / `cellSpurs.h`) and PPU/SPU AOT support.
+* `libs/input/cellPad.c` delivers the motion sensors (`runtime/common/motion`, `docs/MOTION_CONTROLS`).
 * Zero embedded platform keys: `libs/filesystem/edat.c`, `runtime/ppu/sdata_decrypt.h`,
   `tools/pkg_extract.py`, and `tools/extract_jobmods.py` read platform keys from
   `$PS3RECOMP_KEYS_FILE` via `runtime/ppu/ps3_user_keys.h` and `tools/user_keys.py`

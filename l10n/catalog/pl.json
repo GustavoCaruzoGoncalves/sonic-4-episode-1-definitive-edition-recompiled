@@ -185,5 +185,7 @@
  "trophy.bronze": "BRĄZOWE",
  "trophy.silver": "SREBRNE",
  "trophy.gold": "ZŁOTE",
- "trophy.platinum": "PLATYNOWE"
+ "trophy.platinum": "PLATYNOWE",
+ "motion.none": "Nie znaleziono czujnika ruchu",
+ "motion.none_help": "Etap specjalny jest ustawiony na czujnik. Aby grać przyciskami, zmień to w ustawieniach gry."
 }

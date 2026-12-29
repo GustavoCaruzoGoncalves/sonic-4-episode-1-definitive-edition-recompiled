@@ -25,7 +25,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-enum { TT_LABELS = 5, TT_GLYPHS = 512 };
+enum { TT_LABELS = 7, TT_MESSAGE = 5, TT_GLYPHS = 512 };
 
 typedef struct TtGlyph {
     int glyph, sx, sy;      /* scales in 1/64 of the unit scale below; 0,0 = empty */
@@ -38,9 +38,11 @@ static struct {
     unsigned char* data;
     stbtt_fontinfo font;
     float per_cap;          /* font units -> 1 pixel of capital height */
-    char label[TT_LABELS][64];
+    char label[TT_LABELS][256];
     TtGlyph cache[TT_GLYPHS];
-} tt = { .label = { "TROPHY UNLOCKED", "BRONZE", "SILVER", "GOLD", "PLATINUM" } };
+} tt = { .label = { "TROPHY UNLOCKED", "BRONZE", "SILVER", "GOLD", "PLATINUM",
+    "No motion sensor found",
+    "The Special Stage is set to use one. To play with the buttons, change it in Help & Options, Settings." } };
 
 static FILE* tt_open(const char* name)
 {
@@ -65,8 +67,9 @@ static FILE* tt_open(const char* name)
 static void tt_load_labels(void)
 {
     static const char* const ids[TT_LABELS] = {
-        "trophy.unlocked", "trophy.bronze", "trophy.silver", "trophy.gold", "trophy.platinum" };
-    char line[512];
+        "trophy.unlocked", "trophy.bronze", "trophy.silver", "trophy.gold", "trophy.platinum",
+        "motion.none", "motion.none_help" };
+    char line[640];
     int found = 0, i;
     FILE* f = tt_open("SONIC4_L10N_TEXT");
     if (!f) return;

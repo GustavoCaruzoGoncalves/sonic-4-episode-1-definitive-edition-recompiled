@@ -62,6 +62,10 @@ sonic4_settings_menu_tests()
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/auto_graphics/AutoGraphics.cmake")
 sonic4_auto_graphics(ps3recomp_runtime)
 sonic4_auto_graphics_tests()
+# Motion controls, likewise shared.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/motion/Motion.cmake")
+sonic4_motion(ps3recomp_runtime)
+sonic4_motion_tests()
 # Controller icons, likewise shared.
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/glyphs/Glyphs.cmake")
 sonic4_glyphs(ps3recomp_runtime)

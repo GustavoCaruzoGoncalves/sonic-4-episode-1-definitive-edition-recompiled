@@ -16,6 +16,7 @@ SEGA, Sonic Team veya Sony Interactive Entertainment ile bağlantılı değildir
 - Ekranda bildirimlerle 12 özgün kupa.
 - İsteğe bağlı çevrimiçi hesap: ilerleme eşitleme ve oyunun kendi sıralama menüsü.
 - Drop Dash, Peel Out ve Super Sonic müziği seçimi; hepsi isteğe bağlı.
+- Özel Bölümün özgün hareket kontrolleri: telefonla, Switch ile veya sensörlü bir oyun kumandasıyla.
 
 ## Kurulum
 

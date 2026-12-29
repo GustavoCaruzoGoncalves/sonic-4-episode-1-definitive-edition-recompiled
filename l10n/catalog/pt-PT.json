@@ -185,5 +185,7 @@
  "trophy.bronze": "BRONZE",
  "trophy.silver": "PRATA",
  "trophy.gold": "OURO",
- "trophy.platinum": "PLATINA"
+ "trophy.platinum": "PLATINA",
+ "motion.none": "Nenhum sensor de movimento",
+ "motion.none_help": "A Fase Especial está definida para o usar. Para jogar com os botões, altere em Ajuda e opções, Definições."
 }

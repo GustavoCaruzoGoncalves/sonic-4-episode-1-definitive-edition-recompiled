@@ -16,5 +16,5 @@ O tipo vem do estilo e das partes informadas pelo console, nunca do nome. Um con
 
 Limites conhecidos:
 - Um controle de outra marca apresentado como Pro aparece com o nome e o desenho do Pro e usa a configuração dele.
-- Sensores de movimento não são usados. O jogo pede o recurso, mas o runtime não entrega esses dados em nenhuma plataforma.
+- Sensores de movimento: ver [Controles por movimento](../MOTION_CONTROLS/README.md). Falta o teste no console.
 - O serviço de testes descarta SL e SR. Nos testes virtuais, esses dois botões foram somados na leitura; só o teste físico confirma o caminho deles.

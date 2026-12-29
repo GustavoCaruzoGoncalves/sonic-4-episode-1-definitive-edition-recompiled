@@ -3,5 +3,7 @@
  "trophy.bronze": "BRONCE",
  "trophy.silver": "PLATA",
  "trophy.gold": "ORO",
- "trophy.platinum": "PLATINO"
+ "trophy.platinum": "PLATINO",
+ "motion.none": "No hay sensor de movimiento",
+ "motion.none_help": "La fase especial está ajustada para usarlo. Para jugar con los botones, cámbialo en Ayuda y opciones, Ajustes."
 }

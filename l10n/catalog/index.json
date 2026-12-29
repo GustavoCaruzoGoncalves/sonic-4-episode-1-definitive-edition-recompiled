@@ -746,5 +746,13 @@
  "trophy.platinum": {
   "text": "PLATINUM",
   "context": "Trophy grade"
+ },
+ "motion.none": {
+  "text": "No motion sensor found",
+  "context": "Notice drawn by the runtime: title"
+ },
+ "motion.none_help": {
+  "text": "The Special Stage is set to use one. To play with the buttons, change it in Help & Options, Settings.",
+  "context": "Notice drawn by the runtime: at most three lines"
  }
 }

@@ -34,7 +34,7 @@ Without the description (the game started without the launcher) the entry does n
 | Performance | presentation (V-Sync), frame limit | automatic graphics, multithreaded RSX, shader mode and workers, pipeline cache |
 | Performance overlay | everything it shows, layout, position, size, opacity, colours, key | MangoHud (Linux) |
 | Audio | music, effects, mute | sound output, buffer, downmixer |
-| Controls | button icons, keyboard on or off | confirm button |
+| Controls | button icons, keyboard on or off, whose motion sensors to use (Android: controller or device) | confirm button |
 | Game | Drop Dash, Peel Out, Super Sonic music, achievement notices | language |
 | Advanced | extra frame wait, strict GPU sync, full barrier, FPS log | draw batching, direct presentation, guest shaders, strict rendering, colour and depth buffer options |
 

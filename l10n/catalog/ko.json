@@ -185,5 +185,7 @@
  "trophy.bronze": "브론즈",
  "trophy.silver": "실버",
  "trophy.gold": "골드",
- "trophy.platinum": "플래티넘"
+ "trophy.platinum": "플래티넘",
+ "motion.none": "모션 센서를 찾을 수 없습니다",
+ "motion.none_help": "스페셜 스테이지가 모션 센서로 설정되어 있습니다. 버튼으로 플레이하려면 설정에서 변경하세요."
 }

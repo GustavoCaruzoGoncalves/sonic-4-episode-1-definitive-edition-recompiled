@@ -907,6 +907,7 @@ static unsigned long long pad_now_ms(void)
 #ifndef __SWITCH__     /* nx_input.cpp does this there */
 #include "glyph_pads.h"    /* runtime/common/glyphs */
 #endif
+#include "motion_pads.h"   /* runtime/common/motion */
 
 static void pad_poll_backend(void)
 {
@@ -937,6 +938,7 @@ static void pad_poll_backend(void)
 #ifndef __SWITCH__
     own_pads_lost(now);
 #endif
+    motion_pads_look();
     pad_track_assign();
     pad_unlock();
 }
@@ -1341,11 +1343,7 @@ skip_inject: ;
 
     /* Sensor data (only meaningful if SENSOR_ON) */
     if (setting & CELL_PAD_SETTING_SENSOR_ON) {
-        /* Default sensor values: accelerometer at rest (512 = 1g center) */
-        data->button[CELL_PAD_BTN_OFFSET_SENSOR_X] = 512;
-        data->button[CELL_PAD_BTN_OFFSET_SENSOR_Y] = 399; /* gravity */
-        data->button[CELL_PAD_BTN_OFFSET_SENSOR_Z] = 512;
-        data->button[CELL_PAD_BTN_OFFSET_SENSOR_G] = 512;
+        motion_pad_words(port_no, &data->button[CELL_PAD_BTN_OFFSET_SENSOR_X]);
     }
     }  /* end connected block */
 

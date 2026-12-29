@@ -5,7 +5,7 @@ Data: 23/12/2026. Base: `8a77a74`.
 ## Resumo
 
 - O idioma escolhido no launcher agora vale para o jogo inteiro nos 16 idiomas: menus, pausa, HUD, tutoriais, avisos, resultados, manual e conquistas.
-- São 187 textos. Nenhum falta em nenhum idioma ([matriz](coverage-matrix.csv)).
+- São 189 textos. Nenhum falta em nenhum idioma ([matriz](coverage-matrix.csv)).
 - O mesmo código roda em Linux, Windows e Android. O jogo original não é alterado em disco.
 - Visto no jogo rodando: os 16 no Linux, pt-BR e coreano num celular Android, pt-BR no runtime Windows (via Wine). Nem todas as telas foram alcançadas (ver Limitações).
 - **Nada foi instalado.** Os pacotes publicados e o runtime instalado continuam sem a mudança (ver Pendências).

@@ -27,6 +27,8 @@ Compared with the upstream commit:
   SDATA, so the game needs none of them at run time.
 * `libs/input/cellPad.c` polls the host keyboard in strict-AOT builds too
   (`PAD_NO_KEYBOARD=1` disables it). Windows tree only.
+* `libs/input/cellPad.c` delivers the motion sensors and, in the Windows tree, reads the controllers
+  that have them (`runtime/common/motion`, `docs/MOTION_CONTROLS`).
 * The performance overlay (`libs/video/perf_overlay.*`) was removed; the backends use
   `runtime/common/perf_overlay` instead. See `docs/PERFORMANCE_OVERLAY.md`.
 
