@@ -187,6 +187,7 @@ public class Sonic4Activity extends SDLActivity {
         ImageView btn = new ImageView(this);
         hudButton = btn;
         updateHudButton();
+        if (sControlsView != null) sControlsView.setLookListener(this::updateHudButton);
         btn.setElevation(8);
         RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(sizePx, sizePx);
         lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
@@ -204,7 +205,6 @@ public class Sonic4Activity extends SDLActivity {
                 TouchControlsConfig cfg = sControlsView.getConfig();
                 cfg.editEnabled = editing;
                 cfg.save(Sonic4Activity.this);
-                updateHudButton();
                 sControlsView.saveConfig();
             }
             return true;
@@ -241,7 +241,6 @@ public class Sonic4Activity extends SDLActivity {
         applyImmersive();
         applyDisplayMode();
         if (sControlsView != null) sControlsView.invalidate();
-        updateHudButton();
         if (overlay != null) {
             overlay.updateInsets();   // the buttons may have been moved
             overlay.resume();

@@ -8,7 +8,7 @@
     <string name="touch_opacity">Opacidade de todos os controlos: %1$d%%</string>
     <string name="touch_one">Opacidade de um controlo: %1$d%%</string>
     <string name="touch_jump">Saltar</string>
-    <string name="touch_time">Time attack</string>
+    <string name="touch_time">Contra o tempo</string>
     <string name="touch_back">Voltar / Círculo</string>
     <string name="touch_pause">Pausa</string>
     <string name="touch_super">Super Sonic</string>

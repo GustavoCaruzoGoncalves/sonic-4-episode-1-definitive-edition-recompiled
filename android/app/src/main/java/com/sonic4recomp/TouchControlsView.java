@@ -1,10 +1,13 @@
 package com.sonic4recomp;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.os.SystemClock;
+import android.text.StaticLayout;
+import android.text.TextPaint;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
@@ -41,7 +44,7 @@ public class TouchControlsView extends View {
 
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
 
     private final List<TouchControlElement> elements = new ArrayList<>(8);
 
@@ -53,6 +56,9 @@ public class TouchControlsView extends View {
     // Look: which pictures, and whether they are out of the way while a controller plays.
     private static final long LOOK_EVERY_MS = 100, SHOWN_AFTER_TOUCH_MS = 3000;
     private int design = ButtonLook.CLASSIC;
+    private Runnable lookListener;
+    private Context texts;
+    private int lookTold = -1;
     private boolean away;
     private long lastTouch;
     private final Runnable lookRunnable = this::look;
@@ -127,12 +133,35 @@ public class TouchControlsView extends View {
 
     // ---- Look ----
 
+    /** The texts in the language of the launcher. */
+    String text(int id) {
+        if (texts == null) {
+            Context context = getContext();
+            texts = TouchControlsSettingsActivity.localized(context,
+                    context instanceof Activity ? ((Activity) context).getIntent() : null);
+        }
+        return texts.getString(id);
+    }
+
     int getDesign() { return design; }
 
     void setDesign(int design) {
         if (this.design == design) return;
         this.design = design;
         invalidate();
+    }
+
+    /** Called when the design, the opacity or the edit mode may have changed; every change draws the buttons again. */
+    void setLookListener(Runnable listener) { lookListener = listener; }
+
+    @Override
+    public void invalidate() {
+        super.invalidate();
+        if (lookListener == null) return;       // also null while the parent's constructor runs
+        int now = design << 9 | globalOpacity << 1 | (editMode ? 1 : 0);
+        if (now == lookTold) return;
+        lookTold = now;
+        lookListener.run();
     }
 
     /** Follows what the runtime says is in use. Touching the screen brings the controls back at once. */
@@ -676,11 +705,17 @@ public class TouchControlsView extends View {
         textPaint.setTextSize(22 * density);
         textPaint.setColor(Color.argb(200, 255, 200, 50));
         textPaint.setTextAlign(Paint.Align.LEFT);
-        canvas.drawText("EDIT MODE", insetLeft + 16, insetTop + 40, textPaint);
+        float left = insetLeft + (Sonic4Activity.SETTINGS_BUTTON_END_DP + 8) * density;     // beside the HUD button
+        canvas.drawText(text(R.string.touch_edit), left, insetTop + 44 * density, textPaint);
 
         textPaint.setTextSize(14 * density);
-        canvas.drawText("Drag to move · Pinch to resize · Changes save automatically",
-                       insetLeft + 16, insetTop + 68, textPaint);
+        String hint = text(R.string.touch_edit_hint);
+        int width = (int) Math.max(1, getWidth() * 0.62f - left);
+        StaticLayout lines = StaticLayout.Builder.obtain(hint, 0, hint.length(), textPaint, width).build();
+        canvas.save();
+        canvas.translate(left, insetTop + 52 * density);
+        lines.draw(canvas);
+        canvas.restore();
     }
 
     // ---- Public API ----

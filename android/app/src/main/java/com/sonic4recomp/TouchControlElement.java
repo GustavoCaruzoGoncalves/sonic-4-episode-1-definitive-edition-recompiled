@@ -89,14 +89,14 @@ abstract class TouchControlElement {
 
     protected String displayName() {
         switch (id) {
-            case TouchControlsConfig.ID_DPAD: return "D-Pad";
-            case TouchControlsConfig.ID_ANALOG: return "Analog";
-            case TouchControlsConfig.ID_JUMP: return "Jump";
-            case TouchControlsConfig.ID_ACTION: return "Time Attack";
-            case TouchControlsConfig.ID_B: return "Back / Circle";
-            case TouchControlsConfig.ID_PAUSE: return "Pause";
-            case TouchControlsConfig.ID_SUPER: return "Super Sonic";
-            default: return "Control";
+            case TouchControlsConfig.ID_DPAD: return host.text(R.string.touch_dpad);
+            case TouchControlsConfig.ID_ANALOG: return host.text(R.string.touch_analog);
+            case TouchControlsConfig.ID_JUMP: return host.text(R.string.touch_jump);
+            case TouchControlsConfig.ID_ACTION: return host.text(R.string.touch_time);
+            case TouchControlsConfig.ID_B: return host.text(R.string.touch_back);
+            case TouchControlsConfig.ID_PAUSE: return host.text(R.string.touch_pause);
+            case TouchControlsConfig.ID_SUPER: return host.text(R.string.touch_super);
+            default: return "";
         }
     }
 
