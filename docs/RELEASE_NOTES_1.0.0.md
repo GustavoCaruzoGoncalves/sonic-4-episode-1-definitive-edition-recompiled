@@ -14,7 +14,7 @@ It contains no game files. You need your own copy of the PlayStation 3 EU editio
 Open the launcher, import your PKG and RAP, press Play. The first import needs a network connection.
 On the Switch, copy the `switch` folder of the ZIP to the root of the SD card. Step by step: [installation](https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/blob/v1.0.0/README.md#installation), also in [15 other languages](https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/blob/v1.0.0/README.md).
 
-**Coming from a beta?** Install over it, or use the update in the launcher. Saves, settings and the imported game stay.
+**Coming from a beta?** Install over it (portable packages: extract the new one). Saves, settings and the imported game stay.
 
 # What changed since 0.9.0-beta.2
 
@@ -128,7 +128,7 @@ On the Switch, copy the `switch` folder of the ZIP to the root of the SD card. S
 - Android: controller vibration was not tested with a real controller.
 - Switch: a physical USB keyboard and downloading an update were not tested on the console.
 - Android at 120 FPS: a short press in the title menu can skip several entries.
-- Updating from the launcher has automatic tests, but no complete update was recorded on any platform. If it fails, install the new package over the old one.
+- **Portable packages (Windows ZIP and Linux tar.gz) cannot install updates by themselves in this version or in the betas.** They say *Update failed* and change nothing. Download the new package and open it; saves and the imported game stay. Fixed for the next version. The AppImage updates by itself (tested from beta.2). The other packages were not tested from start to end.
 - The new translations were not reviewed by native speakers.
 - Online features use a server run by the project and are optional.
 

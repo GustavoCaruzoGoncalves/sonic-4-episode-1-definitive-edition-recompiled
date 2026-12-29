@@ -75,6 +75,7 @@ Five different things, not to be confused:
   about 3 seconds, and an effect that appears for the first time can stop it for 0.1 to 0.2 seconds.
 - Translations to languages the original game lacks were not reviewed by native speakers. A few technical terms are the same as
   in English.
-- A complete update from the launcher, from download to restart, has only automatic tests on every platform.
+- Update from the launcher, tested from beta.2 to 1.0.0: the AppImage works; the Windows ZIP (under Wine) and the Linux tar.gz refuse
+  the package and change nothing (fixed in the source after 1.0.0). Installer, `.deb`, `.rpm`, APK and Switch were not tested to the end.
 - `.deb` and `.rpm` updates ask for the system password. An APK signed with another key cannot update an install.
 - RecompLauncher Easy Setup reaches players only after the store reads the release.

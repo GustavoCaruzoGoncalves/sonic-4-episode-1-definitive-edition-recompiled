@@ -132,6 +132,7 @@ Languages of the launcher and of the game: English, Português (Brasil), Portugu
 - On the Switch, graphics are tuned for the console and the picture is always 16:9. The Leaderboards menu opens there, but its list and sending a result were not tested with an account.
 - The translations to languages the original game did not have were not reviewed by native speakers.
 - Online features use a server run by the project, not PSN. Playing offline needs no account.
+- In 1.0.0, the portable packages (Windows ZIP, Linux tar.gz) cannot update by themselves: download the new one. Saves stay.
 - `.deb`/`.rpm` updates ask for system authorization.
 - On Android, a different signing key blocks the update; the app does not uninstall the previous version.
 
