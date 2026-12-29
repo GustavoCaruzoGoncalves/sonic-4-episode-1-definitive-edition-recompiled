@@ -12,6 +12,8 @@ Fixes for 1.0.0. Saves, settings and the imported game stay.
 - **Android and Windows: the vertical axis of a controller's stick was inverted.** Up and down are now right.
 - **Stutter with a frame limit above 60 that the device cannot keep.** Frames came 8 and 24 ms apart in turns while the counter
   still said 60. The game now shows an even 60 in that case and tries the higher limit again later. Every platform.
+- **Freezes of about 2 seconds in heavy scenes**, such as the last boss, with a part of the picture lost. When the list of drawing
+  commands was full at the wrong moment, it was taken for an empty one. Every platform; more likely when the device is slow.
 - **Automatic graphics were turned off by changing any other setting.** Only choosing a resolution yourself leaves them now.
 - Android and Switch: **L1 and R1 were missing from the touch controls.** They appear on the screens that ask for them, such as
   Leaderboards and stage selection, and nowhere else.
