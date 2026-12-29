@@ -66,6 +66,7 @@ Five different things, not to be confused:
   can appear in the water of the map.
 - The Leaderboards menu inside the game was only opened on a phone and on the Switch, there without an account; its list on the
   Switch and sending a result from either were not tested.
+- Android at 120 FPS: a short press down in the title menu can skip several entries.
 - Android: controller vibration was not felt with a real controller. The new controller settings on PC and Android were tested
   with automatic tests, not with physical controllers. They are in the launcher, not in the game's own menu.
 - Switch: the USB keyboard was tested with simulated keys, not a physical one. Of the update, only the exchange of files was tested

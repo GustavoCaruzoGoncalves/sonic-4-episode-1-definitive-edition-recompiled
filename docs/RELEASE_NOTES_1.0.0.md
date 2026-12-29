@@ -114,7 +114,7 @@ On the Switch, copy the `switch` folder of the ZIP to the root of the SD card. S
 | | Windows | Linux | Android | Switch |
 |---|---|---|---|---|
 | Compiled and packaged | yes | yes | yes, same signing key as the betas | yes |
-| This version was opened and played | yes, **under Wine only** | yes | yes, on a Poco F7 | yes, on a V1 in the hands |
+| This version was opened and played | yes, **under Wine only** | yes | yes, on a Poco F7 | a test build of this version, on a V1 in the hands |
 | Earlier builds on real hardware | no Windows PC | desktop with RTX 5060 | Poco F7, Moto G52, G42, G9 Play, Tectoy | Switch V1, handheld |
 
 # Known limitations
@@ -127,6 +127,7 @@ On the Switch, copy the `switch` folder of the ZIP to the root of the SD card. S
 - The Leaderboards menu inside the game opens on Android and Switch, but sending a result from there was not tested, nor its list on the Switch.
 - Android: controller vibration was not tested with a real controller.
 - Switch: a physical USB keyboard and downloading an update were not tested on the console.
+- Android at 120 FPS: a short press in the title menu can skip several entries.
 - Updating from the launcher has automatic tests, but no complete update was recorded on any platform. If it fails, install the new package over the old one.
 - The new translations were not reviewed by native speakers.
 - Online features use a server run by the project and are optional.
