@@ -32,6 +32,7 @@ extern "C" {
     fn nxl_keyboard(header: *const c_char, text: *const c_char, password: c_int, limit: c_int, out: *mut c_char, size: usize) -> c_int;
     fn nxl_open_next(path: *const c_char, args: *const c_char) -> c_int;
     fn nxl_threads() -> c_int;
+    fn nxl_awake(on: c_int);
 }
 
 // HidNpadButton
@@ -209,6 +210,12 @@ fn hand_over(program: std::path::PathBuf, args: &CStr) -> Result<(), String> {
 }
 
 /// 1: the loader opens the game next. 0: the launcher was closed.
+/// An update being downloaded or installed, or a game being imported.
+fn working(app: &LauncherApp) -> bool {
+    use sonic4_launcher::updater::UpdateStatus::{Downloading, Installing, Verifying};
+    matches!(app.updates.snapshot().status, Downloading | Verifying | Installing) || app.wizard.handle.as_ref().is_some_and(|h| h.progress.lock().is_ok_and(|p| p.running))
+}
+
 #[no_mangle]
 pub extern "C" fn nxl_launcher_main(_dev: c_int) -> c_int {
     std::panic::set_hook(Box::new(|info| eprintln!("[launcher] panic: {info}")));
@@ -238,6 +245,8 @@ pub extern "C" fn nxl_launcher_main(_dev: c_int) -> c_int {
     eprintln!("[launcher] ready in {} ms", start.elapsed().as_millis());
 
     let mut controls = Controls::new();
+    let mut awake = false;
+    unsafe { nxl_awake(0) };
     let mut last = Instant::now();
     let (mut frames, mut worst, mut work, mut mark) = (0u32, 0f32, 0f32, Instant::now());
     let next = loop {
@@ -273,6 +282,12 @@ pub extern "C" fn nxl_launcher_main(_dev: c_int) -> c_int {
         let pixels = [w as u32, h as u32];
         painter.clear(pixels, app.clear_color(&ctx.global_style().visuals));
         painter.paint_and_update_textures(pixels, output.pixels_per_point, &shapes, &mut output.textures_delta);
+        // Long work without a touch: the console would go to sleep and stop it halfway.
+        let busy = working(&app);
+        if busy != awake {
+            awake = busy;
+            unsafe { nxl_awake(busy as c_int) };
+        }
         let took = begin.elapsed().as_secs_f32() * 1000.0;
         unsafe { nxl_present() };
 

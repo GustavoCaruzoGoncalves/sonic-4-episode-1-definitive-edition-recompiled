@@ -129,6 +129,8 @@ static EGLSurface s_surface;
 static EGLContext s_context;
 static char s_renderer[256];
 
+/* On: the console neither dims nor sleeps by itself. Sleep cuts the network. Driven from the PC nobody touches it: always on. */
+void nxl_awake(int on) { appletSetMediaPlaybackState(on || nx_dev_mode); }
 int nxl_docked(void) { return appletGetOperationMode() == AppletOperationMode_Console; }
 
 int nxl_video_open(void)
