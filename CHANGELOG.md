@@ -22,6 +22,9 @@ published; `0.9.0-beta.3` existed only in the source and was never released.
 - **Drop Dash, Peel Out and Super Sonic music**, on every platform. Drop Dash as in Sonic Mania, Peel Out as in Sonic CD, and a choice to
   keep the stage music while Super Sonic. The *Original Game* mode turns all of them off. Results made with the
   new moves do not enter the leaderboards.
+- **Achievements**: the 12 trophies of the game, read from your own copy, unlock while you play with a notification on
+  the screen, and have a page of their own in the launcher. Names and descriptions in the 16 languages. A RetroAchievements
+  account can be connected; its set for this version of the game is still empty, so nothing is sent there.
 - **Recomp Options inside the game**: a new entry in the game's own Help & Options, in the main menu and in the pause menu,
   with the look, sounds and controls of the original menus. Picture, quality, performance, overlay, sound, controls, gameplay and
   advanced options, about 70 on PC; each platform shows only what it has. The same settings as the launcher, which follows
@@ -33,6 +36,8 @@ published; `0.9.0-beta.3` existed only in the source and was never released.
 - **Frame limits** from 30 to 240, custom or none.
 - **Button icons of your controller** in the game: Xbox, PlayStation, Nintendo, keyboard and others, detected or chosen
   among 11 styles.
+- **Touch controls you can arrange**, on Android and Switch: move and resize each one during the game, choose analog stick or
+  D-pad, opacity, vibration and when they hide. The messages of the game show the touch buttons instead of the PlayStation ones.
 - **Five designs of touch buttons** on Android and Switch, with a new pause button in the classic one. The HUD button now follows
   the design and the opacity of the others.
 
@@ -63,6 +68,8 @@ published; `0.9.0-beta.3` existed only in the source and was never released.
 
 - Transparent parts of objects drawn as solid, or missing, in several stages (alpha test on the wrong draw).
   It costs 3 to 5% more GPU time on PC.
+- Android: the scenery and some objects were about three times too dark with Vulkan on some recent phones. Found and fixed on a
+  Moto G75 (Adreno 710).
 - Android: 3 of the 83 materials of the game failed to compile, and what used them was not drawn.
 - Windows: the game did not start when its data folder had accents or letters of another alphabet in the path, such as a
   user folder named João or Иван. Needs Windows 10 version 1903 or newer.

@@ -153,6 +153,10 @@ pub fn current_language() -> String {
 /// Translates `key`. On Android a `<key>_android` entry wins (on the Switch `<key>_switch`, then that one), for texts that would
 /// otherwise describe a computer (paths, OpenGL, window handling).
 pub fn t(key: &str) -> String {
+    #[cfg(switch)]
+    if key.starts_with("gameplay.") || key.starts_with("recomp.drop_") {
+        return nintendo_buttons(key, &lookup(key));
+    }
     #[cfg(any(target_os = "android", switch))]
     for platform in if cfg!(switch) { &["switch", "android"][..] } else { &["android"][..] } {
         let specific = format!("{key}_{platform}");
@@ -162,6 +166,44 @@ pub fn t(key: &str) -> String {
         }
     }
     lookup(key)
+}
+
+/// The texts name the buttons as the PlayStation does. On the Switch its X is another button,
+/// so a text that says "press X" for the jump would teach the wrong one.
+#[cfg(any(switch, test))]
+fn nintendo_buttons(key: &str, text: &str) -> String {
+    // Longer names first: "Квадрате" before "Квадрат".
+    const NAMES: [(&str, &str); 52] = [
+        ("Na Cruz", "No B"), ("Karede", "Y’de"), ("Çarpıda", "B’de"), ("Kare", "Y"), ("Çarpı’ya", "B’ye"), ("Çarpı’da", "B’de"),
+        ("Çarpı", "B"), ("Üçgen", "X"), ("Quadrado", "Y"), ("Xis", "B"), ("Cruz", "B"), ("X", "B"), ("Triângulo", "X"),
+        ("Cuadrado", "Y"), ("Triángulo", "X"), ("Quadrato", "Y"), ("Croce", "B"), ("Triangolo", "X"), ("Quadrat", "Y"),
+        ("Kreuz", "B"), ("Dreieck", "X"), ("Square", "Y"), ("Cross", "B"), ("Triangle", "X"), ("Carré", "Y"), ("Croix", "B"),
+        ("Vierkant", "Y"), ("Kruis", "B"), ("Driehoek", "X"), ("Kwadracie", "Y"), ("Kwadrat", "Y"), ("Krzyżyku", "B"),
+        ("Krzyżyk", "B"), ("Trójkąt", "X"), ("Квадрате", "Y"), ("Квадраті", "Y"), ("Квадрат", "Y"), ("Кресте", "B"),
+        ("Крест", "B"), ("Хресті", "B"), ("Хрест", "B"), ("Треугольник", "X"), ("Трикутник", "X"), ("네모", "Y"), ("엑스", "B"),
+        ("方块键", "Y 键"), ("叉键", "B 键"), ("方塊鍵", "Y 鍵"), ("叉鍵", "B 鍵"), ("□", "Y"), ("×", "B"), ("△", "X"),
+    ];
+    // What follows the first sentence there says what the PlayStation names are on other controllers.
+    let text = if key == "gameplay.buttons_touch" {
+        text.find(['.', '。']).map_or(text, |end| &text[..end + if text[end..].starts_with('。') { 3 } else { 1 }])
+    } else {
+        text
+    };
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(c) = rest.chars().next() {
+        let inside = out.ends_with(char::is_lowercase);
+        let found = NAMES.iter().filter(|_| !inside).find(|(name, _)| {
+            rest.strip_prefix(name).is_some_and(|after| !c.is_uppercase() || !after.starts_with(|n: char| n.is_lowercase()))
+        });
+        if let Some((name, nintendo)) = found {
+            out.push_str(nintendo);
+            rest = &rest[name.len()..];
+        } else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
 }
 
 fn lookup(key: &str) -> String {
@@ -253,6 +295,30 @@ pub fn test_lock() -> std::sync::MutexGuard<'static, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// In every language: no PlayStation name is left, and each text names the same buttons as in English.
+    #[test]
+    fn the_switch_names_its_own_buttons() {
+        let count = |text: &str| {
+            ["B", "Y", "X"].map(|b| text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| *w == b).count())
+        };
+        let texts = |lang: &str| {
+            let table: std::collections::HashMap<String, String> = serde_json::from_str(EMBEDDED.iter().find(|l| l.0 == lang).unwrap().1).unwrap();
+            ["mode_new_d", "drop_square", "drop_cross", "drop_square_how", "drop_cross_how", "peel_out_how", "super_button", "buttons_touch"]
+                .map(|k| format!("gameplay.{k}"))
+                .into_iter()
+                .chain(["recomp.drop_square".into(), "recomp.drop_cross".into()])
+                .map(|k| (k.clone(), nintendo_buttons(&k, &table[&k])))
+                .collect::<Vec<_>>()
+        };
+        let english = texts("en");
+        for (lang, _) in EMBEDDED {
+            for ((key, text), (_, en)) in texts(lang).iter().zip(&english) {
+                println!("{lang} {text}");
+                assert_eq!(count(text), count(en), "{lang} {key}: {text}");
+            }
+        }
+    }
 
     #[test]
     fn catalogs_share_english_keys() {

@@ -120,7 +120,7 @@ Languages of the launcher and of the game: English, Português (Brasil), Portugu
 - The first import needs a network connection.
 - The Windows build was tested under Wine, not on a Windows PC.
 - Cheaper phones run below 60 FPS; Mali graphics chips were not tested.
-- The Switch version has no Leaderboards inside the game and no updates from the launcher.
+- On the Switch, the Leaderboards menu inside the game is not connected; the rankings are in the launcher, under Online. The launcher tells you about a new version, but you copy it to the SD card yourself.
 - The translations to languages the original game did not have were not reviewed by native speakers.
 - Online features use a server run by the project, not PSN. Playing offline needs no account.
 - `.deb`/`.rpm` updates ask for system authorization.
