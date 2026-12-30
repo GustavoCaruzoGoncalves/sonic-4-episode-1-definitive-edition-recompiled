@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.tr.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
 </p>
 
 <h1 align="center">Sonic 4 Recompiled</h1>
@@ -31,6 +31,14 @@ SEGA, Sonic Team veya Sony Interactive Entertainment ile bağlantılı değildir
     <td align="center" width="50%"><img src="assets/lost-labyrinth.webp" width="440" alt="Lost Labyrinth Zone"><br><b>Lost Labyrinth Zone</b></td>
     <td align="center" width="50%"><img src="assets/mad-gear.webp" width="440" alt="Mad Gear Zone"><br><b>Mad Gear Zone</b></td>
   </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/special-stage.webp" width="440" alt="Özel Bölüm"><br><b>Özel Bölüm</b></td>
+    <td align="center" width="50%"><img src="assets/android.webp" width="440" alt="Android, dokunmatik kontrollerle"><br><b>Android, dokunmatik kontrollerle</b></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/drop-dash.webp" width="440" alt="Drop Dash"><br><b>Drop Dash</b></td>
+    <td align="center" width="50%"><img src="assets/peel-out.webp" width="440" alt="Peel Out"><br><b>Peel Out</b></td>
+  </tr>
 </table>
 
 <p align="center"><img src="assets/rings.svg" width="900" alt=""></p>
@@ -44,6 +52,13 @@ SEGA, Sonic Team veya Sony Interactive Entertainment ile bağlantılı değildir
 - İsteğe bağlı çevrimiçi hesap: ilerleme eşitleme ve oyunun kendi sıralama menüsü.
 - Drop Dash, Peel Out ve Super Sonic müziği seçimi; hepsi isteğe bağlı.
 - Özel Bölümün özgün hareket kontrolleri: telefonla, Switch ile veya sensörlü bir oyun kumandasıyla (1.1.0).
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/launcher-home.tr.jpg" width="440" alt="Başlatıcı"><br><b>Başlatıcı</b></td>
+    <td align="center" width="50%"><img src="assets/launcher-achievements.tr.jpg" width="440" alt="12 özgün kupa"><br><b>12 özgün kupa</b></td>
+  </tr>
+</table>
 
 ## Kurulum
 
@@ -63,7 +78,7 @@ APK'yı cihazda açın ve bu kaynaktan kuruluma izin verin. Android 10 veya üst
 
 ### Nintendo Switch (homebrew)
 
-Zaten homebrew çalıştıran bir konsol gerekir. ZIP'i açın, `switch` klasörünü SD karta kopyalayın ve **Sonic 4 Launcher**'ı tam bellekle (bir oyunu açarken R'yi basılı tutarak) başlatın, Albüm'den değil.
+Zaten homebrew çalıştıran bir konsol gerekir. ZIP'i açın, `switch` klasörünü SD karta kopyalayın ve **Sonic 4 Launcher**'ı tam bellekle (bir oyunu açarken R'yi basılı tutarak) başlatın, Albüm'den değil. Switch'te yalnızca ilk model (V1) denendi.
 
 ## İlk kullanım
 
@@ -75,9 +90,7 @@ Zaten homebrew çalıştıran bir konsol gerekir. ZIP'i açın, `switch` klasör
 ## Sınırlamalar
 
 - Yalnızca Avrupa sürümü (`NPEB00153`) çalışır.
-- Windows sürümü bir Windows bilgisayarda değil, Wine'da denendi.
-- Daha basit telefonlar 60 FPS'nin altında kalır.
-- Switch'te yalnızca ilk model (V1) denendi.
+- Mali grafik yongaları denenmedi.
 - Özgün oyunda bulunmayan çeviriler ana dili konuşanlarca denetlenmedi.
 
 Daha ayrıntılı tam README İngilizcedir: [README.md](../../README.md)

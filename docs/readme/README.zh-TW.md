@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.zh-TW.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
 </p>
 
 <h1 align="center">Sonic 4 Recompiled</h1>
@@ -31,6 +31,14 @@
     <td align="center" width="50%"><img src="assets/lost-labyrinth.webp" width="440" alt="Lost Labyrinth Zone"><br><b>Lost Labyrinth Zone</b></td>
     <td align="center" width="50%"><img src="assets/mad-gear.webp" width="440" alt="Mad Gear Zone"><br><b>Mad Gear Zone</b></td>
   </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/special-stage.webp" width="440" alt="特殊關卡"><br><b>特殊關卡</b></td>
+    <td align="center" width="50%"><img src="assets/android.webp" width="440" alt="Android，觸控操作"><br><b>Android，觸控操作</b></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/drop-dash.webp" width="440" alt="Drop Dash"><br><b>Drop Dash</b></td>
+    <td align="center" width="50%"><img src="assets/peel-out.webp" width="440" alt="Peel Out"><br><b>Peel Out</b></td>
+  </tr>
 </table>
 
 <p align="center"><img src="assets/rings.svg" width="900" alt=""></p>
@@ -44,6 +52,13 @@
 - 可選的線上帳號：同步進度，並可使用遊戲內建的排行榜選單。
 - Drop Dash、Peel Out 以及超級索尼克音樂的選擇，全部可選。
 - 特殊關卡的原版動作感應操作：可使用手機、Switch 或帶感應器的控制器 (1.1.0)。
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/launcher-home.zh-TW.jpg" width="440" alt="啟動器"><br><b>啟動器</b></td>
+    <td align="center" width="50%"><img src="assets/launcher-achievements.zh-TW.jpg" width="440" alt="原版的 12 個獎盃"><br><b>原版的 12 個獎盃</b></td>
+  </tr>
+</table>
 
 ## 安裝方法
 
@@ -63,7 +78,7 @@
 
 ### Nintendo Switch (homebrew)
 
-需要一台已能執行 homebrew 的主機。解壓縮 ZIP，將 `switch` 資料夾複製到 SD 卡，並以完整記憶體模式（開啟遊戲時按住 R）啟動 **Sonic 4 Launcher**，不要從相簿啟動。
+需要一台已能執行 homebrew 的主機。解壓縮 ZIP，將 `switch` 資料夾複製到 SD 卡，並以完整記憶體模式（開啟遊戲時按住 R）啟動 **Sonic 4 Launcher**，不要從相簿啟動。Switch 僅測試了初代機型（V1）。
 
 ## 首次使用
 
@@ -75,9 +90,7 @@
 ## 限制
 
 - 僅支援歐版（`NPEB00153`）。
-- Windows 版在 Wine 下測試，未在 Windows 電腦上測試。
-- 效能較低的手機達不到 60 FPS。
-- Switch 僅測試了初代機型（V1）。
+- 未在 Mali 圖形晶片上測試。
 - 原版遊戲沒有的翻譯未經母語者審校。
 
 更詳細的完整 README 為英文: [README.md](../../README.md)

@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.ja.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
 </p>
 
 <h1 align="center">Sonic 4 Recompiled</h1>
@@ -31,6 +31,14 @@ SEGA、ソニックチーム、ソニー・インタラクティブエンタテ�
     <td align="center" width="50%"><img src="assets/lost-labyrinth.webp" width="440" alt="Lost Labyrinth Zone"><br><b>Lost Labyrinth Zone</b></td>
     <td align="center" width="50%"><img src="assets/mad-gear.webp" width="440" alt="Mad Gear Zone"><br><b>Mad Gear Zone</b></td>
   </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/special-stage.webp" width="440" alt="スペシャルステージ"><br><b>スペシャルステージ</b></td>
+    <td align="center" width="50%"><img src="assets/android.webp" width="440" alt="Android（タッチ操作）"><br><b>Android（タッチ操作）</b></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/drop-dash.webp" width="440" alt="Drop Dash"><br><b>Drop Dash</b></td>
+    <td align="center" width="50%"><img src="assets/peel-out.webp" width="440" alt="Peel Out"><br><b>Peel Out</b></td>
+  </tr>
 </table>
 
 <p align="center"><img src="assets/rings.svg" width="900" alt=""></p>
@@ -44,6 +52,13 @@ SEGA、ソニックチーム、ソニー・インタラクティブエンタテ�
 - 任意のオンラインアカウント：進行状況の同期と、ゲーム内のランキングメニュー。
 - Drop Dash、Peel Out、スーパーソニックの音楽の選択（すべて任意）。
 - スペシャルステージのオリジナルのモーション操作：スマートフォン、Switch、センサー付きコントローラーで (1.1.0)。
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/launcher-home.ja.jpg" width="440" alt="ランチャー"><br><b>ランチャー</b></td>
+    <td align="center" width="50%"><img src="assets/launcher-achievements.ja.jpg" width="440" alt="オリジナルの12個のトロフィー"><br><b>オリジナルの12個のトロフィー</b></td>
+  </tr>
+</table>
 
 ## インストール
 
@@ -63,7 +78,7 @@ SEGA、ソニックチーム、ソニー・インタラクティブエンタテ�
 
 ### Nintendo Switch (homebrew)
 
-すでに homebrew が動く本体が必要です。ZIP を展開し、`switch` フォルダーを SD カードにコピーして、**Sonic 4 Launcher** をフルメモリ（ゲーム起動時に R を押し続ける）で開きます。アルバムからは開かないでください。
+すでに homebrew が動く本体が必要です。ZIP を展開し、`switch` フォルダーを SD カードにコピーして、**Sonic 4 Launcher** をフルメモリ（ゲーム起動時に R を押し続ける）で開きます。アルバムからは開かないでください。Switch は初期モデル（V1）だけで確認しました。
 
 ## はじめて使うとき
 
@@ -75,9 +90,7 @@ SEGA、ソニックチーム、ソニー・インタラクティブエンタテ�
 ## 制限事項
 
 - 動作するのは欧州版（`NPEB00153`）だけです。
-- Windows 版は Wine で確認しました。Windows の PC では未確認です。
-- 性能の低いスマートフォンでは 60 FPS に届きません。
-- Switch は初期モデル（V1）だけで確認しました。
+- Mali の GPU では未確認です。
 - オリジナルになかった翻訳は、母語話者による確認を受けていません。
 
 詳しい README は英語です: [README.md](../../README.md)

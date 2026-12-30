@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.ru.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
 </p>
 
 <h1 align="center">Sonic 4 Recompiled</h1>
@@ -31,6 +31,14 @@
     <td align="center" width="50%"><img src="assets/lost-labyrinth.webp" width="440" alt="Lost Labyrinth Zone"><br><b>Lost Labyrinth Zone</b></td>
     <td align="center" width="50%"><img src="assets/mad-gear.webp" width="440" alt="Mad Gear Zone"><br><b>Mad Gear Zone</b></td>
   </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/special-stage.webp" width="440" alt="Особый уровень"><br><b>Особый уровень</b></td>
+    <td align="center" width="50%"><img src="assets/android.webp" width="440" alt="Android, с сенсорным управлением"><br><b>Android, с сенсорным управлением</b></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/drop-dash.webp" width="440" alt="Drop Dash"><br><b>Drop Dash</b></td>
+    <td align="center" width="50%"><img src="assets/peel-out.webp" width="440" alt="Peel Out"><br><b>Peel Out</b></td>
+  </tr>
 </table>
 
 <p align="center"><img src="assets/rings.svg" width="900" alt=""></p>
@@ -44,6 +52,13 @@
 - Необязательная учётная запись: синхронизация прогресса и меню таблиц лидеров самой игры.
 - Drop Dash, Peel Out и выбор музыки Супер Соника — всё по желанию.
 - Оригинальное управление движением на Особом уровне: телефоном, Switch или контроллером с датчиками (1.1.0).
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/launcher-home.ru.jpg" width="440" alt="Лаунчер"><br><b>Лаунчер</b></td>
+    <td align="center" width="50%"><img src="assets/launcher-achievements.ru.jpg" width="440" alt="12 оригинальных трофеев"><br><b>12 оригинальных трофеев</b></td>
+  </tr>
+</table>
 
 ## Установка
 
@@ -63,7 +78,7 @@
 
 ### Nintendo Switch (homebrew)
 
-Нужна консоль, на которой уже работает homebrew. Распакуйте ZIP, скопируйте папку `switch` на карту SD и откройте **Sonic 4 Launcher** с полной памятью (удерживайте R при запуске игры), не через Альбом.
+Нужна консоль, на которой уже работает homebrew. Распакуйте ZIP, скопируйте папку `switch` на карту SD и откройте **Sonic 4 Launcher** с полной памятью (удерживайте R при запуске игры), не через Альбом. На Switch проверена только первая модель (V1).
 
 ## Первый запуск
 
@@ -75,9 +90,7 @@
 ## Ограничения
 
 - Работает только европейская версия (`NPEB00153`).
-- Версия для Windows проверена в Wine, а не на компьютере с Windows.
-- Простые телефоны не достигают 60 FPS.
-- На Switch проверена только первая модель (V1).
+- Графические чипы Mali не проверялись.
 - Переводы, которых не было в оригинальной игре, не проверялись носителями языка.
 
 Полный README с подробностями — на английском: [README.md](../../README.md)
