@@ -31,6 +31,7 @@ An unofficial, fan-made recompilation.</p>
   <b><a href="#installation">Installing</a></b> ·
   <b><a href="CHANGELOG.md">What is new</a></b> ·
   <b><a href="DEVELOPMENT_STATUS.md">Status</a></b> ·
+  <b><a href="website/README.md">Website</a></b> ·
   <b><a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/issues/new">Report a problem</a></b> ·
   <b><a href="BUILDING.md">Build from source</a></b>
 </p>
@@ -204,6 +205,7 @@ no emulator and no JIT at run time.
 | Game translation | `l10n/` |
 | Online client | `online-client/`, `server/contracts/` |
 | Online server | its own repository: [sonic4-online-server](https://github.com/GustavoCaruzoGoncalves/sonic4-online-server) |
+| Official website | `website/` |
 | Code shared by the runtimes | `runtime/common/` |
 | PKG + RAP preparation | `prep/` |
 | Windows runtime | `runtime/windows/` |

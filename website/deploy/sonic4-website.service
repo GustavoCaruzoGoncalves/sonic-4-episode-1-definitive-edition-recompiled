@@ -1,0 +1,18 @@
+[Unit]
+Description=Sonic 4 Episode I Recompiled website
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/sonic4-website
+EnvironmentFile=/etc/sonic4-website.env
+Environment=HOSTNAME=127.0.0.1
+Environment=PORT=3000
+ExecStart=/usr/bin/node .next/standalone/server.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
