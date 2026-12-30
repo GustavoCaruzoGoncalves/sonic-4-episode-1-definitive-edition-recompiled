@@ -2692,10 +2692,16 @@ static int vk_create_swapchain(void)
     VK_CHECK(pvkGetPhysicalDeviceSurfaceFormatsKHR(s_vk.phys, s_vk.surface, &nf, NULL),
              "vkGetPhysicalDeviceSurfaceFormatsKHR");
     if (nf == 0) { VK_LOG("surface reports no formats\n"); return -1; }
-    if (nf > 64) nf = 64;
-    VkSurfaceFormatKHR fmts[64];
-    VK_CHECK(pvkGetPhysicalDeviceSurfaceFormatsKHR(s_vk.phys, s_vk.surface, &nf, fmts),
-             "vkGetPhysicalDeviceSurfaceFormatsKHR");
+    /* As many as there are: a Wayland desktop with HDR lists each format once per colour space, more than 64 in all.
+     * A list cut short (VK_INCOMPLETE) is still a list to choose from. */
+    VkSurfaceFormatKHR* fmts = (VkSurfaceFormatKHR*)calloc(nf, sizeof *fmts);
+    if (!fmts) { VK_LOG("no memory for %u surface formats\n", nf); return -1; }
+    const VkResult fr = pvkGetPhysicalDeviceSurfaceFormatsKHR(s_vk.phys, s_vk.surface, &nf, fmts);
+    if ((fr != VK_SUCCESS && fr != VK_INCOMPLETE) || nf == 0) {
+        VK_LOG("vkGetPhysicalDeviceSurfaceFormatsKHR failed (VkResult %d)\n", (int)fr);
+        free(fmts);
+        return -1;
+    }
     /* UNORM, not SRGB: the offscreen target holds the guest's values as-is. */
     VkSurfaceFormatKHR fmt = fmts[0];
     if (nf == 1 && fmts[0].format == VK_FORMAT_UNDEFINED) {
@@ -2703,10 +2709,16 @@ static int vk_create_swapchain(void)
     } else {
         static const VkFormat pref[] = { VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM };
         int found = 0;
-        for (size_t k = 0; k < 2 && !found; k++)
-            for (u32 i = 0; i < nf; i++)
-                if (fmts[i].format == pref[k]) { fmt = fmts[i]; found = 1; break; }
+        /* In the ordinary colour space first: the same format is also listed for HDR ones, where the colours are wrong. */
+        for (int any_space = 0; any_space < 2 && !found; any_space++)
+            for (size_t k = 0; k < 2 && !found; k++)
+                for (u32 i = 0; i < nf; i++)
+                    if (fmts[i].format == pref[k] &&
+                        (any_space || fmts[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)) {
+                        fmt = fmts[i]; found = 1; break;
+                    }
     }
+    free(fmts);
     VkFormatProperties fp;
     pvkGetPhysicalDeviceFormatProperties(s_vk.phys, fmt.format, &fp);
     if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) {

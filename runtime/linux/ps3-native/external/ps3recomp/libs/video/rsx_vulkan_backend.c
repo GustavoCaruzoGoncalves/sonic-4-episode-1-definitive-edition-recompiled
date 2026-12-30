@@ -2174,7 +2174,31 @@ static void vk_window_drawable_size(int* w, int* h)
 static int vk_window_minimized(void) { return IsIconic(s_vk.window) != 0; }
 
 static const char* vk_window_error(void) { return "vkCreateWin32SurfaceKHR failed"; }
+static int vk_window_other_driver(void) { return 0; }
 #else
+static char s_vk_window_driver[16];     /* what SDL opened the window with */
+
+/* A Wayland desktop offers two ways to a window, its own and X11 through XWayland, and
+ * a graphics driver may support only one: XWayland without GPU access opens the window
+ * and then refuses the Vulkan surface. True when the way that failed has another to try. */
+static int vk_window_other_driver(void)
+{
+#ifdef __linux__
+    static int tried;
+    const char* wayland = getenv("WAYLAND_DISPLAY");
+    const char* x11 = getenv("DISPLAY");
+    const char* other = !strcmp(s_vk_window_driver, "x11") && wayland && *wayland ? "wayland"
+                      : !strcmp(s_vk_window_driver, "wayland") && x11 && *x11 ? "x11" : NULL;
+    if (tried || !other) return 0;
+    tried = 1;
+    VK_LOG("window: '%s' cannot show the game, trying '%s'\n", s_vk_window_driver, other);
+    setenv("SDL_VIDEODRIVER", other, 1);
+    return 1;
+#else
+    return 0;
+#endif
+}
+
 static void vk_window_open(const char* title)
 {
     if (!vk_env_on("PS3RECOMP_VK_WINDOW")) return;
@@ -2182,6 +2206,7 @@ static void vk_window_open(const char* title)
         VK_LOG("window disabled, continuing headless: SDL video init failed: %s\n", SDL_GetError());
         return;
     }
+    snprintf(s_vk_window_driver, sizeof s_vk_window_driver, "%s", SDL_GetCurrentVideoDriver());
     /* Resizable and maximizable; F11 or Alt+Enter switches to borderless fullscreen and back. The frame keeps its
      * aspect ratio inside whatever size the window has (vk_window_fit). */
     Uint32 flags = SDL_WINDOW_VULKAN | SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
@@ -2248,10 +2273,16 @@ static int vk_create_swapchain(void)
     VK_CHECK(pvkGetPhysicalDeviceSurfaceFormatsKHR(s_vk.phys, s_vk.surface, &nf, NULL),
              "vkGetPhysicalDeviceSurfaceFormatsKHR");
     if (nf == 0) { VK_LOG("surface reports no formats\n"); return -1; }
-    if (nf > 64) nf = 64;
-    VkSurfaceFormatKHR fmts[64];
-    VK_CHECK(pvkGetPhysicalDeviceSurfaceFormatsKHR(s_vk.phys, s_vk.surface, &nf, fmts),
-             "vkGetPhysicalDeviceSurfaceFormatsKHR");
+    /* As many as there are: a Wayland desktop with HDR lists each format once per colour space, more than 64 in all.
+     * A list cut short (VK_INCOMPLETE) is still a list to choose from. */
+    VkSurfaceFormatKHR* fmts = (VkSurfaceFormatKHR*)calloc(nf, sizeof *fmts);
+    if (!fmts) { VK_LOG("no memory for %u surface formats\n", nf); return -1; }
+    const VkResult fr = pvkGetPhysicalDeviceSurfaceFormatsKHR(s_vk.phys, s_vk.surface, &nf, fmts);
+    if ((fr != VK_SUCCESS && fr != VK_INCOMPLETE) || nf == 0) {
+        VK_LOG("vkGetPhysicalDeviceSurfaceFormatsKHR failed (VkResult %d)\n", (int)fr);
+        free(fmts);
+        return -1;
+    }
     /* UNORM, not SRGB: the offscreen target holds the guest's values as-is. */
     VkSurfaceFormatKHR fmt = fmts[0];
     if (nf == 1 && fmts[0].format == VK_FORMAT_UNDEFINED) {
@@ -2259,10 +2290,16 @@ static int vk_create_swapchain(void)
     } else {
         static const VkFormat pref[] = { VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM };
         int found = 0;
-        for (size_t k = 0; k < 2 && !found; k++)
-            for (u32 i = 0; i < nf; i++)
-                if (fmts[i].format == pref[k]) { fmt = fmts[i]; found = 1; break; }
+        /* In the ordinary colour space first: the same format is also listed for HDR ones, where the colours are wrong. */
+        for (int any_space = 0; any_space < 2 && !found; any_space++)
+            for (size_t k = 0; k < 2 && !found; k++)
+                for (u32 i = 0; i < nf; i++)
+                    if (fmts[i].format == pref[k] &&
+                        (any_space || fmts[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)) {
+                        fmt = fmts[i]; found = 1; break;
+                    }
     }
+    free(fmts);
     VkFormatProperties fp;
     pvkGetPhysicalDeviceFormatProperties(s_vk.phys, fmt.format, &fp);
     if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) {
@@ -2383,8 +2420,8 @@ static int vk_create_swapchain(void)
     s_vk.sc_extent = ext;
     s_vk.sc_count = n;
     ultrawide_set_output((int)ext.width, (int)ext.height);
-    VK_LOG("window swapchain %ux%u, %u images, format %d, present_mode %d\n",
-           ext.width, ext.height, n, (int)fmt.format, (int)present_mode);
+    VK_LOG("window swapchain %ux%u, %u images, format %d, color space %d, present_mode %d\n",
+           ext.width, ext.height, n, (int)fmt.format, (int)fmt.colorSpace, (int)present_mode);
     if (overlay_usage) perf_overlay_vk_swapchain(s_vk.sc_images, n, fmt.format, ext);
     perf_overlay_set_output((int)ext.width, (int)ext.height, (int)s_vk.width, (int)s_vk.height,
                             perf_overlay_window_hz(s_vk.window));
@@ -6831,8 +6868,6 @@ static int vk_init_all(u32 width, u32 height, const char* title)
     memset(s_experimental_linear_tile_bound, 0, sizeof s_experimental_linear_tile_bound);
     pthread_mutex_init(&s_vk.queue_mu, NULL);
     pthread_mutex_init(&s_vk.present_mu, NULL);
-    s_vk.width  = width  ? width  : 1280;
-    s_vk.height = height ? height : 720;
     s_vk.dump_path = getenv("PS3RECOMP_VK_DUMP");
     /* Writing a full frame to disk on every present costs more than the
      * present itself and slows a title enough to change what it does; a
@@ -6842,6 +6877,9 @@ static int vk_init_all(u32 width, u32 height, const char* title)
     { s_vk.fps_on = gfx_live(GFX_FPS_LOG);
       metal_frame_rate_reset(&s_vk.fps, vk_now_seconds()); }
 
+open_window:
+    s_vk.width  = width  ? width  : 1280;
+    s_vk.height = height ? height : 720;
     vk_window_open(title);           /* no-op unless PS3RECOMP_VK_WINDOW is set */
     /* The offscreen target takes the output's aspect, so a wide picture is
      * rendered wide instead of being scaled up from 16:9. */
@@ -6877,11 +6915,22 @@ static int vk_init_all(u32 width, u32 height, const char* title)
         } else if (vk_create_window_surface()) {
             char why[256];
             snprintf(why, sizeof why, "window surface creation failed: %s", vk_window_error());
+            if (vk_window_other_driver()) {
+                VK_LOG("%s\n", why);
+                goto reopen_window;
+            }
             vk_window_drop(why);
         }
     }
     if (vk_pick_device()) {
         if (!s_vk.windowed) return -1;
+        if (vk_window_other_driver()) {
+reopen_window:
+            vk_window_drop(NULL);
+            pvkDestroyInstance(s_vk.instance, NULL);
+            s_vk.instance = VK_NULL_HANDLE;
+            goto open_window;
+        }
         vk_window_drop("no device can present to the window");
         if (vk_pick_device()) return -1;
     }
