@@ -333,6 +333,42 @@ static bool test_cushion(void)
     return burst_case_cushion(1000, 11u) && burst_case_cushion(999, 22u);
 }
 
+/* The app goes to the background for a minute: the device stops pulling, the
+ * mixer does not. Back in front the delay is bounded, and it is the usual one
+ * some seconds later. */
+static bool background_case(uint32_t cushion)
+{
+    audio_pace_state st; audio_pace_trough tr;
+    audio_pace_init(&st, 1000000000ull);
+    audio_pace_trough_init_cushion(&tr, cushion);
+    uint64_t now = 1000000000ull, pull = now;
+    const uint64_t away = now + 10000000000ull, back = away + 60000000000ull, end = back + 20000000000ull;
+    uint32_t queue = 0, high = 0, on_return = 0, settled = 0;
+    while (now < end) {
+        while (pull <= now) {                           /* four blocks every four periods */
+            if (pull < away || pull >= back) queue = queue > 4u ? queue - 4u : 0u;
+            pull += 4u * AUDIO_PACE_PERIOD_NUM_NS / AUDIO_PACE_PERIOD_DENOM;
+        }
+        const audio_pace_decision d = audio_pace_decide(&st, now, queue, false);
+        if (d.action == AUDIO_PACE_ACTION_SLEEP) { now = d.deadline_ns; continue; }
+        if (audio_pace_queue_stale(queue, cushion)) {
+            CHECK(now >= away && now < back, "emptied in front, %u queued", queue);
+            queue = 0;
+        }
+        audio_pace_trough_note(&tr, &st, queue);
+        if (queue == 0) queue = cushion;
+        queue++;
+        if (queue > high) high = queue;
+        if (now < back) on_return = queue;
+        if (now >= end - 1000000000ull && queue > settled) settled = queue;
+    }
+    CHECK(high <= cushion + AUDIO_PACE_STALE_BLOCKS, "queue reached %u", high);
+    CHECK(on_return >= cushion, "%u queued on return", on_return);
+    CHECK(settled <= cushion + 6u, "still %u queued after 20 s", settled);
+    return true;
+}
+static bool test_background(void) { return background_case(AUDIO_PACE_REFILL_BLOCKS) && background_case(22u) && background_case(93u); }
+
 int main(int argc, char** argv)
 {
     if (argc > 1 && strcmp(argv[1], "smoke") == 0) return smoke();
@@ -341,6 +377,7 @@ int main(int argc, char** argv)
         { "faster", test_faster }, { "faster_pairs", test_faster_pairs }, { "stall", test_stall },
         { "nodevice", test_nodevice }, { "bounds", test_bounds },
         { "bursts", test_bursts }, { "cushion", test_cushion },
+        { "background", test_background },
     };
     int failed = 0;
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {

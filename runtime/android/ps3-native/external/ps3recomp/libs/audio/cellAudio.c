@@ -264,6 +264,10 @@ static int audio_backend_room(void)
 
 static void audio_backend_wait(void) { SDL_Delay(1); }
 
+#if defined(__ANDROID__)
+static void audio_backend_clear(void) { if (s_sdl_audio_dev) SDL_ClearQueuedAudio(s_sdl_audio_dev); }
+#endif
+
 static u32 audio_backend_queued_samples(void)
 {
     if (s_sdl_audio_dev) {
@@ -983,7 +987,7 @@ static void* audio_mix_thread_func(void* arg)
     unsigned long blocks = 0; float peak = 0.0f;
     /* AUDIO_RATE=1: every second, the blocks mixed, how often the device queue was found empty,
      * the empty blocks the guest delivered after sound (holes), cadence restarts, and the
-     * longest gap between two mixes. */
+     * longest gap between two mixes, and the blocks waiting for the device. */
     const char* rate_env = getenv("AUDIO_RATE");
     const int rate_on = rate_env && *rate_env == '1';
     uint64_t rate_t0 = now_ns, rate_last = 0, rate_gap = 0, rate_anchor = 0;
@@ -1031,12 +1035,16 @@ static void* audio_mix_thread_func(void* arg)
              * down to the last block whatever the cushion, or a larger one would protect
              * no better. What the wait takes from the queue the trough gives back. */
             int held = 0;
-            while (audio_backend_queued_samples() > CELL_AUDIO_BLOCK_SAMPLES && !audio_next_block_ready()) {
+            while (audio_backend_queued_samples() > CELL_AUDIO_BLOCK_SAMPLES && !audio_next_block_ready() &&
+                   __atomic_load_n(&s_mix_thread_running, __ATOMIC_ACQUIRE)) {   /* a paused device never drains */
                 const struct timespec nap = { 0, 500000 };
                 nanosleep(&nap, NULL);
                 held = 1;
             }
             rate_held += (unsigned)held;
+            /* In the background the device is paused and nothing leaves the queue. */
+            if (audio_pace_queue_stale(audio_backend_queued_samples() / CELL_AUDIO_BLOCK_SAMPLES, audio_cushion_blocks))
+                audio_backend_clear();
             const u32 level = audio_backend_queued_samples() / CELL_AUDIO_BLOCK_SAMPLES;
             audio_pace_trough_note(&trough, &pacer, level);
             if (level == 0) {
@@ -1053,9 +1061,9 @@ static void* audio_mix_thread_func(void* arg)
             if (now_ns - rate_t0 >= ns_per_second) {
                 unsigned holes = 0;
                 for (int p = 0; p < CELL_AUDIO_PORT_MAX; p++) holes += g_audio_holes[p];
-                fprintf(stderr, "[audio-rate] %.1f blocks/s, queue empty %u, holes %u, skipped %u, restarts %llu, longest gap %.1f ms\n",
+                fprintf(stderr, "[audio-rate] %.1f blocks/s, queue empty %u, holes %u, skipped %u, restarts %llu, longest gap %.1f ms, queued %u\n",
                         rate_n * 1e9 / (double)(now_ns - rate_t0), rate_empty, holes - rate_hole, rate_skip,
-                        (unsigned long long)(pacer.reanchor_count - rate_anchor), rate_gap / 1e6);
+                        (unsigned long long)(pacer.reanchor_count - rate_anchor), rate_gap / 1e6, queued_blocks);
 #if defined(__ANDROID__)
                 fprintf(stderr, "[audio-hold] %u late blocks waited for\n", rate_held); rate_held = 0;
 #endif

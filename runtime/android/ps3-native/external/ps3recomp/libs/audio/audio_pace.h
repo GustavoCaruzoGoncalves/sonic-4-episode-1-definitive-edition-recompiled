@@ -178,4 +178,15 @@ static inline void audio_pace_trough_note(audio_pace_trough* t, audio_pace_state
     t->seen = 0; t->lowest = UINT32_MAX;
 }
 
+/* The device stopped pulling while blocks went on being queued: Android pauses
+ * it with the app in the background. What piled up would be heard as delay for
+ * as long as the game runs, so at this level the queue is emptied instead. It is
+ * far above what the pulls and the trough reach, and leaves at most 85 ms over
+ * the cushion for the trough to take back. */
+#define AUDIO_PACE_STALE_BLOCKS     16U
+static inline bool audio_pace_queue_stale(uint32_t queued_blocks, uint32_t cushion_blocks)
+{
+    return queued_blocks >= cushion_blocks + AUDIO_PACE_STALE_BLOCKS;
+}
+
 #endif /* PS3RECOMP_AUDIO_PACE_H */
