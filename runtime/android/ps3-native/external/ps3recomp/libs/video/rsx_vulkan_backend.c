@@ -5172,6 +5172,7 @@ static void vk_auto_frame(void)
     u32 n = 0;
     for (u32 i = 1; i < VK_ENG_MAX_OBJ; i++)
         if (s_eobj[i].kind == VK_ENG_DEPTH && s_eobj[i].im_stale) vk_ms_depth_out(&s_eobj[i]);
+    vk_swap_settle();                       /* a swap still owed is copied at the old size */
     vk_dead_settle();
     if (s_eb_pending) vk_eng_flush();
     vk_slots_wait_all();
