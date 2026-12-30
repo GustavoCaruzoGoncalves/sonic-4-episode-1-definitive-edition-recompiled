@@ -19,7 +19,7 @@ export RUSTFLAGS="--cfg switch" CARGO_TARGET_DIR="$out/target" CARGO_PROFILE_REL
 cargo rustc --release --lib --crate-type staticlib --target aarch64-unknown-linux-gnu \
     --manifest-path "$repo/online-client/game-bridge/Cargo.toml"
 
-names=(abi start name act_result upload ranking own_entry poll drop)
+names=($(grep -oE '\bs4on_[a-z_]+\(' "$repo"/online-client/game-bridge/include/*.h | sed -E 's/.*:?s4on_//; s/\($//' | sort -u))
 "${bin}objcopy" --redefine-syms="$native/glc_symbols.txt" "$out/target/aarch64-unknown-linux-gnu/release/libsonic4_online.a" "$out/librust.a"
 "${bin}ld" -r --gc-sections --force-group-allocation "${names[@]/#/--undefined=s4on_}" "$out/librust.a" -o "$out/whole.o"
 "${bin}objcopy" "${names[@]/#/--keep-global-symbol=s4on_}" "$out/whole.o" "$out/bridge.o"

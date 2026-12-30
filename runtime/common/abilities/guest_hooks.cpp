@@ -77,28 +77,6 @@ constexpr uint32_t GUEST_INIT   = GUEST_BASE;              /* [2][0x200] */
 constexpr uint32_t GUEST_ATTR   = GUEST_BASE + 0x1000;     /* [2][0x400] */
 constexpr int      CHARACTERS   = 2;                       /* 0 Sonic, 1 Super Sonic */
 
-/* ---- calling the game --------------------------------------------------- */
-
-class guest_call {
-public:
-    explicit guest_call(ppu_context* c) : ctx(c), sp(c->gpr[1]), lr(c->lr), r3(c->gpr[3])
-    {
-        ctx->gpr[1] = sp - 0x100;
-        vm_write64((uint32_t)ctx->gpr[1], sp);
-    }
-    ~guest_call() { ctx->gpr[1] = sp; ctx->lr = lr; ctx->gpr[3] = r3; }
-    template <class... T> uint32_t operator()(guest_fn fn, T... args)
-    {
-        const uint64_t values[] = { (uint64_t)args..., 0 };
-        for (unsigned i = 0; i < sizeof...(args); i++) ctx->gpr[3 + i] = values[i];
-        finish(fn, ctx);
-        return (uint32_t)ctx->gpr[3];
-    }
-    ppu_context* const ctx;
-private:
-    const uint64_t sp, lr, r3;
-};
-
 struct player {
     uint32_t at;
     uint32_t u32(uint32_t f) const { return vm_read32(at + f); }

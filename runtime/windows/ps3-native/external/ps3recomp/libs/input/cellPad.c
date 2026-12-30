@@ -337,6 +337,9 @@ static int pad_key_down(int key)
 #define PADKEY_TAB SDL_SCANCODE_TAB
 #endif
 
+/* Set while somebody writes: the letters are not buttons then. */
+volatile int pad_keyboard_busy;
+
 static void pad_poll_keyboard(void)
 {
     static int off = -1;
@@ -344,7 +347,7 @@ static void pad_poll_keyboard(void)
     if (off) return;
 
     PadHostState* hs = &s_host_state[0];
-    if (!pad_host_window_focused()) {
+    if (pad_keyboard_busy || !pad_host_window_focused()) {
         /* Release everything on focus loss, or a key held while alt-tabbing
          * would stay down forever. */
         hs->buttons = 0;
@@ -959,6 +962,7 @@ static void pad_poll_backend(void)
     }
 #ifndef __SWITCH__
     own_pads_lost(now);
+    quick_menu_pads(now, s_own.menu);
 #endif
 #if PAD_BACKEND_XINPUT
     motion_pads_look();

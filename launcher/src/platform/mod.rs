@@ -18,6 +18,8 @@ pub mod legacy_android;
 /// them (runtime/common/glyphs) and also recognises the files this left behind.
 #[cfg(test)]
 pub mod prompt_overrides;
+#[cfg(any(switch, test))]
+pub mod console_user;
 
 #[cfg(target_os = "android")]
 pub mod android;

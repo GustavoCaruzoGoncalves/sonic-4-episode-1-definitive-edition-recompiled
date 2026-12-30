@@ -25,6 +25,7 @@ int  pad_menu_is_open(void);
 int  pad_menu_update(pad_config* c, const pad_menu_input* in);      /* PAD_MENU_* bits */
 void pad_menu_notice(const char* text, uint64_t until_ms);          /* a line at the top while the options are closed */
 void pad_menu_tick(uint64_t ms);
+unsigned pad_menu_keys(const pad_config* c, const pad_view* v);     /* the same fixed buttons as CELL_PAD_CTRL_*: up, down, cross chooses, circle goes back */
 int  pad_menu_sprites(nx_touch_sprite* out, int room);              /* any thread */
 #ifdef __cplusplus
 }

@@ -16,6 +16,10 @@ void  nxl_present(void);
 void  nxl_video_close(void);
 const void* nxl_font(int which, uint32_t* size);      /* the console's shared fonts */
 int   nxl_keyboard(const char* header, const char* text, int password, int limit, char* out, size_t size);
+/* The console's user who plays, 32 hex digits. The console asks when there are several. 0: nobody. */
+int   nxl_user_choose(char* id, size_t size, int* several);
+/* Their name, and their picture as a JPEG. Answers its size, 0 without one. */
+size_t nxl_user(const char* id, char* name, size_t size, void* picture, size_t room);
 int   nxl_open_next(const char* path, const char* args);  /* 0: accepted */
 int   nxl_threads(void);                              /* Rust threads still alive */
 void  nxl_threads_collect(int all);                   /* gives back the stacks of those that ended */

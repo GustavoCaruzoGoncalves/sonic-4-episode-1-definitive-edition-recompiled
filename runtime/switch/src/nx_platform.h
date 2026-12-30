@@ -22,6 +22,9 @@ void  nx_profile_save(void);
 uint64_t nx_now_ns(void);
 size_t nx_log_read(uint64_t* cursor, char* out, size_t size);   /* bytes after *cursor still in memory */
 extern int nx_dev_mode;                        /* started by sonic4-dev.nro: ending restarts the application */
+#ifndef NX_APP_ROOT                             /* a release has its own folder */
+#define NX_APP_ROOT "/switch/sonic4-probe"
+#endif
 extern int nx_restart;                         /* ending starts the home screen entry again: back to its launcher */
 void  nx_wake_cost_report(void);
 void  nx_threads_dump(void);

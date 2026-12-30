@@ -33,6 +33,7 @@
     <string name="touch_strength">Trilsterkte</string>
     <string name="touch_off_hint">De aanraakbediening staat uit. Gebruik Terug om het menu te openen en kies ‘Aanraakbediening’ om haar weer te tonen.</string>
     <string name="touch_done">Klaar</string>
+    <string name="game_menu">Spelmenu</string>
     <string name="game_resume">Verder spelen</string>
     <string name="overlay_show">Prestatie-overlay tonen</string>
     <string name="overlay_hide">Prestatie-overlay verbergen</string>

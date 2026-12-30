@@ -7,7 +7,7 @@
 #include "glyph_pad_map.h"
 #include <sys/stat.h>
 
-static struct { pad_profile p; char path[1024]; int on, lost; long long stamp; uint64_t look, again; } s_own;
+static struct { pad_profile p; char path[1024]; int on, lost, menu; long long stamp; uint64_t look, again; } s_own;
 
 static void own_pads_load(uint64_t now)
 {
@@ -58,6 +58,7 @@ static void own_pads_apply(const pad_profile* p, PadHostState* h)
     pad_out out;
     for (int b = 0; b < 16; b++) if (h->buttons & 1u << b) raw.buttons |= PAD_BIT(place[b]);
     pad_apply(p, &raw, &out);
+    s_own.menu |= out.menu;
     const unsigned was = h->buttons, now = out.buttons;
     h->buttons = (u16)now;
     h->analog_lx = out.lx; h->analog_ly = out.ly;
@@ -80,6 +81,7 @@ static void own_pads_apply(const pad_profile* p, PadHostState* h)
 static void own_pads(uint64_t now)
 {
     own_pads_load(now);
+    s_own.menu = 0;
     if (s_own.on)
         for (int i = 0; i < PAD_MAX_HOST_PORTS; i++) if (s_host_state[i].connected) own_pads_apply(&s_own.p, &s_host_state[i]);
 }
@@ -102,3 +104,5 @@ static void own_pads_lost(uint64_t now)
     if (!h->connected) { h->connected = 1; h->analog_lx = h->analog_ly = h->analog_rx = h->analog_ry = 128; }
     h->buttons |= CELL_PAD_CTRL_START;
 }
+
+#include "quick_menu_pads.h"    /* runtime/common/quick_menu */

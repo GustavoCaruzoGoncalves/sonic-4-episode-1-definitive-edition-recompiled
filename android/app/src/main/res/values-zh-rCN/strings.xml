@@ -33,6 +33,7 @@
     <string name="touch_strength">振动强度</string>
     <string name="touch_off_hint">触控操作已关闭。要重新显示，请用“返回”打开菜单，然后选择“触控操作”。</string>
     <string name="touch_done">完成</string>
+    <string name="game_menu">游戏菜单</string>
     <string name="game_resume">继续游戏</string>
     <string name="overlay_show">显示性能叠加层</string>
     <string name="overlay_hide">隐藏性能叠加层</string>

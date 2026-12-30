@@ -64,6 +64,7 @@ typedef struct {
     u32 array_num;
     int by_id;
     int request;     /* np_ranking's number, 0 with psnr */
+    u32 ids_ea;      /* the names of a request by id */
 } score_trans;
 
 static int         s_titles[TITLE_MAX + 1];   /* 1-based ids */
@@ -316,11 +317,20 @@ static void service_poll(score_trans* t)
     if (!t->rank_ea) return;
     const u32 count = reply.count < t->array_num ? reply.count : t->array_num;
     if (t->by_id) {
-        /* One player is asked for at a time here: the signed-in one. */
-        for (u32 i = 0; i < t->array_num; i++) memset(vm_ptr8(t->rank_ea + i * 136), 0, 136);
-        if (count) {
-            vm_write32(t->rank_ea, 1);
-            put_service_row(t->rank_ea + 8, t->info_ea, t->info_size, &reply.rows[0]);
+        /* Each answer goes to the place of the name that was asked for; places without one
+         * stay marked as players without a record. */
+        u8 used[NP_RANKING_ROWS] = {0};
+        const u32 rows = reply.count < NP_RANKING_ROWS ? reply.count : NP_RANKING_ROWS;
+        for (u32 i = 0; i < t->array_num; i++) {
+            const u32 at = t->rank_ea + i * 136;
+            memset(vm_ptr8(at), 0, 136);
+            for (u32 r = 0; r < rows; r++) {
+                if (used[r] || strncmp(reply.rows[r].online_id, (const char*)vm_ptr8(t->ids_ea + i * 36), 16)) continue;
+                used[r] = 1;
+                vm_write32(at, 1);
+                put_service_row(at + 8, t->info_ea ? t->info_ea + i * t->info_size : 0, t->info_size, &reply.rows[r]);
+                break;
+            }
         }
     } else {
         for (u32 i = 0; i < count; i++)
@@ -406,6 +416,7 @@ static void ranking_by_npid(ppu_context* ctx)
     if (!t) { ctx->gpr[3] = (u64)(s64)(s32)SCORE_ERROR_INVALID_ID; return; }
     t->state = T_PENDING;
     t->by_id = 1;
+    t->ids_ea = (u32)ctx->gpr[5];
     t->rank_ea = (u32)ctx->gpr[7];
     t->comment_ea = (u32)ctx->gpr[9];
     t->array_num = (u32)stack_arg(ctx, 11);
@@ -416,7 +427,7 @@ static void ranking_by_npid(ppu_context* ctx)
     t->info_size = t->array_num ? (u32)stack_arg(ctx, 10) / t->array_num : 0;
     ctx->gpr[3] = 0;
     if (np_ranking_active()) {
-        service_wait(t, np_ranking->own((u32)ctx->gpr[4]));
+        service_wait(t, t->array_num > 1 ? np_ranking->friends((u32)ctx->gpr[4]) : np_ranking->own((u32)ctx->gpr[4]));
         return;
     }
     if (!np_psnr_connected()) { fail_now(t, (s32)SCORE_ERROR_NO_SERVER); return; }

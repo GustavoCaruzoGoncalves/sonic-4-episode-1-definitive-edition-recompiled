@@ -1,5 +1,5 @@
 /* What the game is given for a touch, a key and a stick, with the real cellPad.c of Android.
- * cc -DPS3_NATIVE_STRICT -I. -I../glyphs -I../motion -I$P/include -I$P/libs/input $(sdl2-config --cflags) test_pad_packets.c pad_map.c ../glyphs/glyph*.c ../motion/motion.c -lm && ./a.out
+ * cc -DPS3_NATIVE_STRICT -I. -I../glyphs -I../motion -I../quick_menu -I../perf_overlay -I$P/include -I$P/libs/input $(sdl2-config --cflags) test_pad_packets.c pad_map.c ../quick_menu/quick_menu.c ../glyphs/glyph*.c ../motion/motion.c -lm && ./a.out
  * with P=../../android/ps3-native/external/ps3recomp. No controller and no window: the SDL calls are the ones below. */
 #ifndef CELLPAD
 #define CELLPAD "../../android/ps3-native/external/ps3recomp/libs/input/cellPad.c"
@@ -113,6 +113,10 @@ static void motion(void)
     if (notices != 1) { printf("%d notices\n", notices); bad = 1; }
     option(0); step();
 }
+void quick_menu_start(void) {}
+int perf_overlay_toggle(void) { return 0; }
+void ps3_host_quit(const char* why) { (void)why; }
+
 int main(void)
 {
     const char* when = "keys";

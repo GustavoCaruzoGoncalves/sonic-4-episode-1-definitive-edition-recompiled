@@ -33,6 +33,7 @@
     <string name="touch_strength">振動の強さ</string>
     <string name="touch_off_hint">タッチ操作はオフです。もう一度表示するには、「戻る」でメニューを開き、「タッチ操作」を選んでください。</string>
     <string name="touch_done">完了</string>
+    <string name="game_menu">ゲームメニュー</string>
     <string name="game_resume">ゲームに戻る</string>
     <string name="overlay_show">パフォーマンス表示をオンにする</string>
     <string name="overlay_hide">パフォーマンス表示をオフにする</string>

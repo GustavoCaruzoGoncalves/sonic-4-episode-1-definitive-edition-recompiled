@@ -3,6 +3,7 @@
 #include "perf_metrics.h"
 #include "perf_panel.h"
 #include "frame_clock.h"
+#include "quick_menu.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -371,7 +372,23 @@ void perf_overlay_start(void) { pthread_once(&s_once, start_once); }
 
 /* ---- called by the runtimes --------------------------------------------- */
 
-int perf_overlay_visible(void) { return GET(s_visible); }
+/* The quick menu takes the place of the panel while it is open. The thread that draws only. */
+static int s_menu_given;
+
+int perf_overlay_enabled(void) { return GET(s_visible); }
+int perf_overlay_top_right(void)
+{
+    static int known;
+    if (!GET(s_visible)) return 0;
+    if (TRYLOCK()) {
+        const perf_picture* p = &s_front.pic;
+        const int there = p->w > 0 && p->x + p->w > s_front.out_w * 2 / 3 && p->y < s_front.out_h / 8;
+        SET(known, there ? p->y + p->h : 0);
+        UNLOCK();
+    }
+    return GET(known);
+}
+int perf_overlay_visible(void) { return GET(s_visible) || quick_menu_is_open(); }
 
 int perf_overlay_toggle(void)
 {
@@ -486,6 +503,13 @@ void perf_overlay_set_battery(float celsius)
 
 int perf_overlay_acquire(int width, int height, perf_picture* p)
 {
+    quick_menu_picture menu;
+    if (width && quick_menu_draw(width, height, &menu)) {
+        const perf_picture as = { menu.rgba, menu.x, menu.y, menu.w, menu.h, menu.version, width, height };
+        *p = as;
+        s_menu_given = 1;
+        return 1;
+    }
     if (!GET(s_visible) || !TRYLOCK()) return 0;
     if ((width && (s_front.out_w != width || s_front.out_h != height)) || s_front.epoch != GET(s_epoch) || s_front.pic.w <= 0) {
         UNLOCK();
@@ -497,4 +521,8 @@ int perf_overlay_acquire(int width, int height, perf_picture* p)
     return 1;
 }
 
-void perf_overlay_release(void) { UNLOCK(); }
+void perf_overlay_release(void)
+{
+    if (s_menu_given) s_menu_given = 0;
+    else UNLOCK();
+}

@@ -33,6 +33,7 @@
     <string name="touch_strength">Сила вібрації</string>
     <string name="touch_off_hint">Сенсорне керування вимкнено. Щоб знову показати його, відкрийте меню кнопкою «Назад» і виберіть «Сенсорне керування».</string>
     <string name="touch_done">Готово</string>
+    <string name="game_menu">Меню гри</string>
     <string name="game_resume">Продовжити гру</string>
     <string name="overlay_show">Показати оверлей продуктивності</string>
     <string name="overlay_hide">Приховати оверлей продуктивності</string>

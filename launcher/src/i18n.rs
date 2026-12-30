@@ -225,6 +225,15 @@ fn lookup(key: &str) -> String {
     key.to_string()
 }
 
+/// Every text whose key begins with one of `prefixes`, for the game to use.
+pub fn group(prefixes: &[&str]) -> BTreeMap<String, String> {
+    let keys: Vec<String> = match catalog().read() {
+        Ok(cat) => cat.tables.get(FALLBACK).into_iter().flat_map(BTreeMap::keys).filter(|k| prefixes.iter().any(|p| k.starts_with(p))).cloned().collect(),
+        Err(_) => Vec::new(),
+    };
+    keys.into_iter().map(|k| (k.clone(), t(&k))).collect()
+}
+
 pub fn tf(key: &str, args: &[(&str, &str)]) -> String {
     let mut out = t(key);
     for (name, value) in args {

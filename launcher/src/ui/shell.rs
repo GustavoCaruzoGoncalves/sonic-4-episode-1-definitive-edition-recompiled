@@ -60,8 +60,14 @@ pub fn avatar(ui: &mut Ui, name: &str, size: f32, state: Option<Color32>) -> egu
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     let initial: String = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
     let painter = ui.painter();
-    painter.circle_filled(rect.center(), size * 0.5, theme::SONIC_BLUE);
-    painter.text(rect.center(), Align2::CENTER_CENTER, initial, FontId::new(size * 0.46, theme::bold()), Color32::WHITE);
+    #[cfg(switch)]
+    let pictured = crate::ui::switch_user::paint_picture(ui, rect);
+    #[cfg(not(switch))]
+    let pictured = false;
+    if !pictured {
+        painter.circle_filled(rect.center(), size * 0.5, theme::SONIC_BLUE);
+        painter.text(rect.center(), Align2::CENTER_CENTER, initial, FontId::new(size * 0.46, theme::bold()), Color32::WHITE);
+    }
     if let Some(color) = state {
         let at = rect.center() + Vec2::splat(size * 0.36);
         painter.circle_filled(at, size * 0.17, theme::BG_BAR);

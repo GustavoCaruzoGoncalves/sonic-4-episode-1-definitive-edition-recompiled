@@ -59,8 +59,8 @@ fn native_sfm(lang: &str) -> Option<&'static str> {
     }
 }
 
-/// Contender asks for scores and times uploaded to the original online rankings. The
-/// game's own condition is untouched, so it cannot be earned without that server.
+/// Contender asks for a score and a time of every act registered in the online rankings. The
+/// game's own condition is untouched: it is earned through the rankings of the online account.
 pub const CONTENDER_ID: u32 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -415,18 +415,13 @@ pub fn trophy_trp_path(prepared_dir: &Path) -> PathBuf {
     prepared::vfs_root(prepared_dir).join(TROPHY_REL)
 }
 
-pub fn unlock_json_path(prepared_dir: &Path) -> PathBuf {
-    prepared::state_dir(prepared_dir)
-        .join("gamedata")
-        .join("trophies")
-        .join(format!("{COMM_ID}.json"))
+/// `user_data`: the game data folder, or the part of it that belongs to one player.
+pub fn unlock_json_path(user_data: &Path) -> PathBuf {
+    user_data.join("trophies").join(format!("{COMM_ID}.json"))
 }
 
-pub fn rich_json_path(prepared_dir: &Path) -> PathBuf {
-    prepared::state_dir(prepared_dir)
-        .join("gamedata")
-        .join("trophies")
-        .join(format!("{COMM_ID}.achievements.json"))
+pub fn rich_json_path(user_data: &Path) -> PathBuf {
+    user_data.join("trophies").join(format!("{COMM_ID}.achievements.json"))
 }
 
 fn parse_unlocks(text: &str) -> Result<BTreeMap<u32, UnlockRecord>, String> {
@@ -458,9 +453,9 @@ fn parse_unlocks(text: &str) -> Result<BTreeMap<u32, UnlockRecord>, String> {
     Ok(out)
 }
 
-pub fn load_progress(prepared_dir: &Path) -> TrophyProgress {
-    let primary = unlock_json_path(prepared_dir);
-    let rich = rich_json_path(prepared_dir);
+pub fn load_progress(user_data: &Path) -> TrophyProgress {
+    let primary = unlock_json_path(user_data);
+    let rich = rich_json_path(user_data);
     let backup = primary.with_extension("json.bak");
     for (path, from_backup) in [(&primary, false), (&rich, false), (&backup, true)] {
         if !path.is_file() {
@@ -686,7 +681,7 @@ mod tests {
     fn recovers_from_corrupt_primary_json_using_backup() {
         let dir = std::env::temp_dir().join("s4-trophy-recover-test");
         let _ = fs::remove_dir_all(&dir);
-        let trophies = dir.join("state/gamedata/trophies");
+        let trophies = dir.join("trophies");
         fs::create_dir_all(&trophies).unwrap();
         fs::write(trophies.join("NPWR00954.json"), "{ invalid json").unwrap();
         fs::write(
@@ -707,7 +702,7 @@ mod tests {
     fn loads_rich_achievements_json_when_primary_missing() {
         let dir = std::env::temp_dir().join("s4-trophy-rich-test");
         let _ = fs::remove_dir_all(&dir);
-        let trophies = dir.join("state/gamedata/trophies");
+        let trophies = dir.join("trophies");
         fs::create_dir_all(&trophies).unwrap();
         fs::write(
             trophies.join("NPWR00954.achievements.json"),
@@ -725,7 +720,7 @@ mod tests {
     fn migrates_legacy_unlock_json() {
         let dir = std::env::temp_dir().join("s4-trophy-progress-test");
         let _ = fs::remove_dir_all(&dir);
-        let trophies = dir.join("state/gamedata/trophies");
+        let trophies = dir.join("trophies");
         fs::create_dir_all(&trophies).unwrap();
         fs::write(
             trophies.join("NPWR00954.json"),

@@ -49,9 +49,9 @@ impl Store {
     /// Held while the tokens are renewed: the launcher and the game are two processes with one
     /// session. None where the system has no file locks, as on the Switch, or after a while.
     #[cfg(not(switch))]
-    pub fn lock(&self, cancelled: &dyn Fn() -> bool) -> Option<std::fs::File> {
+    pub fn lock_named(&self, name: &str, cancelled: &dyn Fn() -> bool) -> Option<std::fs::File> {
         std::fs::create_dir_all(&self.dir).ok()?;
-        let file = std::fs::File::create(self.dir.join("session.lock")).ok()?;
+        let file = std::fs::File::create(self.dir.join(name)).ok()?;
         for _ in 0..600 {
             match file.try_lock() {
                 Ok(()) => return Some(file),
@@ -64,8 +64,11 @@ impl Store {
         None
     }
     #[cfg(switch)]
-    pub fn lock(&self, _: &dyn Fn() -> bool) -> Option<std::fs::File> {
+    pub fn lock_named(&self, _: &str, _: &dyn Fn() -> bool) -> Option<std::fs::File> {
         None
+    }
+    pub fn lock(&self, cancelled: &dyn Fn() -> bool) -> Option<std::fs::File> {
+        self.lock_named("session.lock", cancelled)
     }
     pub fn installation(&self) -> std::io::Result<Installation> {
         let file = self.dir.join("installation.json");

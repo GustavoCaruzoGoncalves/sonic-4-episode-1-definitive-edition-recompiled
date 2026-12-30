@@ -33,6 +33,7 @@
     <string name="touch_strength">Titreşim gücü</string>
     <string name="touch_off_hint">Dokunmatik kontroller kapalı. Yeniden göstermek için Geri ile menüyü açın ve “Dokunmatik kontroller” seçeneğini seçin.</string>
     <string name="touch_done">Bitti</string>
+    <string name="game_menu">Oyun menüsü</string>
     <string name="game_resume">Oyuna devam et</string>
     <string name="overlay_show">Performans göstergesini göster</string>
     <string name="overlay_hide">Performans göstergesini gizle</string>

@@ -45,7 +45,7 @@ int main(int argc, char** argv)
         nx_touch_input in = { .available = 1, .shoulders = 1, .ms = 1000 };
         nx_touch_update(&in);
         for (int y = 0; y < 720; ++y) for (int x = 0; x < 1280; ++x) { uint8_t* d = screen + (y * 1280 + x) * 3; d[0] = 60; d[1] = (uint8_t)(120 + y / 8); d[2] = 200; }
-        if (codes[i][0] != 'x') { in.fingers = 1; in.finger[0] = (nx_finger){ 1, 50, 80 }; in.ms += 16; nx_touch_update(&in); in.fingers = 0; in.ms += 16; nx_touch_update(&in); }
+        if (codes[i][0] != 'x') nx_touch_open();
         in.ms += 16; nx_touch_update(&in);
         draw();
         snprintf(path, sizeof path, "%s/%s.ppm", argv[1], codes[i]);

@@ -236,6 +236,7 @@ pub extern "C" fn nxl_launcher_main(_dev: c_int) -> c_int {
         }
     };
     let paths = AppPaths::new(AppPaths::default_data_root());
+    switch::choose_user(&paths.config_dir());
     let (config, _) = LauncherConfig::load_or_default(&paths.config_file());
     i18n::set_language(&config.language.unwrap_or_else(i18n::detect_os_language));
 
@@ -309,6 +310,7 @@ pub extern "C" fn nxl_launcher_main(_dev: c_int) -> c_int {
         }
         if requests.restart {
             sonic4_launcher::ui::stage_video::stop(&ctx);
+            switch::keep_user(&paths.config_dir(), true);
             match hand_over(switch::launcher_program(), c"") {
                 Ok(()) => break true,
                 // The new version is in place all the same; it opens next time.
@@ -317,6 +319,7 @@ pub extern "C" fn nxl_launcher_main(_dev: c_int) -> c_int {
         }
         if requests.start_game {
             sonic4_launcher::ui::stage_video::stop(&ctx);
+            switch::keep_user(&paths.config_dir(), false);
             match hand_over(switch::game_program(), c"play restart") {
                 Ok(()) => break true,
                 Err(why) => {

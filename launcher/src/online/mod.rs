@@ -1,6 +1,7 @@
 //! The online platform inside the launcher: one client, its settings and background syncs.
 //! Everything here is optional; without a server or a connection the launcher works as before.
 
+pub mod in_game;
 pub mod technical;
 
 use crate::config::LauncherConfig;
@@ -11,17 +12,21 @@ use crate::ui::online::Screens;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use sonic4_online_client::contracts::api::*;
-use sonic4_online_client::sync::{self, LocalSave, Mode, Outcome};
+use sonic4_online_client::presence::Reporter;
+use sonic4_online_client::profiles::{Profile, Profiles, MAIN};
+use sonic4_online_client::slots::{self, Slots};
+use sonic4_online_client::sync::{LocalSave, Mode, Outcome};
 use sonic4_online_client::task::{Cancel, Task};
-use sonic4_online_client::{cache, files, results, Client, Error};
+use sonic4_online_client::{cache, files, results, trophies, Client, Error};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const SAVE_FOLDER: &str = "dev_hdd0/home/00000001/savedata/NPEB00153_0";
 const SYNC_EVERY: Duration = Duration::from_secs(15 * 60);
 const RETRY_OFFLINE: Duration = Duration::from_secs(90);
+/// The game may change the account or the saved game while it runs.
+const LOOK_EVERY: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -53,24 +58,63 @@ impl Settings {
     }
 }
 
-/// Where the selected installation keeps its save and trophies. None when no game is installed.
+/// Where the selected installation keeps the save and the trophies of whoever plays. None when no
+/// game is installed.
 #[derive(Clone)]
 pub struct GameFiles {
     pub prepared: PathBuf,
-    pub save_dir: PathBuf,
-    pub backups: PathBuf,
+    /// The player's part of the game data: all of it for the first profile.
+    pub user_data: PathBuf,
+    pub slots: Slots,
+}
+
+fn gamedata(config: &LauncherConfig) -> Option<(PathBuf, PathBuf)> {
+    let record = config.installed_games.get(&config.selected_title_id)?;
+    let prepared = PathBuf::from(&record.prepared_dir);
+    // `PS3_GAMEDATA_ROOT` of every runtime (android_sdl_main.cpp, runtime.rs).
+    let root = prepared::state_dir(&prepared).join("gamedata");
+    Some((prepared, root))
 }
 
 impl GameFiles {
-    fn find(config: &LauncherConfig, paths: &AppPaths) -> Option<Self> {
-        let record = config.installed_games.get(&config.selected_title_id)?;
-        let prepared = PathBuf::from(&record.prepared_dir);
-        // `PS3_GAMEDATA_ROOT` of every runtime (android_sdl_main.cpp, runtime.rs).
-        let root = prepared::state_dir(&prepared).join("gamedata");
-        Some(Self { save_dir: root.join(SAVE_FOLDER), backups: paths.backups_dir().join("Online"), prepared })
+    fn find(config: &LauncherConfig, paths: &AppPaths, profiles: &Profiles, profile: &str) -> Option<Self> {
+        let (prepared, root) = gamedata(config)?;
+        Some(Self {
+            prepared,
+            user_data: Profiles::game_data(profile, &root),
+            slots: slots::of(profile, profiles, &root, &paths.backups_dir().join("Online")),
+        })
     }
+    /// The game that is being played, of the player's several.
     pub fn save(&self) -> LocalSave {
-        LocalSave { dir: self.save_dir.clone(), backups: self.backups.clone() }
+        self.slots.save(self.slots.active())
+    }
+}
+
+#[cfg(switch)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Claim {
+    Settled,
+    /// Ask, if there is anything to ask about.
+    Look,
+    Ask,
+}
+
+#[cfg(switch)]
+impl Claim {
+    fn start(profiles: &Profiles) -> Claim {
+        let Some(user) = crate::platform::switch::console_user() else { return Claim::Settled };
+        if profiles.activate_console_user(&user.id).unwrap_or(false) {
+            return Claim::Settled;
+        }
+        let from_before = profiles.unclaimed().is_some();
+        if from_before && user.several {
+            return Claim::Look;
+        }
+        if let Err(e) = profiles.assign_console_user(&user.id, from_before) {
+            eprintln!("[launcher] profile of the console's user: {e}");
+        }
+        Claim::Settled
     }
 }
 
@@ -79,6 +123,10 @@ type Done = Box<dyn FnOnce(&mut Online) + Send>;
 
 pub struct SyncResult {
     outcome: Outcome,
+    /// A new game now has a place of its own beside the old one.
+    moved: bool,
+    /// Achievements from other devices that this one did not have.
+    brought: usize,
     achievements: Option<AchievementList>,
 }
 
@@ -87,7 +135,16 @@ pub struct Online {
     pub settings: Settings,
     settings_file: PathBuf,
     data_dir: PathBuf,
+    pub profiles: Profiles,
+    /// Who plays now.
+    pub profile: Profile,
+    /// Everyone who plays on this device.
+    pub accounts: Vec<Profile>,
+    next_look: Instant,
     pub game: Option<GameFiles>,
+    /// The console's user has not said yet whether the progress from before belongs to them.
+    #[cfg(switch)]
+    pub claim: Claim,
     /// Shared with the sync thread, which must not write while the game runs.
     playing: Arc<AtomicBool>,
 
@@ -111,6 +168,10 @@ pub struct Online {
     pub waiting: Vec<StageResult>,
     next_results: Instant,
 
+    /// Tells friends that the player is around; in the game, the game does.
+    reporter: Reporter,
+    presence: Option<Task<PresenceAnswer>>,
+
     toast: Option<(String, bool)>,
     /// Signed in when last looked at, to notice a session that the server ended.
     was_signed_in: bool,
@@ -122,12 +183,24 @@ impl Online {
         let settings_file = paths.config_dir().join("online.json");
         let settings: Settings = files::read_json(&settings_file).unwrap_or_default();
         let data_dir = paths.config_dir().join("Online");
+        let profiles = Profiles::new(data_dir.clone());
+        #[cfg(switch)]
+        let claim = Claim::start(&profiles);
+        let profile = profiles.active();
         Self {
-            client: Arc::new(connect(&settings, &data_dir)),
+            client: Arc::new(connect(&settings, &profiles.dir(&profile.id))),
+            accounts: profiles.list(),
+            profiles,
+            profile,
+            next_look: Instant::now(),
+            reporter: Reporter::launcher(Instant::now()),
+            presence: None,
             settings,
             settings_file,
             data_dir,
             game: None,
+            #[cfg(switch)]
+            claim,
             playing: Arc::default(),
             action: None,
             failure: None,
@@ -163,8 +236,98 @@ impl Online {
     pub fn use_server(&mut self, address: &str) {
         self.settings.server = address.trim().to_string();
         self.save_settings();
-        self.client = Arc::new(connect(&self.settings, &self.data_dir));
+        self.client = Arc::new(connect(&self.settings, &self.profiles.dir(&self.profile.id)));
         self.reset();
+    }
+
+    // ---- who plays ----
+
+    /// Whose save is on this device, whatever the client is signed in as. True when another
+    /// profile is the active one now.
+    pub fn follow_profile(&mut self) -> bool {
+        self.accounts = self.profiles.list();
+        let now = self.profiles.active();
+        let other = now.id != self.profile.id;
+        let changed = if other {
+            self.client = Arc::new(connect(&self.settings, &self.profiles.dir(&now.id)));
+            true
+        } else {
+            self.client.reload()
+        };
+        self.profile = now;
+        if changed {
+            self.reset();
+            self.was_signed_in = self.signed_in();
+        }
+        other
+    }
+
+    /// Whether that profile can play online without a password.
+    pub fn is_signed_in(&self, profile: &str) -> bool {
+        self.client.server().is_some_and(|s| self.profiles.signed_in(profile, s))
+    }
+
+    /// `mine`: the progress from before the console's users were told apart.
+    #[cfg(switch)]
+    pub fn answer_claim(&mut self, mine: bool) {
+        self.claim = Claim::Settled;
+        if let Some(user) = crate::platform::switch::console_user() {
+            if let Err(e) = self.profiles.assign_console_user(&user.id, mine) {
+                self.toast = Some((e.to_string(), true));
+            }
+        }
+        self.follow_profile();
+    }
+
+    pub fn play_as(&mut self, profile: &str) {
+        if let Err(e) = self.profiles.activate(profile) {
+            self.toast = Some((e.to_string(), true));
+        }
+        self.follow_profile();
+        if !self.signed_in() {
+            let name = self.profile.username.clone();
+            self.screens.account.ask_password_of(name);
+        }
+    }
+
+    pub fn forget_profile(&mut self, profile: &str) {
+        if let Err(e) = self.profiles.remove(profile) {
+            self.toast = Some((e.to_string(), true));
+        }
+        self.follow_profile();
+    }
+
+    /// Another of the player's games, or a new one.
+    pub fn play_slot(&mut self, slot: u8) {
+        let Some(game) = &self.game else { return };
+        if let Err(e) = game.slots.activate(slot) {
+            self.toast = Some((e.to_string(), true));
+        }
+        (self.outcome, self.sync_error) = (None, None);
+        self.next_sync = Instant::now();
+        self.screens.versions = Default::default();
+        self.screens.progress_changed();
+    }
+
+    /// For what a profile other than the active one has to tell the server.
+    pub fn client_of(&self, profile: &str) -> Client {
+        connect(&self.settings, &self.profiles.dir(profile))
+    }
+
+    /// The player changed what friends see, or has a friend now: the server hears of it soon.
+    pub fn friends_may_see_something_else(&mut self) {
+        self.reporter.again(Instant::now());
+    }
+
+    /// The same device for the account, whichever profile it is in.
+    pub fn device(&self) -> Result<DeviceInfo, Error> {
+        let base = Client::new(None, self.profiles.dir(MAIN), "");
+        Ok(DeviceInfo {
+            install_id: base.installation()?.device_id,
+            name: device_name(),
+            platform: platform(),
+            launcher_version: env!("CARGO_PKG_VERSION").into(),
+        })
     }
 
     /// Forgets what is on screen, after the account or the server changed.
@@ -177,6 +340,7 @@ impl Online {
         self.next_results = Instant::now();
         self.unread_count = 0;
         self.was_signed_in = false;
+        self.reporter.again(Instant::now());
         self.next_sync = Instant::now();
         self.next_unread = Instant::now();
     }
@@ -196,9 +360,16 @@ impl Online {
         self.playing.load(Ordering::SeqCst)
     }
 
-    /// What the game needs to register results and fill its own Rankings screen. Empty when
-    /// this build has no server or no library for it: the game is then the offline one.
+    /// What the game needs to register results, fill its own Rankings screen and show the account
+    /// on the title screen. Without the library for it, the game is the offline one.
+    /// The folders of whoever plays are given in any case.
     pub fn game_variables(&self, runtime: Option<&Path>) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        if let Some(game) = &self.game {
+            let save = game.save().dir;
+            let folders = [("PS3_SAVEDATA_ROOT", save.parent().map(Path::to_path_buf)), ("PS3_TROPHY_ROOT", Some(game.user_data.join("trophies")))];
+            out.extend(folders.into_iter().filter_map(|(k, v)| Some((k.to_string(), v?.to_string_lossy().into_owned()))));
+        }
         let library = if cfg!(target_os = "android") {
             Some(PathBuf::from("libsonic4launcher.so"))
         } else if cfg!(switch) {
@@ -210,16 +381,18 @@ impl Online {
                 .or_else(|| Some(runtime?.parent()?.join(name)))
                 .filter(|p| p.is_file())
         };
-        let (Some(library), Some(server)) = (library, self.client.server()) else { return Vec::new() };
-        [
+        let Some(library) = library else { return out };
+        out.extend([
             ("SONIC4_ONLINE_LIB", library.to_string_lossy().into_owned()),
             ("SONIC4_ONLINE_DIR", self.data_dir.to_string_lossy().into_owned()),
-            ("SONIC4_ONLINE_API", server.to_string()),
             ("SONIC4_ONLINE_AUTO", if self.settings.send_results { "1" } else { "0" }.to_string()),
             ("SONIC4_GAME_VERSION", env!("CARGO_PKG_VERSION").to_string()),
+            ("SONIC4_ACCOUNTS_FILE", in_game::file(&self.data_dir).to_string_lossy().into_owned()),
         ]
-        .map(|(k, v)| (k.to_string(), v))
-        .to_vec()
+        .map(|(k, v)| (k.to_string(), v)));
+        // Without a server the title screen still says who plays and has the saved games.
+        out.extend(self.client.server().map(|s| ("SONIC4_ONLINE_API".to_string(), s.to_string())));
+        out
     }
 
     // ---- results ----
@@ -316,19 +489,18 @@ impl Online {
             move || ctx.request_repaint(),
             move |cancel| {
                 let playing = || playing.load(Ordering::SeqCst);
-                let outcome = sync::synchronize(&client, cancel, &game.save(), mode, &playing)?;
-                let data = prepared::state_dir(&game.prepared).join("gamedata");
-                let unlocks = sonic4_online_client::trophies::claims(&data);
+                let (outcome, moved) = game.slots.synchronize(&client, cancel, mode, &playing)?;
                 // The save is what matters; achievements go again next time if this fails.
-                let achievements = client.sync_achievements(cancel, unlocks).ok();
+                let achievements = client.sync_achievements(cancel, trophies::claims(&game.user_data)).ok();
+                let mut brought = 0;
                 if let Some(list) = &achievements {
                     cache::put(&client, cache::Scope::Private, "achievements", list);
-                    // Earned on another device: the game must not give them again. It writes the same file while it runs.
+                    // While it runs the game writes that file, and takes them over itself.
                     if !playing() {
-                        let _ = sonic4_online_client::trophies::bring(&data, list);
+                        brought = trophies::bring(&game.user_data, list).unwrap_or(0);
                     }
                 }
-                Ok(SyncResult { outcome, achievements })
+                Ok(SyncResult { outcome, moved, brought, achievements })
             },
         ));
     }
@@ -339,6 +511,12 @@ impl Online {
             Ok(result) => {
                 if !matches!(result.outcome, Outcome::Conflict { .. }) {
                     self.last_sync = Some(chrono::Local::now());
+                }
+                if result.brought > 0 {
+                    log.info(LogCategory::Launcher, format!("online: {} achievement(s) from other devices", result.brought));
+                }
+                if result.moved {
+                    self.say(t("saves.moved"), false);
                 }
                 match &result.outcome {
                     Outcome::Uploaded(v) => log.info(LogCategory::Launcher, format!("online: save uploaded as revision {}", v.revision)),
@@ -372,7 +550,25 @@ impl Online {
 
     pub fn tick(&mut self, ctx: &egui::Context, config: &LauncherConfig, paths: &AppPaths, running: bool, log: &AppLogger) {
         let was_running = self.playing.swap(running, Ordering::SeqCst);
-        self.game = GameFiles::find(config, paths);
+        let now = Instant::now();
+        if (running && now >= self.next_look) || was_running != running {
+            self.next_look = now + LOOK_EVERY;
+            if !self.busy() {
+                self.follow_profile();
+            }
+        }
+        self.game = GameFiles::find(config, paths, &self.profiles, &self.profile.id);
+        #[cfg(switch)]
+        match self.claim {
+            Claim::Settled => {}
+            Claim::Ask => return,
+            // Nothing to ask about without any progress.
+            Claim::Look if self.profile.user_id.is_some() || self.game.as_ref().is_some_and(|g| g.save().exists()) => {
+                self.claim = Claim::Ask;
+                return;
+            }
+            Claim::Look => self.answer_claim(true),
+        }
 
         if let Some(result) = self.action.as_ref().and_then(|(_, task)| task.poll()) {
             let place = self.action.take().map(|(p, _)| p).unwrap_or_default();
@@ -403,8 +599,23 @@ impl Online {
             return;
         }
 
-        let now = Instant::now();
+        if self.presence.as_ref().is_some_and(|t| match t.poll() {
+            Some(answer) => {
+                self.reporter.sent(answer.ok().map(|a| a.shared), now);
+                true
+            }
+            None => false,
+        }) {
+            self.presence = None;
+        }
+        if !running && self.presence.is_none() {
+            if let Some(update) = self.reporter.due(now) {
+                let client = self.client.clone();
+                self.presence = Some(Task::spawn(|| {}, move |c| client.send_presence(c, &update)));
+            }
+        }
         if was_running && !running {
+            self.reporter.again(now);
             self.next_sync = now + Duration::from_secs(1); // the game may still be writing
             self.next_results = now + Duration::from_secs(1);
             // It may have registered results itself.

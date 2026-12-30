@@ -4,9 +4,9 @@
 //! environment described in `docs/global-localization/CONTRACT.md`, which the
 //! runtime reads once at start-up on every platform.
 
-mod amb;
+pub mod amb;
 pub mod catalog;
-mod cpk;
+pub mod cpk;
 pub mod dds;
 pub mod glyphs;
 mod layla;

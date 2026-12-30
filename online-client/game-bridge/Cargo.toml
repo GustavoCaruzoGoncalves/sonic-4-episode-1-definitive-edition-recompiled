@@ -13,6 +13,13 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 sonic4-online-client = { path = ".." }
-
-[dev-dependencies]
+sonic4-l10n = { path = "../../l10n" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# cargo test: the pages of the panel as pictures.
+[dev-dependencies]
+png = "0.18"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(switch)"] }

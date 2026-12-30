@@ -27,6 +27,8 @@ pub mod perf_overlay;
 pub mod pipeline;
 pub mod platform;
 #[cfg(not(any(target_os = "android", switch)))]
+pub mod quick_menu;
+#[cfg(not(any(target_os = "android", switch)))]
 pub mod recomp_cli;
 pub mod retroachievements;
 pub mod runtime;

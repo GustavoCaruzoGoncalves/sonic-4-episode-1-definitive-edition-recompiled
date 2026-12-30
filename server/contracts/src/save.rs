@@ -110,6 +110,43 @@ impl SaveSummary {
             .filter(|a| !a.sonic.is_empty() || !a.super_sonic.is_empty())
             .count()
     }
+    /// The best of two games of the same player.
+    pub fn join(&mut self, other: &SaveSummary) {
+        fn better(a: &mut StageRecord, b: &StageRecord) {
+            a.score = a.score.max(b.score);
+            a.time_frames = a.time_frames.into_iter().chain(b.time_frames).min();
+        }
+        self.lives = self.lives.max(other.lives);
+        self.enemies_defeated = self.enemies_defeated.max(other.enemies_defeated);
+        self.emeralds
+            .resize(self.emeralds.len().max(other.emeralds.len()), false);
+        for (a, b) in self.emeralds.iter_mut().zip(&other.emeralds) {
+            *a |= b;
+        }
+        self.acts
+            .resize(self.acts.len().max(other.acts.len()), ActRecord::default());
+        for (a, b) in self.acts.iter_mut().zip(&other.acts) {
+            better(&mut a.sonic, &b.sonic);
+            better(&mut a.super_sonic, &b.super_sonic);
+        }
+        let stages = self.special_stages.len().max(other.special_stages.len());
+        self.special_stages.resize(stages, StageRecord::default());
+        for (a, b) in self.special_stages.iter_mut().zip(&other.special_stages) {
+            better(a, b);
+        }
+    }
+    /// Whether everything `other` has reached is reached here too. A game started anew does not
+    /// cover the one before it.
+    pub fn covers(&self, other: &SaveSummary) -> bool {
+        let mut both = self.clone();
+        both.join(other);
+        (both.emeralds, both.acts, both.special_stages)
+            == (
+                self.emeralds.clone(),
+                self.acts.clone(),
+                self.special_stages.clone(),
+            )
+    }
     /// Sum of the best score of each act and special stage.
     pub fn total_score(&self) -> u64 {
         let acts = self

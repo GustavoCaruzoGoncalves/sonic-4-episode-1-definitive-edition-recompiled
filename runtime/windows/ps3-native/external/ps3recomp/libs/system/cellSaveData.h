@@ -354,6 +354,9 @@ s32 cellSaveDataUserAutoLoad(u32 version, u32 userId, const char* dirName,
                              CellSaveDataStatCallback funcStat,
                              CellSaveDataFileCallback funcFile, u32 container);
 
+/* See the comment at its definition. */
+void savedata_switch_root(const char* path);
+
 #ifdef __cplusplus
 }
 #endif

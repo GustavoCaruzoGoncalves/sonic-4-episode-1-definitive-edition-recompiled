@@ -38,5 +38,9 @@ pub fn get<T: DeserializeOwned>(client: &Client, scope: Scope, name: &str) -> Op
 }
 
 pub(crate) fn clear_private(client: &Client) {
-    let _ = std::fs::remove_dir_all(client.data_dir().join("cache").join("account"));
+    clear_private_in(client.data_dir());
+}
+
+pub(crate) fn clear_private_in(dir: &std::path::Path) {
+    let _ = std::fs::remove_dir_all(dir.join("cache").join("account"));
 }

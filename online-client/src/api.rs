@@ -15,6 +15,16 @@ fn call<'a>(method: &'static str, path: &'a str, query: Query, body: Option<Vec<
     Call { method, path, query, body, repeatable: method != "POST" }
 }
 
+/// Only what a username can have, so it cannot change the address.
+fn name(username: &str) -> String {
+    username.chars().filter(|c| c.is_ascii_alphanumeric() || "_-".contains(*c)).collect()
+}
+
+/// Left out for the first game, as servers and launchers before there were several expect.
+fn slot_of(slot: u8) -> Vec<(&'static str, String)> {
+    if slot == 0 { vec![] } else { vec![("slot", slot.to_string())] }
+}
+
 impl Client {
     fn signed<T: DeserializeOwned>(&self, cancel: &Cancel, call: Call) -> Result<T, Error> {
         parse(&self.send_signed(call, cancel)?)
@@ -29,15 +39,23 @@ impl Client {
         self.open(cancel, call("POST", "/auth/register", vec![], Some(to_body(req)?)))
     }
 
-    pub fn login(&self, cancel: &Cancel, login: &str, password: &str, device: DeviceInfo) -> Result<Me, Error> {
+    /// Signs in without keeping the session: see [`crate::profiles::Profiles::sign_in`].
+    pub(crate) fn authenticate(&self, cancel: &Cancel, login: &str, password: &str, device: DeviceInfo) -> Result<Session, Error> {
         let server = self.server().ok_or(Error::NotConfigured)?.to_string();
         let req = LoginRequest { login: login.trim().into(), password: password.into(), device };
-        let answer: LoginResponse = self.open(cancel, call("POST", "/auth/login", vec![], Some(to_body(&req)?)))?;
-        if self.session().is_some_and(|old| old.user.id != answer.user.id) {
+        // Without the token of whoever is signed in now.
+        let answer: LoginResponse = parse(&self.send_anonymous(call("POST", "/auth/login", vec![], Some(to_body(&req)?)), cancel)?)?;
+        Ok(Session { server, tokens: answer.tokens, user: answer.user })
+    }
+
+    pub fn login(&self, cancel: &Cancel, login: &str, password: &str, device: DeviceInfo) -> Result<Me, Error> {
+        let session = self.authenticate(cancel, login, password, device)?;
+        let user = session.user.clone();
+        if self.session().is_some_and(|old| old.user.id != user.id) {
             self.forget_session();
         }
-        self.set_session(Session { server, tokens: answer.tokens, user: answer.user.clone() })?;
-        Ok(answer.user)
+        self.set_session(session)?;
+        Ok(user)
     }
 
     /// Ends the session here even when the server cannot be told.
@@ -109,8 +127,7 @@ impl Client {
     }
 
     pub fn profile(&self, cancel: &Cancel, username: &str) -> Result<PublicProfile, Error> {
-        let username: String = username.chars().filter(|c| c.is_ascii_alphanumeric() || "_-".contains(*c)).collect();
-        self.open(cancel, call("GET", &format!("/profiles/{username}"), vec![], None))
+        self.open(cancel, call("GET", &format!("/profiles/{}", name(username)), vec![], None))
     }
 
     pub fn devices(&self, cancel: &Cancel) -> Result<Vec<Device>, Error> {
@@ -142,29 +159,42 @@ impl Client {
         self.signed(cancel, call("GET", &format!("/game/{GAME_SLUG}/stats"), vec![], None))
     }
 
-    pub fn save_head(&self, cancel: &Cancel) -> Result<SaveHead, Error> {
-        self.signed(cancel, call("GET", &format!("/saves/{GAME_SLUG}"), vec![], None))
+    pub fn save_head(&self, cancel: &Cancel, slot: u8) -> Result<SaveHead, Error> {
+        self.signed(cancel, call("GET", &format!("/saves/{GAME_SLUG}"), slot_of(slot), None))
     }
 
-    pub fn save_versions(&self, cancel: &Cancel, page: u64) -> Result<Page<SaveVersion>, Error> {
-        self.signed(cancel, call("GET", &format!("/saves/{GAME_SLUG}/versions"), vec![("page", page.to_string())], None))
+    /// The games in progress. None: this server knows only one.
+    pub fn save_slots(&self, cancel: &Cancel) -> Result<Option<SaveSlots>, Error> {
+        match self.signed(cancel, call("GET", &format!("/saves/{GAME_SLUG}/slots"), vec![], None)) {
+            Err(Error::Refused { status: 404 | 405, .. }) => Ok(None),
+            other => other.map(Some),
+        }
     }
 
-    pub fn save_content(&self, cancel: &Cancel, revision: i64) -> Result<SaveContent, Error> {
-        self.signed(cancel, call("GET", &format!("/saves/{GAME_SLUG}/versions/{revision}"), vec![], None))
+    pub fn save_versions(&self, cancel: &Cancel, slot: u8, page: u64) -> Result<Page<SaveVersion>, Error> {
+        self.signed(cancel, call("GET", &format!("/saves/{GAME_SLUG}/versions"), [slot_of(slot), vec![("page", page.to_string())]].concat(), None))
+    }
+
+    pub fn save_content(&self, cancel: &Cancel, slot: u8, revision: i64) -> Result<SaveContent, Error> {
+        self.signed(cancel, call("GET", &format!("/saves/{GAME_SLUG}/versions/{revision}"), slot_of(slot), None))
     }
 
     /// Repeating it is safe: the server recognises content it already has.
-    pub fn upload_save(&self, cancel: &Cancel, req: &UploadSaveRequest) -> Result<SaveVersion, Error> {
-        self.signed(cancel, Call { repeatable: true, ..call("POST", &format!("/saves/{GAME_SLUG}/versions"), vec![], Some(to_body(req)?)) })
+    pub fn upload_save(&self, cancel: &Cancel, slot: u8, req: &UploadSaveRequest) -> Result<SaveVersion, Error> {
+        self.signed(cancel, Call { repeatable: true, ..call("POST", &format!("/saves/{GAME_SLUG}/versions"), slot_of(slot), Some(to_body(req)?)) })
     }
 
     /// Puts an old revision back on top, as a new revision.
-    pub fn restore_save(&self, cancel: &Cancel, revision: i64, base_revision: i64) -> Result<SaveVersion, Error> {
-        self.signed(cancel, call("POST", &format!("/saves/{GAME_SLUG}/versions/{revision}/restore"), vec![], Some(to_body(&RestoreSaveRequest { base_revision })?)))
+    pub fn restore_save(&self, cancel: &Cancel, slot: u8, revision: i64, base_revision: i64) -> Result<SaveVersion, Error> {
+        self.signed(cancel, call("POST", &format!("/saves/{GAME_SLUG}/versions/{revision}/restore"), slot_of(slot), Some(to_body(&RestoreSaveRequest { base_revision })?)))
     }
 
     /// Deletes every online version. Local files are not touched.
+    /// Every version of one game; the others stay.
+    pub fn delete_slot(&self, cancel: &Cancel, slot: u8) -> Result<(), Error> {
+        self.signed(cancel, call("DELETE", &format!("/saves/{GAME_SLUG}"), vec![("slot", slot.to_string())], None))
+    }
+
     pub fn delete_saves(&self, cancel: &Cancel) -> Result<(), Error> {
         self.signed(cancel, call("DELETE", &format!("/saves/{GAME_SLUG}"), vec![], None))
     }
@@ -202,8 +232,7 @@ impl Client {
 
     /// None when the player keeps them private.
     pub fn player_rankings(&self, cancel: &Cancel, username: &str) -> Result<Option<PlayerRankings>, Error> {
-        let username: String = username.chars().filter(|c| c.is_ascii_alphanumeric() || "_-".contains(*c)).collect();
-        match self.open(cancel, call("GET", &format!("/rankings/{GAME_SLUG}/players/{username}"), vec![], None)) {
+        match self.open(cancel, call("GET", &format!("/rankings/{GAME_SLUG}/players/{}", name(username)), vec![], None)) {
             Err(Error::Refused { status: 404, .. }) => Ok(None),
             other => other.map(Some),
         }
@@ -212,6 +241,46 @@ impl Client {
     /// Deletes the player's results and leaves every board.
     pub fn delete_results(&self, cancel: &Cancel) -> Result<(), Error> {
         self.signed(cancel, call("DELETE", &format!("/rankings/{GAME_SLUG}/mine"), vec![], None))
+    }
+
+    /// The board with only the player and their friends, each with the place on the whole board.
+    pub fn friends_ranking(&self, cancel: &Cancel, board: u16) -> Result<Ranking, Error> {
+        self.signed(cancel, call("GET", &format!("/rankings/{GAME_SLUG}/boards/{board}/friends"), vec![], None))
+    }
+
+    pub fn friends(&self, cancel: &Cancel) -> Result<FriendList, Error> {
+        self.signed(cancel, call("GET", "/friends", vec![], None))
+    }
+
+    /// Asks for a friendship, or accepts the one the other player asked for.
+    pub fn ask_friend(&self, cancel: &Cancel, username: &str) -> Result<FriendRequestAnswer, Error> {
+        self.signed(cancel, Call { repeatable: true, ..call("POST", "/friends/requests", vec![], Some(to_body(&FriendRequest { username: username.trim().into() })?)) })
+    }
+
+    pub fn accept_friend(&self, cancel: &Cancel, username: &str) -> Result<(), Error> {
+        self.signed(cancel, Call { repeatable: true, ..call("POST", &format!("/friends/requests/{}/accept", name(username)), vec![], None) })
+    }
+
+    /// Declines a request, or takes back one's own.
+    pub fn dismiss_request(&self, cancel: &Cancel, username: &str) -> Result<(), Error> {
+        self.signed(cancel, call("DELETE", &format!("/friends/requests/{}", name(username)), vec![], None))
+    }
+
+    pub fn remove_friend(&self, cancel: &Cancel, username: &str) -> Result<(), Error> {
+        self.signed(cancel, call("DELETE", &format!("/friends/by-name/{}", name(username)), vec![], None))
+    }
+
+    /// Also ends a friendship or a request.
+    pub fn block_player(&self, cancel: &Cancel, username: &str, block: bool) -> Result<(), Error> {
+        self.signed(cancel, call(if block { "PUT" } else { "DELETE" }, &format!("/friends/blocks/{}", name(username)), vec![], None))
+    }
+
+    pub fn save_friend_settings(&self, cancel: &Cancel, settings: &FriendSettings) -> Result<FriendSettings, Error> {
+        self.signed(cancel, call("PUT", "/friends/settings", vec![], Some(to_body(settings)?)))
+    }
+
+    pub fn send_presence(&self, cancel: &Cancel, update: &PresenceUpdate) -> Result<PresenceAnswer, Error> {
+        self.signed(cancel, Call { repeatable: false, ..call("PUT", "/presence", vec![], Some(to_body(update)?)) })
     }
 
     pub fn review_stats(&self, cancel: &Cancel) -> Result<ReviewStats, Error> {

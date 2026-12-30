@@ -170,6 +170,12 @@ s32 sceNpTrophyGetGameProgress(SceNpTrophyContext context,
 /* Set the trophy storage directory (defaults to "gamedata/trophies") */
 void sceNpTrophySetStoragePath(const char* path);
 
+/* For a port with several players on one device, from the thread that runs the title.
+ * Another folder: what is unlocked is read again from there. */
+void np_trophy_switch_storage(const char* path);
+/* Unlocked before, on another device: kept without a notice. 1 when it was new here. */
+int  np_trophy_adopt(int id, uint64_t unix_time);
+
 #ifdef __cplusplus
 }
 #endif

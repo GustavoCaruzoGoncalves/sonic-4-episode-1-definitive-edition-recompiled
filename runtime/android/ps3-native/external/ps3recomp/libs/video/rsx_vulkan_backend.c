@@ -84,6 +84,7 @@
 #endif
 #include "rsx_vk_thread.h"
 #include "perf_overlay_host.h"
+#include "online_text_host.h"
 #include "perf_overlay_vk.h"
 #include "graphics_settings.h"
 #ifdef PS3RECOMP_AUTO_GRAPHICS          /* not on the Switch */
@@ -2520,6 +2521,7 @@ static void vk_window_set_fullscreen(int on)
 
 static LRESULT CALLBACK vk_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
+    if (online_text_win32(msg, wp)) return 0;
     switch (msg) {
     case WM_CLOSE:
         s_vk.window_closed = 1;
@@ -9503,6 +9505,7 @@ int rsx_vulkan_backend_pump_messages(void)
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) quit = 1;
+        else if (online_text_sdl_event(&e)) continue;
         else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) quit = 1;
         else if (e.type == SDL_KEYDOWN && perf_overlay_sdl_event(&e)) continue;
         else if (e.type == SDL_APP_DIDENTERFOREGROUND || e.type == SDL_APP_DIDENTERBACKGROUND)

@@ -26,6 +26,32 @@ int  online_board(uint32_t board, uint32_t super_flag, s4on_result* out);
 /* Installs the service when the launcher named a library and a server. */
 void online_ranking_install(void);
 void online_ranking_act_end(const online_act_end* end);
+/* The stage on the screen as the rankings count it, or -1 (guest_hooks.cpp). Any thread. */
+int  online_stage_now(void);
+extern volatile int online_at_title;
+
+/* The accounts panel of the library, for title_hooks.cpp. NULL until everything is loaded, and
+ * for good when the launcher described no panel. */
+typedef struct {
+    uint32_t (*profile)(char*, uint32_t);
+    int  (*save_path)(char*, uint32_t);
+    int  (*unlocked)(uint32_t, uint32_t*, uint64_t*);
+    void (*panel_start)(const char*);
+    void (*panel_open)(uint32_t);
+    void (*panel_key)(uint32_t);
+    void (*panel_text)(const char*);
+    int  (*panel_field)(char*, char*, uint32_t);
+    uint32_t (*panel_state)(void);
+    void (*panel_icon)(uint32_t, const uint8_t*);
+    uint32_t (*badge_width)(void);
+    int  (*sheet)(uint32_t*);
+} online_panel_api;
+const online_panel_api* online_panel(void);
+/* From the thread of the game, before it hands out achievements (title_hooks.cpp). */
+void online_adopt_achievements(void);
+/* From the window: a key as text ("\b", "\n" and "\x1b" too). 1 when the panel took it. */
+int  online_panel_types(void);
+int  online_panel_typed(const char* utf8);
 
 #ifdef __cplusplus
 }

@@ -2,7 +2,7 @@
 //! state of everything with one. The home page shows the short form of both.
 
 use super::widgets::*;
-use super::{account, connection_color, discord, progress, Section};
+use super::{account, connection_color, discord, friends, progress, Section};
 use crate::app::LauncherApp;
 use crate::i18n::{t, tf};
 use crate::online::Online;
@@ -59,7 +59,12 @@ pub fn who(ui: &mut Ui, o: &Online, size: f32) -> bool {
         let open = shell::avatar(ui, &me.profile.display_name, size, None).clicked();
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            let name = RichText::new(&me.profile.display_name).size(size * 0.38).family(theme::bold());
+            // On the console the user has a name of their own; the account's follows below.
+            #[cfg(switch)]
+            let shown = crate::platform::switch::console_user().map_or(&me.profile.display_name, |u| &u.name);
+            #[cfg(not(switch))]
+            let shown = &me.profile.display_name;
+            let name = RichText::new(shown).size(size * 0.38).family(theme::bold());
             ui.add(egui::Label::new(name).truncate());
             dot_line(ui, connection_color(o), &format!("@{} · {}", me.username, connection_text(o)));
         });
@@ -78,9 +83,10 @@ pub fn sync_line(ui: &mut Ui, o: &mut Online) {
         (icons::CLOUD_OFF, theme::WARN_AMBER, super::error_text(e))
     } else {
         match &o.outcome {
-            Some(Outcome::Conflict { .. }) => (icons::CIRCLE_ALERT, theme::WARN_AMBER, t("online.sync.conflict")),
+            Some(Outcome::Conflict { .. } | Outcome::StartedAnew { .. }) => (icons::CIRCLE_ALERT, theme::WARN_AMBER, t("online.sync.conflict")),
             Some(Outcome::ClearedOnline) => (icons::CLOUD_OFF, theme::WARN_AMBER, t("online.sync.cleared")),
             Some(Outcome::InSync(_) | Outcome::Uploaded(_) | Outcome::Downloaded(_)) => (icons::CHECK, theme::EMERALD_OK, t("online.sync.done")),
+            Some(Outcome::NothingToSync) if !o.is_playing() => (icons::CLOUD, theme::TEXT_SECONDARY, t("online.sync.no_save")),
             _ if o.is_playing() => (icons::CLOUD, theme::TEXT_SECONDARY, t("online.sync.playing")),
             _ => (icons::CLOUD, theme::TEXT_SECONDARY, t("online.sync.pending")),
         }
@@ -158,6 +164,10 @@ pub fn home_panel(app: &mut LauncherApp, ui: &mut Ui) {
                 open = Some(Section::Progress);
             }
             achievements_line(ui, o);
+            // Who is around now; the whole list is on its own page.
+            if friends::short(ui, o, 3, true) {
+                open = Some(Section::Friends);
+            }
             if o.unread_count > 0 {
                 ui.horizontal(|ui| {
                     icons::show(ui, icons::BELL, 18.0, theme::RING_GOLD);
@@ -217,6 +227,9 @@ fn invitation(app: &mut LauncherApp, ui: &mut Ui) {
             ui.add_space(4.0);
         } else {
             account::entry_card(ui, &mut app.online);
+            if app.online.accounts.len() > 1 {
+                account::accounts_card(ui, &mut app.online);
+            }
         }
     });
 }
@@ -232,6 +245,12 @@ pub fn render(app: &mut LauncherApp, ui: &mut Ui) {
     let o = &mut app.online;
     layout::columns(ui, 2, |i, ui| {
         if i == 1 {
+            card(ui, |ui| {
+                heading(ui, &t("friends.title"));
+                if friends::short(ui, o, 4, false) | theme::link(ui, &t("friends.add")).clicked() {
+                    o.screens.open(Section::Friends);
+                }
+            });
             card(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 heading(ui, &t("online.tab.achievements"));

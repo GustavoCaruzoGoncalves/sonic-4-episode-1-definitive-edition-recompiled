@@ -60,6 +60,11 @@ static void trophy_adopt_gamedata_root(void)
     static int s_done = 0;
     if (s_done || s_storage_path_set) return;
     s_done = 1;
+    const char* own = getenv("PS3_TROPHY_ROOT");
+    if (own && *own) {
+        snprintf(s_storage_path, sizeof(s_storage_path), "%s", own);
+        return;
+    }
     const char* env = getenv("PS3_GAMEDATA_ROOT");
     if (env && *env)
         snprintf(s_storage_path, sizeof(s_storage_path), "%s/trophies", env);
@@ -314,6 +319,36 @@ void sceNpTrophySetStoragePath(const char* path)
         s_storage_path[sizeof(s_storage_path) - 1] = '\0';
         s_storage_path_set = 1;
     }
+}
+
+void np_trophy_switch_storage(const char* path)
+{
+    trophy_adopt_gamedata_root();
+    if (!strcmp(path, s_storage_path)) return;
+    snprintf(s_storage_path, sizeof(s_storage_path), "%s", path);
+    s_storage_path_set = 1;
+    for (int i = 1; i <= SCE_NP_TROPHY_MAX_CONTEXTS; i++) {
+        TrophyContext* ctx = &s_contexts[i];
+        if (!ctx->in_use || !ctx->registered) continue;
+        memset(ctx->unlocked, 0, sizeof ctx->unlocked);
+        memset(ctx->unlock_time, 0, sizeof ctx->unlock_time);
+        trophy_load(ctx);
+        if (!trophy_installed(ctx)) trophy_save(ctx);
+    }
+}
+
+int np_trophy_adopt(int id, uint64_t unix_time)
+{
+    int news = 0;
+    for (int i = 1; i <= SCE_NP_TROPHY_MAX_CONTEXTS; i++) {
+        TrophyContext* ctx = &s_contexts[i];
+        if (!ctx->in_use || !ctx->registered || id < 0 || (u32)id >= ctx->total_trophies || ctx->unlocked[id]) continue;
+        ctx->unlocked[id] = 1;
+        ctx->unlock_time[id] = unix_time;
+        trophy_save(ctx);
+        news = 1;
+    }
+    return news;
 }
 
 static void trophy_load_pack(void);

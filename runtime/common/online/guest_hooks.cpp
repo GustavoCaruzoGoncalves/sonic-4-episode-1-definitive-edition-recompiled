@@ -30,9 +30,29 @@ uint32_t record_tag()
     return kind <= 2u ? kind : 3u;
 }
 
+constexpr uint32_t STAGE_ID = GAME_STATE + 0x18;
+
 struct Install { Install() { online_ranking_install(); } } install;
 
 }  // namespace
+
+extern "C" { extern volatile unsigned sonic4_stage_steps; }   /* ultrawide/guest_hooks.cpp */
+
+volatile int online_at_title;                       /* set by the title, title_hooks.cpp */
+
+/* The stage counts as being played until it has stood still for two minutes: a pause. */
+int online_stage_now(void)
+{
+    static unsigned steps;
+    static int still = 1000;
+    const unsigned now = sonic4_stage_steps;
+    if (online_at_title) { online_at_title = 0; steps = now; still = 1000; }
+    if (now != steps) { steps = now; still = 0; }
+    else if (still < 1000) still++;
+    if (still > 120) return -1;
+    const uint32_t id = vm_read16(STAGE_ID);
+    return id < 16 ? (int)id : id <= 20 ? 16 : id <= 27 ? (int)id - 4 : -1;
+}
 
 SONIC4_UW_HOOK(000B3EB8)
 {
@@ -52,6 +72,7 @@ SONIC4_UW_HOOK(000B3EB8)
 #ifdef SONIC4_ABILITIES
     end.abilities = (uint32_t)sonic4_abilities_used() & 3u;
 #endif
+    online_adopt_achievements();
     original(ctx);
     online_ranking_act_end(&end);
 }

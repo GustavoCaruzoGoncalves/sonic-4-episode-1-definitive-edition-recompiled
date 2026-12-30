@@ -264,12 +264,20 @@ pub fn segments<T: PartialEq + Copy>(ui: &mut Ui, current: &mut T, options: &[(T
 pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, current: Option<T>, options: &[(T, String, u64)]) -> Option<T> {
     let mut picked = None;
     let compact = is_compact(ui);
+    let name = |label: &str, count: u64| if count > 0 { format!("{label}  {count}") } else { label.to_string() };
+    // Closer together before the last one drops to a line of its own.
+    let font = egui::FontId::new(14.0, theme::bold());
+    let words: f32 = options.iter().map(|(_, l, n)| ui.painter().layout_no_wrap(name(l, *n), font.clone(), theme::TEXT_PRIMARY).size().x).sum();
+    let pad = ui.spacing().button_padding.x;
+    let room = (ui.available_width() - words) / options.len().max(1) as f32 / 2.0 - 2.5;
+    let pad = if compact || room >= pad { pad } else { room.max(5.0) };
     let mut row = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
+        ui.spacing_mut().button_padding.x = pad;
         for (value, label, count) in options {
             let active = current == Some(*value);
             let color = if active { theme::TEXT_PRIMARY } else { theme::TEXT_SECONDARY };
-            let text = if *count > 0 { format!("{label}  {count}") } else { label.clone() };
+            let text = name(label, *count);
             let button = egui::Button::new(RichText::new(text).size(14.0).family(theme::bold()).color(color))
                 .fill(egui::Color32::TRANSPARENT)
                 .frame_when_inactive(false)
@@ -277,7 +285,7 @@ pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, current: Option<T>, options: &[(T,
             let response = ui.add(button);
             if active {
                 let r = response.rect;
-                let line = egui::Rect::from_min_max(egui::pos2(r.left() + 12.0, r.bottom() - 3.0), egui::pos2(r.right() - 12.0, r.bottom()));
+                let line = egui::Rect::from_min_max(egui::pos2(r.left() + pad, r.bottom() - 3.0), egui::pos2(r.right() - pad, r.bottom()));
                 ui.painter().rect_filled(line, 2, theme::RING_GOLD);
             }
             if response.clicked() {

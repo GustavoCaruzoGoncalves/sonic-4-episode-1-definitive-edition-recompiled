@@ -6,6 +6,8 @@
 #include "nx_pads.h"
 #include "nx_motion.h"
 #include "pad_text.h"
+#include "nx_quick_menu.h"
+#include "quick_menu.h"
 #include "press_latch.h"
 #include "perf_overlay.h"
 #include "glyph_pad_map.h"
@@ -156,6 +158,7 @@ static void two_finger_taps(const nx_touch_input& in, const nx_touch_output& out
 }
 
 // ---- controllers ---------------------------------------------------------------------
+extern "C" void ps3_host_quit(const char* why);                 // cellSysutil.c
 extern "C" volatile unsigned nx_stage_steps;                    // bench/rsx_count_backend.c
 enum : unsigned { SELECT = 1u << 0, START = 1u << 3 };
 static void load_pads()
@@ -215,7 +218,11 @@ static unsigned keyboard()
         {HidKeyboardKey_Q, 0x400},       {HidKeyboardKey_W, 0x800},         {HidKeyboardKey_D1, 0x100},       {HidKeyboardKey_D2, 0x200},
         {HidKeyboardKey_Return, START},  {HidKeyboardKey_Tab, SELECT}};
     HidKeyboardState k = {};
-    if (!hidGetKeyboardStates(&k, 1) || !(k.keys[0] | k.keys[1]) || getenv("PAD_NO_KEYBOARD")) return 0;
+    static bool escape;
+    if (!hidGetKeyboardStates(&k, 1) || !(k.keys[0] | k.keys[1]) || getenv("PAD_NO_KEYBOARD")) { escape = false; return 0; }
+    const bool esc = hidKeyboardStateGetKey(&k, HidKeyboardKey_Escape);
+    if (esc && !escape && !pad_menu_is_open()) quick_menu_toggle();
+    escape = esc;
     unsigned out = 0;
     for (const auto& m : map) if (hidKeyboardStateGetKey(&k, (HidKeyboardKey)m.key)) out |= m.button;
     static bool said;
@@ -223,10 +230,10 @@ static unsigned keyboard()
     return out;
 }
 // Everything of the controllers: who plays, its table, and the options on top of the game.
-static held controllers(bool focus, const nx_finger* finger, int fingers, bool docked, u64 now, int* pulse)
+static held controllers(bool focus, const nx_finger* finger, int fingers, bool docked, unsigned keys, u64 now, int* pulse)
 {
-    static constexpr u64 HOLD = 600000000, SHORT = 120000000;
-    static u64 since, stage_seen, press_until, try_at;
+    static constexpr u64 SHORT = 120000000;
+    static u64 stage_seen, press_until, try_at;
     static int tries;                                           // left to pause a stage that is running
     static unsigned stage;
     static bool let_go;                                         // what closed the options is not also the game's
@@ -248,7 +255,7 @@ static held controllers(bool focus, const nx_finger* finger, int fingers, bool d
     else if (did & NX_PADS_NEW) pad_menu_notice(pad_text[T_KIND + s_pads.pad[s_pads.active].kind], ms + 2000);
     const pad_view* v = s_pads.active >= 0 ? &s_pads.pad[s_pads.active] : nullptr;
     nx_motion_read(&s_pads, v && s_config.kind[v->kind].vertical, focus, ms);
-    if (!focus) { since = 0; return out; }
+    if (!focus) return out;
 
     pad_out mapped = {0, 128, 128, 0, 0};
     if (v) {
@@ -256,11 +263,20 @@ static held controllers(bool focus, const nx_finger* finger, int fingers, bool d
         pad_turn(&s_config.kind[v->kind], v->kind, &raw);
         pad_apply(&s_config.kind[v->kind], &raw, &mapped);
     }
-    bool open = nx_touch_wants_pads();
-    if (!mapped.menu) since = 0;
-    else if (!since) since = now;
-    else if (now - since >= HOLD && !pad_menu_is_open()) open = true;
-    if (open && !pad_menu_is_open()) { pause(250000000); pad_menu_open(); since = now; fprintf(stderr, "[switch-pads] options opened\n"); }
+    // The quick menu: + and -, the HUD button of the touch controls, or Esc.
+    static bool shortcut;                                       // it closed the options: not a new one until let go
+    shortcut = mapped.menu && (shortcut || pad_menu_is_open());
+    if (nx_touch_wants_menu() && !pad_menu_is_open()) quick_menu_toggle();
+    unsigned held_keys = v ? pad_menu_keys(&s_config, v) : 0;
+    held_keys |= keys | (mapped.buttons & START);
+    const int chosen = pad_menu_is_open() ? QM_NONE : quick_menu_update(held_keys, mapped.menu && !shortcut, nx_stage_steps, ms);
+    nx_quick_menu(finger, fingers, docked, perf_overlay_enabled());
+    if (chosen) fprintf(stderr, "[switch-menu] chosen: %d\n", chosen);
+    if (chosen == QM_OVERLAY) perf_overlay_toggle();
+    if (chosen == QM_TOUCH) nx_touch_open();
+    if (chosen == QM_LAUNCHER) ps3_host_quit("back to the launcher");
+    bool open = nx_touch_wants_pads() || chosen == QM_CONTROLLERS;
+    if (open && !pad_menu_is_open()) { pause(250000000); pad_menu_open(); fprintf(stderr, "[switch-pads] options opened\n"); }
     if (pad_menu_is_open()) {
         pad_menu_input in = {s_pads.pad, s_pads.count, s_pads.active, finger, fingers, docked, ms};
         const int r = pad_menu_update(&s_config, &in);
@@ -270,12 +286,12 @@ static held controllers(bool focus, const nx_finger* finger, int fingers, bool d
     } else {
         save_pads(now, false, false);
         if (let_go && !mapped.buttons && !mapped.moved && !mapped.menu) let_go = false;
-        if (!let_go) {
+        if (!let_go && !quick_menu_blocks()) {
             out.buttons = mapped.buttons; out.lx = mapped.lx; out.ly = mapped.ly; out.moved = mapped.moved;
         }
     }
     pad_menu_tick(ms);
-    if (now < press_until) out.buttons |= START;
+    if (now < press_until || quick_menu_pressing()) out.buttons |= START;
     return out;
 }
 
@@ -330,11 +346,11 @@ void nx_input_update(void)
         }
     }
     if (!focus || docked) in.fingers = 0;
-    if (s_play) pad = controllers(focus, in.finger, in.fingers, docked, now, &pulse);
-    // What closes the controller options with a key still down is not also the game's.
-    static bool keys_wait;
     unsigned keys = s_play && focus ? keyboard() : 0;
-    if (pad_menu_is_open()) keys_wait = true; else if (!keys) keys_wait = false;
+    if (s_play) pad = controllers(focus, in.finger, in.fingers, docked, keys, now, &pulse);
+    // What closes a menu with a key still down is not also the game's.
+    static bool keys_wait;
+    if (pad_menu_is_open() || quick_menu_blocks()) keys_wait = true; else if (!keys) keys_wait = false;
     if (keys_wait) keys = 0;
     unsigned buttons = pad.buttons | sent | keys, lx = pad.lx, ly = pad.ly;
     if (keys & 0xa0) lx = keys & 0x80 ? 0 : 255;
@@ -346,7 +362,7 @@ void nx_input_update(void)
     if (s_touch) {
         if (focus && (!was_focus || n % 256 == 0) && s_touch_file.changed()) load();     // the launcher or the PC wrote it
         ++n;
-        in.available = focus && !docked && !pad_menu_is_open() && !ignore_touch();
+        in.available = focus && !docked && !pad_menu_is_open() && !quick_menu_is_open() && !ignore_touch();
         if (!in.available) in.fingers = 0;
         // Minus alone is the shortcut of the touch controls; with Plus it opens the options.
         in.pad_buttons = (buttons & (SELECT | START)) == (SELECT | START) ? buttons & ~SELECT : buttons;

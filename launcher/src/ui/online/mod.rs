@@ -4,6 +4,7 @@ mod account;
 mod achievements;
 mod comments;
 pub mod discord;
+mod friends;
 mod inbox;
 pub mod overview;
 mod profile;
@@ -27,6 +28,7 @@ pub enum Section {
     #[default]
     Overview,
     Rankings,
+    Friends,
     Progress,
     Achievements,
     Reviews,
@@ -40,6 +42,7 @@ pub enum Section {
 const SECTIONS: &[(Section, &str, bool)] = &[
     (Section::Overview, "online.tab.overview", false),
     (Section::Rankings, "online.tab.rankings", false),
+    (Section::Friends, "friends.title", true),
     (Section::Progress, "online.tab.progress", true),
     (Section::Achievements, "online.tab.achievements", true),
     (Section::Reviews, "online.tab.reviews", false),
@@ -58,11 +61,14 @@ pub struct Screens {
     pub profile: Slot<PublicProfile>,
     pub profile_rankings: Slot<Option<PlayerRankings>>,
     pub rankings: rankings::State,
+    pub friends: friends::State,
     pub account: account::Form,
     pub devices: Slot<Vec<Device>>,
     pub logins: Slot<Vec<LoginEvent>>,
     pub local_save: progress::LocalView,
     pub versions: Slot<Page<SaveVersion>>,
+    /// The games the account has online. None from a server that keeps only one.
+    pub online_slots: Slot<Option<SaveSlots>>,
     pub stats: Slot<GameStats>,
     pub confirm: Option<&'static str>,
     pub achievements: Slot<AchievementList>,
@@ -78,6 +84,10 @@ pub struct Screens {
 
 impl Screens {
     pub fn open(&mut self, section: Section) {
+        // Requests come at any time.
+        if section == Section::Friends && self.section != section {
+            self.friends.changed();
+        }
         self.section = section;
         self.viewing = None;
         self.confirm = None;
@@ -86,6 +96,7 @@ impl Screens {
     /// The save changed, here or online: reload what shows it.
     pub fn progress_changed(&mut self) {
         self.versions.reload();
+        self.online_slots.reload();
         self.stats.reload();
         self.local_save = Default::default();
     }
@@ -158,6 +169,7 @@ pub fn render_online(app: &mut LauncherApp, ui: &mut Ui) {
         Section::Overview => overview::render(app, ui),
         Section::Account => account::render(ui, o),
         Section::Rankings => rankings::render(ui, o),
+        Section::Friends => friends::render(ui, o),
         Section::Progress => progress::render(ui, o),
         Section::Achievements => achievements::render(ui, o),
         Section::Reviews => reviews::render(ui, o),

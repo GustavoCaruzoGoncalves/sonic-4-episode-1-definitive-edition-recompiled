@@ -34,6 +34,7 @@
     <string name="touch_strength">Vibration strength</string>
     <string name="touch_off_hint">The touch controls are off. To show them again, use Back to open the menu and choose Touch controls.</string>
     <string name="touch_done">Done</string>
+    <string name="game_menu">Game menu</string>
     <string name="game_resume">Resume game</string>
     <string name="overlay_show">Show performance overlay</string>
     <string name="overlay_hide">Hide performance overlay</string>

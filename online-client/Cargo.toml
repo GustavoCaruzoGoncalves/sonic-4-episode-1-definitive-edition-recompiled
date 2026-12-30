@@ -23,7 +23,7 @@ uuid = { version = "1", features = ["serde", "v4"] }
 
 # Only for the game bridge; the launchers use their own profile.
 [profile.release]
-opt-level = "s"
+opt-level = 3        # it paints the panel over the title, also on a console
 lto = "thin"
 codegen-units = 1
 strip = "symbols"

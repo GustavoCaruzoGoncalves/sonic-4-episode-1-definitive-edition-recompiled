@@ -32,6 +32,7 @@ pub fn render(ui: &mut Ui, o: &mut Online) {
             ui.label(bio);
         }
     });
+    super::friends::relation(ui, o, &p.username);
     if let Some(g) = &p.progress {
         card(ui, |ui| {
             heading(ui, &t("online.tab.progress"));

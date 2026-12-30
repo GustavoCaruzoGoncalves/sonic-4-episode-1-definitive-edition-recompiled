@@ -62,9 +62,22 @@ static void adopt_gamedata_root(void)
     static int s_done = 0;
     if (s_done) return;
     s_done = 1;
+    const char* own = getenv("PS3_SAVEDATA_ROOT");
+    if (own && *own) {
+        snprintf(s_save_root, sizeof(s_save_root), "%s", own);
+        return;
+    }
     const char* env = getenv("PS3_GAMEDATA_ROOT");
     if (env && *env)
         snprintf(s_save_root, sizeof(s_save_root), "%s/dev_hdd0/home/00000001/savedata", env);
+}
+
+/* Another player's saves, or another game of the same one. Call it from the thread that runs
+ * the title, while no save is being read or written. */
+void savedata_switch_root(const char* path)
+{
+    adopt_gamedata_root();
+    snprintf(s_save_root, sizeof(s_save_root), "%s", path);
 }
 
 /* Ensure directory (and parents) exist */

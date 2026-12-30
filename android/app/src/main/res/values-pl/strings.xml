@@ -33,6 +33,7 @@
     <string name="touch_strength">Siła wibracji</string>
     <string name="touch_off_hint">Sterowanie dotykowe jest wyłączone. Aby znów je pokazać, użyj przycisku Wstecz, by otworzyć menu, i wybierz „Sterowanie dotykowe”.</string>
     <string name="touch_done">Gotowe</string>
+    <string name="game_menu">Menu gry</string>
     <string name="game_resume">Wróć do gry</string>
     <string name="overlay_show">Pokaż nakładkę wydajności</string>
     <string name="overlay_hide">Ukryj nakładkę wydajności</string>
