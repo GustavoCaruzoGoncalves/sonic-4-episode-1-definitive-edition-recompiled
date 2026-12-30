@@ -120,13 +120,14 @@ Five different things, not to be confused:
 - Android: controller vibration was not felt with a real controller. The new controller settings on PC and Android were tested
   with automatic tests, not with physical controllers.
 - Switch: the USB keyboard was tested with simulated keys, not a physical one. Of the update, only the exchange of files was tested
-  on the console; downloading and unpacking a new version were tested on a PC, and need a version after this one to be proved there.
+  on the console; downloading and unpacking a new version were tested on a PC.
 - Switch: only the V1; a real dock, a single Joy-Con and the Pro Controller were not tested. The first save stops the game for
   about 3 seconds, and an effect that appears for the first time can stop it for 0.1 to 0.2 seconds.
 - Translations to languages the original game lacks were not reviewed by native speakers. A few technical terms are the same as
   in English.
-- Update from the launcher, 1.0.0 to 1.0.1: tested to the end with the AppImage and with the Windows installer (in Wine). For the
-  `.deb` the package manager's step was tested on Ubuntu 24.04, not the password window. The APK was not tested to the end.
+- Update from the launcher: tested to the end from 1.0.1 to 1.1.0 with the AppImage, the Linux tar.gz and the Windows ZIP (in Wine), and
+  from 1.0.0 to 1.0.1 with the Windows installer (in Wine). For the `.deb` and `.rpm` only the package manager's step was tested, not the
+  password window. The APK was updated by installing the file; from inside the launcher, and on the Switch, it was not tested to the end.
 - Fedora has no SPIRV-Cross package: the `.rpm` and the AppImage bring it, the tar.gz does not and cannot run the game there.
 - `.deb` and `.rpm` updates ask for the system password. An APK signed with another key cannot update an install.
 - RecompLauncher Easy Setup reaches players only after the store reads the release.
