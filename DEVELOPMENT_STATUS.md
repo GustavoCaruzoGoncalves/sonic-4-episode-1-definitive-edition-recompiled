@@ -36,7 +36,8 @@ Run with the final packages, unless noted. What 1.0.1 and 1.0.0 had already pass
 |---|---|---|---|---|
 | Launcher opens and starts the game | yes, ZIP | yes, AppImage and tar.gz | yes, APK installed over 1.0.1 | launcher, up to the choice of the user; game, yes |
 | Title screen, menus, Splash Hill 1 | yes, with the keyboard | yes | yes, 90 s: 1.0.1 closed at the start on this phone (#5) | yes, 60 FPS, also a Special Stage with buttons |
-| Quick menu | yes, Esc | yes, Esc | yes, in a test build of the same code | yes, by touch |
+| Quick menu | yes, Esc | yes, Esc | yes: to the launcher and back, and closing the game in a stage | yes, by touch |
+| Account window on the title screen | not in the final package | opens, moves between pages | opens, text typed with the keyboard of the phone | not in the final build |
 | Install over 1.0.1 | installer, yes | `.deb` on Ubuntu 24.04, `.rpm` on Fedora 43 (files only, not started there) | yes, data kept | not run |
 
 - On the Switch these runs used the same code built for a test folder of the card, so as not to touch the installed game. On Windows the launcher
