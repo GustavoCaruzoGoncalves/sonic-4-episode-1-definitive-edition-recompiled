@@ -14,7 +14,7 @@ Sans lien avec SEGA, la Sonic Team ou Sony Interactive Entertainment.
 - Résolution, filtres, limite de FPS et écran ultra-large jusqu'à 32:9, ou réglages automatiques pour votre appareil.
 - Icônes de votre manette, boutons configurables, panneau de performances et commandes tactiles sur Android et Switch.
 - Les 12 trophées d'origine, avec notifications à l'écran.
-- Compte en ligne facultatif : progression synchronisée et menu des classements du jeu.
+- Compte en ligne facultatif : amis et ce à quoi ils jouent, progression synchronisée et le menu des classements du jeu. Plusieurs comptes par appareil ; sur Switch, un par utilisateur.
 - Drop Dash, Peel Out et choix de la musique de Super Sonic, tous facultatifs.
 - Les commandes par mouvement d'origine du stage spécial : avec le téléphone, la Switch ou une manette à capteurs (1.1.0).
 

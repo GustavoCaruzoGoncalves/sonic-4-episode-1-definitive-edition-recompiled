@@ -11,6 +11,24 @@
   - Windows and Linux: controllers with sensors, such as DualShock 4, DualSense and Switch Pro. Steam Input hides the sensors.
   - With the phone or the Switch in hand, less tilt is needed than on the PS3.
 - Windows: DualShock 4, DualSense, Switch Pro and Joy-Con work without another program.
+- **Friends.** Add players by name, see who is playing, in which act and for how long, in the launcher and in the game. Each of these
+  can be hidden. The *Friends* tab of Leaderboards now shows your friends.
+- **Accounts on the title screen.** Your name is there, and the account window opens from it: sign in, create an account, switch, friends,
+  profile and saved games, with a controller, a keyboard or touch. Opening Leaderboards without an account leads there too.
+- **Several accounts on one device** (Windows, Linux, Android), each with its own save and achievements.
+- **Switch: each user of the console has a save, achievements and an online account.** The launcher asks for the user when it opens.
+- **A quick menu during the game**, with the performance panel and the way back to the launcher. A stage pauses while it is open.
+  - Switch: + and − together, or MENU on the screen, which also has the touch options and the controllers.
+  - Android: MENU on the screen, Back, or Start and Select together.
+  - Windows and Linux: Esc, or Start and Select together. Esc no longer closes the game at once.
+- **Several games on one account.** A new game no longer takes the place of the old one, and nothing earned is lost.
+
+### Fixed
+
+- Achievements the account already has were counted and shown again on a new device.
+- Leaving the game from a stage could be reported as an error (code 86).
+- Windows: keys, Esc and the close button could answer seconds late when frames took longer than 16 ms.
+- Switch: the safety copy of the save made before each game did not find the save. It now does, and keeps five copies per player.
 
 ## 1.0.1
 

@@ -20,7 +20,9 @@ As telas do launcher têm tabela própria em [LAUNCHER.md](LAUNCHER.md).
 | Vibração do jogo | sim, não sentida com um controle real | sim | Pedidos do jogo chegam ao controle; falta sentir na mão |
 | Toque: botões, direcional, analógico, multitoque | sim | sim, mesmas imagens, posições e áreas | Testado com toque simulado |
 | Toque: esconder ao usar o controle, reaparecer, atalho | não | sim | Testado |
-| Toque: botão HUD, opções e edição | botão HUD e tela de opções | iguais, em 16 idiomas; botão do controle fecha | Testado; redimensionar com dois dedos: só no PC |
+| Menu rápido, com volta ao launcher | MENU, Voltar ou Start+Select | MENU, ou + e − juntos | Testado pelo usuário |
+| Conta na tela de título | mesmo código | mesmo código; a conta segue o usuário do console | Testado pelo usuário; no console, 38 ms do botão ao desenho |
+| Toque: opções e edição | menu rápido e tela de opções | iguais, em 16 idiomas; botão do controle fecha | Testado; redimensionar com dois dedos: só no PC |
 | Toque: vibração | opção, desligada por padrão | opção, desligada por padrão a pedido do usuário | Testado pelo usuário |
 | Painel de desempenho | dois toques com dois dedos | igual | Testado; CPU, RAM e temperatura compilados |
 | Painel: temperatura da bateria | sim | não | O console não a oferece por uma função documentada na libnx que usamos; a do chip aparece no lugar |
@@ -28,8 +30,8 @@ As telas do launcher têm tabela própria em [LAUNCHER.md](LAUNCHER.md).
 | 16 idiomas e tradução do jogo | `SONIC4_LANG` e arquivos | mesmo código e chaves | Compilado; jogo visto só em inglês |
 | Saves | pasta do aplicativo | `game/gamedata`, com troca segura e recuperação | Testado; criar o save causa pausa de ~3 s |
 | Ida ao menu Home e volta, repouso | pausa e solta os botões | O sistema suspende tudo; os botões são soltos | Testado pelo usuário no menu Home; repouso ainda não |
-| Botão Voltar com menu do sistema | sim | não | Equivalente: menu Home do console |
-| Sair e voltar ao launcher | atividade | reinicia o aplicativo da tela inicial | Abrir pelo launcher: corrigido e testado. Volta direta: falta um atalho do launcher na tela inicial |
+| Botão Voltar | abre o menu rápido | não há | Equivalente: + e − juntos |
+| Sair e voltar ao launcher | atividade | reinicia o aplicativo da tela inicial | Testado. Volta direto quando o atalho da tela inicial é o do launcher; pelo Homebrew Menu, volta a ele |
 | Prioridades e núcleos por thread | políticas do Android | tabela própria para 3 núcleos | Testado |
 | Aviso de carga ao sistema (ADPF) | sim | não | Não existe no console; os clocks são fixos |
 | Lista de shaders pronta | gerada no uso | acompanha o jogo | Testado: sem travadas de 300 a 400 ms |
