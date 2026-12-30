@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.1
+
+### Fixed
+
+- **Drop Dash on the jump button:** after a spring, a flipper or a pinball slope, the button went back to the homing attack, or Sonic
+  charged as a ball that could be hurt. The jump button now keeps the Drop Dash in every one of these throws. Pressing it on the exact
+  step of a landing is a jump again.
+- **Android: the sound was late after leaving the game and coming back.** It was late by about as long as the game had been away.
+- **Linux: sound but no window on some Wayland desktops**, such as Batocera with an AMD card ([#6](https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/issues/6)). The game gave up when the screen
+  offered more than 64 picture formats, as screens with HDR can. The same limit is gone on Windows and Android.
+- Linux: when the display system chosen first (X11 or Wayland) cannot show the picture, the game now tries the other one instead of
+  running with sound and no window.
+
+### Changed
+
+- RecompLauncher: `recomplauncher.json` now says that Play opens the game itself (*Straight to Game*).
+
 ## 1.1.0
 
 ### New
