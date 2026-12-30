@@ -29,7 +29,8 @@
       "Sonic4-Recompiled-Linux-x86_64.AppImage",
       "Sonic4RecompLauncher"
     ],
-    "args": ["--recomplauncher-play", "--data={data}"]
+    "args": ["--recomplauncher-play", "--data={data}"],
+    "opens": "game"
   },
   "prepare": {
     "program": [
