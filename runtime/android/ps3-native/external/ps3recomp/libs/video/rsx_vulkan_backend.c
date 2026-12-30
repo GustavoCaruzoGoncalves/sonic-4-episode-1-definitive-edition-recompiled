@@ -441,6 +441,9 @@ static int vk_has_device_extension(VkPhysicalDevice pd, const char* name)
     return found;
 }
 
+/* Qualcomm drivers of Vulkan 1.1: the ones vk_eng_skip_bones was tested on. */
+static int s_old_adreno;
+
 static int vk_pick_device(void)
 {
     u32 n = 0;
@@ -486,6 +489,7 @@ static int vk_pick_device(void)
      * the device really has (a title's 4608-wide target on RADV). */
     s_vk.max_dim = p.limits.maxImageDimension2D >= 4096u ? p.limits.maxImageDimension2D : 4096u;
     VK_LOG("using device %d: %s\n", best, p.deviceName);
+    s_old_adreno = p.vendorID == 0x5143u && p.apiVersion < VK_API_VERSION_1_2;
     {
         u32 host_coh = 0, host_ncoh = 0;
         for (u32 i = 0; i < s_vk.memprops.memoryTypeCount; i++) {
@@ -6574,6 +6578,16 @@ static u16 vk_scan_vs_block_mask(const char* hlsl)
 
 static int vk_switch_on(const char* name, int* cached);
 
+/* Whether vk_eng_skip_bones is used: only on the drivers it was tested on, unless
+ * PS3RECOMP_VK_SKIP_BONES=1. The shader compiler of a newer one (Adreno 825,
+ * Vulkan 1.3) crashes on its form. */
+static int vk_eng_bones_on(void)
+{
+    const char* const e = getenv("PS3RECOMP_VK_SKIP_BONES");
+    return e ? *e != '0' : s_old_adreno;
+}
+#define VK_BONE_TEST "    [branch] if (("
+
 /* A skinned vertex adds four bones' matrices, each row read from the constants
  * by a register and multiplied by the bone's weight; most vertices have one or
  * two weights that are not 0. Where the program's text shows that every read
@@ -6588,6 +6602,7 @@ static char* vk_eng_skip_bones(const char* hlsl)
     static const char set[] = "a0.xyzw = _a.xyzw;", mul[] = "vp_mul((", mid[] = "),((";
     enum { ROWS = 16 };
     const char* const at = strstr(hlsl, set);
+    if (!vk_eng_bones_on()) on = 0;
     if (!vk_switch_on("PS3RECOMP_VK_SKIP_BONES", &on) || !at || strstr(at + 1, "a0.x = ") || strstr(at + 1, set)) return NULL;
     /* One assignment of the register, and straight code after it. */
     for (const char* p = hlsl; (p = strstr(p, "a0.")) != NULL; p += 3) {
@@ -6662,7 +6677,7 @@ static char* vk_eng_skip_bones(const char* hlsl)
             bone = k; q = end = e;
         }
         if (bone < 0) { const char* e = strchr(p, '\n'); e = e ? e + 1 : p + strlen(p); memcpy(w, p, (size_t)(e - p)); w += e - p; p = e; continue; }
-        w += sprintf(w, "    [branch] if ((%s).x != 0.0) {\n", c[bone].w);
+        w += sprintf(w, VK_BONE_TEST "%s).x != 0.0) {\n", c[bone].w);
         memcpy(w, p, (size_t)(end - p)); w += end - p;
         w += sprintf(w, "    } else {\n");
         while (p < end) {
@@ -7240,6 +7255,15 @@ static u32 vk_pl_build(const char* path, u32* spv)
             const char* text = (const char*)data + 1;
             const int stage = data[0];
             char* const skinned = stage == RSX_SHADER_STAGE_VERTEX && n_now < 32u ? vk_eng_skip_bones(text) : NULL;
+            /* Version 1.0.1 noted the rewritten text on every phone; where it is
+             * not used, neither it nor its pipelines may reach the driver. */
+            if (!skinned && stage == RSX_SHADER_STAGE_VERTEX && strstr(text, VK_BONE_TEST) && !vk_eng_bones_on()) {
+                if (n_now == 32u) { free(data); break; }
+                now[n_now].from = vk_sm_hash(text, stage);
+                now[n_now++].to = 0;
+                free(data);
+                continue;
+            }
             if (skinned) {
                 now[n_now].from = vk_sm_hash(text, stage);
                 now[n_now++].to = vk_sm_hash(skinned, stage);

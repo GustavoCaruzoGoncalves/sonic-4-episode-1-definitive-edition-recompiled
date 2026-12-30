@@ -12,6 +12,12 @@
   - With the phone or the Switch in hand, less tilt is needed than on the PS3.
 - Windows: DualShock 4, DualSense, Switch Pro and Joy-Con work without another program.
 
+### Fixed
+
+- **Android: black screen, then the game closed, since 1.0.1** (#5; seen on a Poco F7, Adreno 825). The phone's graphics driver crashed on
+  shaders that 1.0.1 had rewritten to be faster. They are now used only on the older Adreno drivers they were tested on.
+- Android: with automatic graphics, a wrong picture was possible at the moment the resolution went down.
+
 ## 1.0.1
 
 Fixes for 1.0.0. Saves, settings and the imported game stay.
