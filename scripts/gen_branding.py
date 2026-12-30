@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
-"""Every size of the official logo, from launcher/assets/branding/sonic4-logo.png.
-
-Needs Pillow, numpy and scipy. The picture is never redrawn: the emblem versions only make the
-checkered background around the ring transparent.
+"""Every size of the official logo, from launcher/assets/branding/sonic4-logo.png and
+sonic4-logo-emblem.png, the same picture on a transparent background. Needs Pillow.
 """
 import sys
 from pathlib import Path
 
-import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
-from scipy import ndimage
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 BRAND = ROOT / "launcher/assets/branding"
@@ -17,24 +13,9 @@ PACK = ROOT / "packaging/linux"
 RES = ROOT / "android/app/src/main/res"
 
 
-def emblem(logo):
-    px = np.asarray(logo).astype(int)
-    r, g, b = px[..., 0], px[..., 1], px[..., 2]
-    dark_blue = (r < 48) & (g < 72) & (b < 165) & (b > r) & (g >= 0.10 * b)
-    regions, _ = ndimage.label(dark_blue)
-    border = np.unique(np.concatenate([regions[0], regions[-1], regions[:, 0], regions[:, -1]]))
-    shape = ~np.isin(regions, border[border > 0])
-    # Sonic's quills are as dark as the background: whatever is inside the ring stays.
-    y, x = np.mgrid[: px.shape[0], : px.shape[1]]
-    shape |= ((x - 617.5) ** 2 + (y - 595.5) ** 2 < 568**2) & (y < 1000)
-    shape = ndimage.binary_opening(shape, iterations=3)
-    regions, n = ndimage.label(shape)
-    shape = regions == 1 + np.argmax(ndimage.sum(shape, regions, range(1, n + 1)))
-    shape = ndimage.binary_erosion(shape, iterations=1)
-    alpha = Image.fromarray((shape * 255).astype("uint8")).filter(ImageFilter.GaussianBlur(1.0))
-    out = logo.convert("RGBA")
-    out.putalpha(alpha)
-    out = out.crop(alpha.getbbox())
+def emblem():
+    out = Image.open(BRAND / "sonic4-logo-emblem.png").convert("RGBA")
+    out = out.crop(out.getchannel("A").getbbox())
     side = max(out.size)
     square = Image.new("RGBA", (side, side))
     square.paste(out, ((side - out.width) // 2, (side - out.height) // 2))
@@ -57,10 +38,11 @@ def save(image, path):
 
 def main():
     logo = Image.open(BRAND / "sonic4-logo.png").convert("RGB")
-    ring = emblem(logo)
+    ring = emblem()
     save(ring.resize((560, 560), Image.LANCZOS), BRAND / "emblem.png")
     save(ring.resize((128, 128), Image.LANCZOS), BRAND / "emblem-small.png")
     save(rounded(logo, 256), BRAND / "app-icon.png")
+    logo.resize((256, 256), Image.LANCZOS).save(BRAND / "app-icon-switch.jpg", quality=95, subsampling=0)
     icons = [rounded(logo, s) for s in (256, 128, 64, 48, 32, 16)]
     icons[0].save(BRAND / "app-icon.ico", append_images=icons[1:], sizes=[i.size for i in icons])
     for size in (16, 32, 48, 64, 128, 256):

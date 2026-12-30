@@ -15,6 +15,7 @@
 
 ### Changed
 
+- New look for the project logo.
 - RecompLauncher: `recomplauncher.json` now says that Play opens the game itself (*Straight to Game*).
 
 ## 1.1.0
