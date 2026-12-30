@@ -146,4 +146,4 @@ Pendentes, todos com hardware:
   também são novos, e a quantidade de recursos não muda o número.
 - Saves e configurações da 1.x continuam compatíveis; um save com a opção ligada abre na 1.0.0.
 - A 2.0.0 fica reservada para quando um save, uma configuração ou uma instalação da 1.x deixar de funcionar.
-- Não entra na 1.0.1. A branch é rebaseada depois da tag `v1.0.1`; merge e push dependem do mantenedor.
+- Publicado na 1.1.0.

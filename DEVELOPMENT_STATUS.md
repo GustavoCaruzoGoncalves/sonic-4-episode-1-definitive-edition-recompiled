@@ -1,6 +1,6 @@
 # Development status
 
-State of `1.0.1`: what exists on each platform, what was tested and how, and what is missing. "Tested" means it was
+State of `1.1.0`: what exists on each platform, what was tested and how, and what is missing. "Tested" means it was
 run as described here; nothing else is implied.
 
 ## Features by platform
@@ -19,16 +19,37 @@ run as described here; nothing else is implied.
 | The same controller settings inside the game | all but remapping | all but remapping | all but remapping | yes |
 | Keyboard | yes | yes | yes | USB |
 | Online account and progress sync | yes | yes | yes | yes |
+| Account window on the title screen, friends, several games | yes | yes | yes | yes |
+| Several accounts on one device | yes | yes | yes | one for each user of the console |
+| Quick menu during the game | yes | yes | yes | yes |
+| Motion controls of the Special Stage | controllers with sensors | controllers with sensors | phone or controller | Joy-Con, Pro Controller |
 | Leaderboards menu inside the game | yes | yes | yes | yes |
 | Drop Dash, Peel Out, Super Sonic music option | yes | yes | yes | yes |
 | *Recomp Options* inside the game | yes | yes | yes | yes |
 | Update from the launcher | yes | yes | yes | yes |
 
-## Already in the code for 1.1.0, not released
+## Validation of 1.1.0
 
-- Motion controls of the Special Stage. Tested by hand on a Switch in handheld mode with the Joy-Con attached and on a Moto G75 with the
-  phone's own sensors. **Not tested on real hardware:** detached Joy-Con, Pro Controller, a controller with sensors on Android, and
-  any controller on Windows and Linux. Details: [docs/MOTION_CONTROLS](docs/MOTION_CONTROLS/README.md).
+Run with the final packages, unless noted. What 1.0.1 and 1.0.0 had already passed is in the next sections.
+
+| | Windows (Wine 9) | Linux | Android (Poco F7) | Switch V1 |
+|---|---|---|---|---|
+| Launcher opens and starts the game | yes, ZIP | yes, AppImage and tar.gz | yes, APK installed over 1.0.1 | launcher, up to the choice of the user; game, yes |
+| Title screen, menus, Splash Hill 1 | yes, with the keyboard | yes | yes, 90 s: 1.0.1 closed at the start on this phone (#5) | yes, 60 FPS, also a Special Stage with buttons |
+| Quick menu | yes, Esc | yes, Esc | yes, in a test build of the same code | yes, by touch |
+| Install over 1.0.1 | installer, yes | `.deb` on Ubuntu 24.04, `.rpm` on Fedora 43 (files only, not started there) | yes, data kept | not run |
+
+- On the Switch these runs used the same code built for a test folder of the card, so as not to touch the installed game. On Windows the launcher
+  started the game, and the stage was played by starting the game of the package directly.
+- **Black screen on Android (#5):** 1.0.1 closed every time on a Poco F7 (Adreno 825). The cause and the correction were confirmed on it, with a
+  clean install and over 1.0.1. A Moto G9 Play also ran Splash Hill 1 with the correction. The two phones of the report, a Galaxy A27 and a
+  Moto G15, were not available.
+- **Motion controls of the Special Stage:** played by hand on a Switch in handheld mode with the Joy-Con attached and on a Moto G75 with the
+  phone's own sensors. **Not tested on real hardware:** detached Joy-Con, Pro Controller, a controller with sensors on Android, and any
+  controller on Windows and Linux. Details: [docs/MOTION_CONTROLS](docs/MOTION_CONTROLS/README.md).
+- **Accounts, friends and several saves:** tested with a server on the test PC and made-up accounts. With the official server, one account of
+  1.0.1 synchronised after the server was updated; signing in and sending results were not tested there.
+- Automatic tests: launcher 154, online client 8, server 74, and those of the shared runtime modules.
 
 ## Validation of 1.0.1
 
@@ -91,8 +112,9 @@ Five different things, not to be confused:
 - Controllers were tested with virtual devices; few physical models were tried.
 - Cheaper phones and old notebooks stay below 60 FPS. Mali graphics chips were not tested. On Android, thin horizontal lines
   can appear in the water of the map.
-- Leaderboards inside the game: *Friends* shows only your own result, names are cut at 16 characters, and without an account or a
-  connection the game returns to the title screen without a message.
+- Leaderboards inside the game: names are cut at 16 characters, and without a connection the game returns to the title screen without
+  a message.
+- Android: the faster shaders of 1.0.1 for animated models are used only on older Adreno drivers (Vulkan below 1.2).
 - The stutter reported on a Mali-G57 tablet was not reproduced: there is no device with that chip here.
 - Android: controller vibration was not felt with a real controller. The new controller settings on PC and Android were tested
   with automatic tests, not with physical controllers.
@@ -103,8 +125,7 @@ Five different things, not to be confused:
 - Translations to languages the original game lacks were not reviewed by native speakers. A few technical terms are the same as
   in English.
 - Update from the launcher, 1.0.0 to 1.0.1: tested to the end with the AppImage and with the Windows installer (in Wine). For the
-  `.deb` the package manager's step was tested on Ubuntu 24.04, not the password window. The APK was not tested to the end. The
-  portable packages and the Switch can only be tested once a version after 1.0.1 exists.
-- Fedora has no SPIRV-Cross package: only the `.rpm` brings it, so the AppImage and the tar.gz of 1.0.1 cannot run the game there.
+  `.deb` the package manager's step was tested on Ubuntu 24.04, not the password window. The APK was not tested to the end.
+- Fedora has no SPIRV-Cross package: the `.rpm` and the AppImage bring it, the tar.gz does not and cannot run the game there.
 - `.deb` and `.rpm` updates ask for the system password. An APK signed with another key cannot update an install.
 - RecompLauncher Easy Setup reaches players only after the store reads the release.

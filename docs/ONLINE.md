@@ -45,7 +45,8 @@ requests and is not told.
 - Results made with Drop Dash or Peel Out on are not ranked.
 - The *Contender* achievement needs a score and a time registered for every act, as in the original.
 - Differences from the PlayStation Network: names are cut at 16 characters, and
-  without an account or a connection the game goes back to the title screen without a message.
+  without a connection the game goes back to the title screen without a message.
 
-The client is in `online-client/`, and the types shared with the server in `server/contracts/`. The server itself is
-not part of this repository. A build without `SONIC4_ONLINE_API` has no online features.
+The client is in `online-client/`, and the types shared with the server in `server/contracts/`. The server has its
+own repository, [sonic4-online-server](https://github.com/GustavoCaruzoGoncalves/sonic4-online-server): there you can read
+what is kept about you, or run one of your own. A build without `SONIC4_ONLINE_API` has no online features.

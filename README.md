@@ -203,6 +203,7 @@ no emulator and no JIT at run time.
 | Launcher (all platforms) | `launcher/`; entry points in `android/launcher` and `launcher/switch` |
 | Game translation | `l10n/` |
 | Online client | `online-client/`, `server/contracts/` |
+| Online server | its own repository: [sonic4-online-server](https://github.com/GustavoCaruzoGoncalves/sonic4-online-server) |
 | Code shared by the runtimes | `runtime/common/` |
 | PKG + RAP preparation | `prep/` |
 | Windows runtime | `runtime/windows/` |
