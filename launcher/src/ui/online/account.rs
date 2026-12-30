@@ -1,11 +1,12 @@
 use super::widgets::*;
 use super::Section;
 use crate::i18n::{t, tf};
-use crate::online::{device_name, platform, Online};
+use crate::online::Online;
 use crate::ui::{layout, theme};
 use eframe::egui::{RichText, Ui};
 use sonic4_online_client::cache::Scope;
 use sonic4_online_client::contracts::api::*;
+use sonic4_online_client::profiles::{Profile, Profiles};
 use sonic4_online_client::{Client, Error};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +32,10 @@ pub struct Form {
     profile: Option<ProfileSettings>,
     rename: Option<(String, String)>,
     refreshed: bool,
+    /// Another account is being added while one is signed in.
+    adding: bool,
+    /// The profile whose buttons are open.
+    open: Option<String>,
 }
 
 impl Form {
@@ -45,6 +50,11 @@ impl Form {
     pub fn start_sign_in(&mut self) {
         self.start(Entry::SignIn);
     }
+    /// The profile chosen belongs to an account that is signed out.
+    pub fn ask_password_of(&mut self, username: String) {
+        self.start(Entry::SignIn);
+        self.login = username;
+    }
     fn clear_secrets(&mut self) {
         for field in [&mut self.password, &mut self.new_password, &mut self.repeat, &mut self.code] {
             field.clear();
@@ -57,14 +67,19 @@ fn parse_code(typed: &str) -> String {
     typed.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_uppercase()
 }
 
-fn sign_in(client: &Client, cancel: &sonic4_online_client::task::Cancel, login: &str, password: &str) -> Result<Me, Error> {
-    let device = DeviceInfo {
-        install_id: client.installation()?.device_id,
-        name: device_name(),
-        platform: platform(),
-        launcher_version: env!("CARGO_PKG_VERSION").into(),
-    };
-    client.login(cancel, login, password, device)
+/// Signs in to the profile of that account, which becomes the one who plays.
+fn sign_in(
+    (profiles, device): &(Profiles, Result<DeviceInfo, Error>),
+    client: &Client,
+    cancel: &sonic4_online_client::task::Cancel,
+    login: &str,
+    password: &str,
+) -> Result<(), Error> {
+    profiles.sign_in(client, cancel, login, password, device.clone()?).map(|_| ())
+}
+
+fn who_signs_in(o: &Online) -> (Profiles, Result<DeviceInfo, Error>) {
+    (o.profiles.clone(), o.device())
 }
 
 pub fn render(ui: &mut Ui, o: &mut Online) {
@@ -131,7 +146,84 @@ fn auto_sync_toggle(ui: &mut Ui, o: &mut Online) {
 }
 
 fn entered(o: &mut Online) {
+    o.follow_profile();
     o.reset();
+}
+
+fn name_of(p: &Profile) -> String {
+    if p.username.is_empty() { t("accounts.none") } else { p.username.clone() }
+}
+
+/// Everyone who plays on this device. Shown signed out too, if there is somebody to change to.
+pub fn accounts_card(ui: &mut Ui, o: &mut Online) {
+    if crate::platform::IS_SWITCH {
+        muted(ui, &t("accounts.console"));
+        ui.add_space(8.0);
+        return;
+    }
+    card(ui, |ui| {
+        heading(ui, &t("accounts.title"));
+        muted(ui, &t("accounts.hint"));
+        // The game reads and writes the files of whoever plays.
+        let free = !o.is_playing() && !o.syncing() && !o.busy();
+        for p in o.accounts.clone() {
+            ui.separator();
+            let current = p.id == o.profile.id;
+            ui.horizontal_wrapped(|ui| {
+                if theme::link(ui, &name_of(&p)).clicked() {
+                    let open = o.screens.account.open.as_ref() == Some(&p.id);
+                    o.screens.account.open = (!open).then(|| p.id.clone());
+                    o.screens.confirm = None;
+                }
+                if current {
+                    theme::status_badge(ui, t("online.current"), theme::EMERALD_OK);
+                }
+                if p.user_id.is_some() && !o.is_signed_in(&p.id) {
+                    theme::status_badge(ui, t("online.signed_out_state"), theme::TEXT_MUTED);
+                }
+            });
+            if o.screens.account.open.as_ref() != Some(&p.id) {
+                continue;
+            }
+            ui.add_enabled_ui(free, |ui| {
+                layout::actions(ui, |ui| {
+                    if !current && button(ui, o, &t("accounts.use")) {
+                        o.play_as(&p.id);
+                    }
+                    if confirmed(ui, o, "forget_account", &t("accounts.remove"), &t("accounts.remove_hint")) {
+                        let client = o.client_of(&p.id);
+                        let id = p.id.clone();
+                        o.act(
+                            ui.ctx(),
+                            "accounts",
+                            move |_, cancel| {
+                                if client.session().is_some() {
+                                    let _ = client.logout(cancel);
+                                }
+                                Ok(())
+                            },
+                            move |o, ()| {
+                                o.forget_profile(&id);
+                                o.reset();
+                            },
+                        );
+                    }
+                });
+            });
+        }
+        if o.is_playing() {
+            muted(ui, &t("online.sync.playing"));
+        }
+        if o.signed_in() && !o.screens.account.adding {
+            ui.separator();
+            ui.add_enabled_ui(free, |ui| {
+                if button(ui, o, &t("accounts.add")) {
+                    o.screens.account = Form { adding: true, refreshed: true, ..Default::default() };
+                }
+            });
+        }
+        feedback(ui, o, "accounts");
+    });
 }
 
 fn sign_in_form(ui: &mut Ui, o: &mut Online) {
@@ -143,7 +235,8 @@ fn sign_in_form(ui: &mut Ui, o: &mut Online) {
     let enter = ready && !o.busy() && ui.input(|i| i.key_pressed(eframe::egui::Key::Enter));
     if main_button(ui, o, ready, &t("online.sign_in")) || enter {
         let (login, password) = (o.screens.account.login.clone(), o.screens.account.password.clone());
-        o.act(ui.ctx(), "entry", move |c, cancel| sign_in(c, cancel, &login, &password), |o, _| entered(o));
+        let who = who_signs_in(o);
+        o.act(ui.ctx(), "entry", move |c, cancel| sign_in(&who, c, cancel, &login, &password), |o, _| entered(o));
     }
 }
 
@@ -167,13 +260,14 @@ fn sign_up_form(ui: &mut Ui, o: &mut Online) {
             email: f.email.trim().into(),
             password: f.password.clone(),
         };
+        let who = who_signs_in(o);
         o.act(
             ui.ctx(),
             "entry",
             move |c, cancel| {
                 c.register(cancel, &request)?;
                 // The server never says that an address is taken; it writes to its owner instead.
-                match sign_in(c, cancel, &request.username, &request.password) {
+                match sign_in(&who, c, cancel, &request.username, &request.password) {
                     Err(Error::Refused { code, .. }) if code == "invalid_credentials" => Ok(false),
                     other => other.map(|_| true),
                 }
@@ -222,6 +316,16 @@ fn recover_form(ui: &mut Ui, o: &mut Online) {
 }
 
 fn signed_in(ui: &mut Ui, o: &mut Online, me: Me) {
+    if o.screens.account.adding {
+        heading(ui, &t("accounts.add"));
+        muted(ui, &t("accounts.hint"));
+        entry_card(ui, o);
+        if layout::button(ui, t("online.cancel")).clicked() {
+            o.screens.account = Form { refreshed: true, ..Default::default() };
+            o.failure = None;
+        }
+        return;
+    }
     if !o.screens.account.refreshed && !o.busy() {
         o.screens.account.refreshed = true;
         o.act(ui.ctx(), "refresh", |c, cancel| c.me(cancel), |_, _| {});
@@ -229,6 +333,13 @@ fn signed_in(ui: &mut Ui, o: &mut Online, me: Me) {
     feedback(ui, o, "refresh");
     if !me.email_verified {
         verify_card(ui, o, &me);
+    }
+    let (profile, adding) = (o.profile.id.clone(), o.screens.account.adding);
+    accounts_card(ui, o);
+    if (&profile, adding) != (&o.profile.id, o.screens.account.adding) {
+        // `me` is no longer who plays; the rest is for the next frame.
+        ui.ctx().request_repaint();
+        return;
     }
     profile_card(ui, o, &me);
     devices_card(ui, o);
@@ -246,7 +357,13 @@ fn signed_in(ui: &mut Ui, o: &mut Online, me: Me) {
         text(ui, "online_delete_password", &t("online.password"), &mut o.screens.account.password, true);
         if confirmed(ui, o, "delete_account", &t("online.delete_account"), &t("online.cannot_undo")) {
             let password = o.screens.account.password.clone();
-            o.act(ui.ctx(), "delete", move |c, cancel| c.delete_account(cancel, &password), |o, ()| {
+            let (profiles, id) = (o.profiles.clone(), o.profile.id.clone());
+            let work = move |c: &Client, cancel: &_| {
+                c.delete_account(cancel, &password)?;
+                profiles.account_deleted(&id)
+            };
+            o.act(ui.ctx(), "delete", work, |o, ()| {
+                o.follow_profile();
                 o.reset();
                 o.say(t("online.account_deleted"), false);
             });

@@ -81,6 +81,10 @@ Controller virtual, pular em Y em vez de B (bloco gravado para o portátil e cop
 | Início, com vídeo de fundo | sim | sim | sim | console |
 | Conquistas | sim | sim | sim | console (lista) |
 | Online, conta e classificação | sim | sim | sim | console: abas, entrar, sessão mantida ao reabrir e baixar o save da conta; enviar save ainda não |
+| Usuário do console | – | – | escolhido ao abrir o launcher | Cada usuário tem save, conquistas e conta online próprios; a foto e o nome vêm do console. O launcher não pergunta de novo quando volta do jogo. **Ainda não testado no console** |
+| Várias contas online | sim | sim | uma por usuário do console | Para trocar de conta, troca-se o usuário |
+| Amigos | sim | sim | sim | **ainda não testado no console** |
+| Cópia do save antes de cada jogo | – | – | 5 por jogador, em `Backups/saves` | Até a 1.0.1 a cópia não achava o save |
 | Importar ZIP, PKG e RAP | janela do sistema | seletor do sistema | navegador de pastas próprio | console: PKG e RAP separados, importados pelo usuário, que zerou o jogo; ZIP ainda não |
 | Jogo já preparado no cartão | – | – | reconhecido ao abrir | console |
 | Mudar a pasta de dados | sim | não | não | A pasta é definida na compilação (`NX_APP_ROOT`; padrão `switch/sonic4-probe`), com os dados em `game/` |
@@ -101,19 +105,33 @@ Controller virtual, pular em Y em vez de B (bloco gravado para o portátil e cop
 | Digitar texto | teclado | teclado do sistema | teclado do console | console: usado pelo usuário para entrar na conta |
 | Diagnóstico em ZIP | escolher a pasta | compartilhar | salvo em `game/Launcher/` | console |
 | Abrir pasta | sim | não | não | O console não tem gerenciador de arquivos |
-| Jogar e voltar ao launcher | processo filho | atividade | troca de programa | console: ida ao jogo e leitura do resultado; volta direta ainda não |
+| Jogar e voltar ao launcher | processo filho | atividade | troca de programa | console: ida ao jogo, leitura do resultado e volta pelo menu rápido |
+| Usuários | contas do aparelho | contas do aparelho | usuários do console | console: pergunta ao abrir; save, conquistas e conta de cada um |
 
 ## Como as opções chegam ao jogo
 
 O launcher grava `game/play.env`, com linhas `CHAVE=VALOR`, pelo mesmo módulo do Android
 (`platform/bench_env.rs`). Depois termina todas as suas threads e pede ao carregador que abra
-`sonic4-game.nro play restart`. Ao sair, o jogo reinicia o aplicativo. Se o atalho da tela inicial for o
-do launcher, ele reabre e lê em `sonic4.log` como o jogo terminou.
+`sonic4-game.nro play restart`. Ao sair, o jogo reinicia o aplicativo da tela inicial. Se o atalho for o
+do launcher, ele reabre e lê em `sonic4.log` como o jogo terminou. Aberto pelo Homebrew Menu, é o Homebrew
+Menu que volta.
 
 A fonte das opções é sempre `game/Config/launcher_config.toml`; `play.env` é só saída. Os controles de
 toque ficam em `game/touch.conf`, que guarda apenas o que difere do padrão. Durante o jogo, um toque no
-botão HUD abre as opções de toque, e segurá-lo por 0,5 s entra na edição ou sai dela. O atalho (− por
+botão MENU abre o menu rápido, onde ficam as opções de toque, e segurá-lo por 0,5 s entra na edição ou sai dela. O atalho (− por
 padrão) só liga e desliga os controles de toque.
+
+### Menu rápido
+
+Abre com + e − juntos ou com o botão MENU da tela. Uma fase em andamento pausa enquanto ele está aberto.
+Tem: continuar, controles, opções de toque, painel de desempenho e voltar para o launcher.
+
+### Qual usuário do console
+
+O launcher pergunta sempre que o jogador o abre. Só não pergunta quando um programa nosso abre o outro: o
+launcher grava `Config/Online/console-user.next` antes do jogo, e o jogo grava `console-user.back` ao
+terminar sozinho. O recado vale por 10 segundos e uma única vez. O tempo é contado desde que o console foi
+ligado, porque o relógio pode nunca ter sido acertado. Fechar pelo menu Home não deixa recado.
 
 ### Provado no jogo
 

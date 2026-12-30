@@ -14,7 +14,9 @@ static void reset(void) { nx_touch_defaults(&c); memset(&in, 0, sizeof in); in.a
 static void down(uint32_t id, float x, float y) { in.finger[in.fingers++] = (nx_finger){ id, x, y }; }
 static int seen(void) { int n = nx_touch_sprites(list, 192), k = 0; for (int i = 0; i < n; ++i) k += list[i].image != NX_TOUCH_PIECE; return k; }
 static int pieces(void) { return nx_touch_sprites(list, 192) - seen(); }
+/* The HUD button asks for the quick menu, and that for these options. */
 static nx_touch_output tap(float x, float y) { static uint32_t id = 5000; in.fingers = 0; down(++id, x, y); nx_touch_output o = go(16); go(50); in.fingers = 0; go(16); return o; }
+static int options(void) { tap(50, 80); OK(nx_touch_wants_menu() && !nx_touch_wants_menu() && pieces() < 8); nx_touch_open(); go(16); return 0; }
 int main(void)
 {
     const float JX = 0.88f * 1280, JY = 0.72f * 720, DX = 0.14f * 1280, DY = 0.72f * 720;
@@ -74,7 +76,7 @@ int main(void)
     reset(); nx_touch_start(&c); down(70, 50, 80); o = go(16); OK(!o.buttons); go(300); OK(!nx_touch_current()->edit); go(300); OK(nx_touch_current()->edit); go(900); OK(nx_touch_current()->edit); in.fingers = 0; go(16); OK(nx_touch_current()->edit && pieces() < 40);
     down(1, JX, JY); o = go(16); OK(o.buttons == 0 && o.swallow_pad); in.finger[0].x -= 128; go(16); OK(nx_touch_current()->control[NX_TOUCH_JUMP].x < 0.79f && nx_touch_current()->control[NX_TOUCH_JUMP].x > 0.77f);
     in.finger[0].x -= 0; down(2, JX - 128, JY + 40); go(16); in.finger[1].y += 40; go(16); OK(nx_touch_current()->control[NX_TOUCH_JUMP].scale > 1.9f);
-    in.fingers = 0; go(16); OK(nx_touch_changed()); tap(50, 80); OK(!nx_touch_current()->edit && pieces() < 8); tap(50, 80); OK(pieces() > 40);
+    in.fingers = 0; go(16); OK(nx_touch_changed()); tap(50, 80); OK(!nx_touch_current()->edit && pieces() < 8); OK(!nx_touch_wants_menu()); if (options()) return 1; OK(pieces() > 40);
     /* The options: nothing reaches the game, every control works, a controller button closes them. */
     o = tap(JX, JY); OK(!o.buttons && o.swallow_pad); tap(600, 142); OK(nx_touch_current()->analog); tap(600, 142); OK(!nx_touch_current()->analog);
     down(80, 640, 230); go(16); OK(nx_touch_current()->opacity == 128); in.finger[0].x = 5; go(16); OK(nx_touch_current()->opacity == 0); in.finger[0].x = 1200; go(16); OK(nx_touch_current()->opacity == 255); in.fingers = 0; go(16);
@@ -84,9 +86,9 @@ int main(void)
     tap(900, 442); OK(nx_touch_current()->edit); tap(900, 442); OK(!nx_touch_current()->edit);
     const nx_touch_config kept = *nx_touch_current(); tap(400, 602); OK(nx_touch_current()->opacity == 200 && nx_touch_current()->control[NX_TOUCH_SUPER].opacity == 255); nx_touch_changed();
     tap(800, 602); OK(pieces() < 8); go(16); OK(tap(JX, JY).buttons == 0x4000);
-    tap(50, 80); OK(!nx_touch_wants_pads()); tap(640, 665); OK(nx_touch_wants_pads() && !nx_touch_wants_pads() && pieces() < 8);
-    tap(50, 80); OK(pieces() > 40); in.pad_buttons = 0x4000; o = go(16); OK(o.swallow_pad && pieces() == 0); OK(go(16).swallow_pad); in.pad_buttons = 0; OK(!go(16).swallow_pad); in.pad_buttons = 0x4000; OK(!go(16).swallow_pad); in.pad_buttons = 0;
-    tap(200, 200); tap(50, 80); in.available = 0; go(16); in.available = 1; go(16); OK(pieces() < 8);
+    if (options()) return 1; OK(!nx_touch_wants_pads()); tap(640, 665); OK(nx_touch_wants_pads() && !nx_touch_wants_pads() && pieces() < 8);
+    if (options()) return 1; OK(pieces() > 40); in.pad_buttons = 0x4000; o = go(16); OK(o.swallow_pad && pieces() == 0); OK(go(16).swallow_pad); in.pad_buttons = 0; OK(!go(16).swallow_pad); in.pad_buttons = 0x4000; OK(!go(16).swallow_pad); in.pad_buttons = 0;
+    tap(200, 200); if (options()) return 1; in.available = 0; go(16); in.available = 1; go(16); OK(pieces() < 8);
     nx_touch_start(&kept);
     char path[] = "/tmp/touchXXXXXX"; OK(mkstemp(path) >= 0); const nx_touch_config now = *nx_touch_current(); OK(nx_touch_save(&now, path));
     nx_touch_config back; OK(nx_touch_load(&back, path)); OK(back.control[NX_TOUCH_JUMP].scale > 1.9f && back.mode == now.mode && back.shortcut == now.shortcut);

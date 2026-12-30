@@ -1,5 +1,7 @@
 #include <cstdlib>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include "../external/ps3recomp/runtime/ppu/ppu_context.h"
 #ifdef _WIN32
 extern "C" __declspec(thread) ppu_context* g_active_ctx;
@@ -33,7 +35,11 @@ static Ps3CrashInstall ps3_crash_install;
 
 extern "C" void rsx_vulkan_backend_flush_pipeline_cache(void);
 
+extern "C" int ps3_host_quitting(void);     /* cellSysutil.c */
 extern "C" [[noreturn]] void ps3_native_stop(void) {
+    /* The player asked to leave and the game is tidying up: not a failure. This thread stays
+     * here, and ps3_host_quit ends the program once no save is being written. */
+    while (ps3_host_quitting()) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     // Fatal diagnostics cannot depend on teardown locks held by guest threads.
     if (const auto* ctx=g_active_ctx) {
         std::fprintf(stderr,"[native-context] tid=%llu cia=%08X lr=%08X sp=%08X r3..r8=%llX,%llX,%llX,%llX,%llX,%llX r30=%llX r31=%llX\n",

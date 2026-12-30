@@ -33,6 +33,7 @@
     <string name="touch_strength">Força da vibração</string>
     <string name="touch_off_hint">Os controlos táteis estão desligados. Para os voltar a mostrar, use Retroceder para abrir o menu e escolha “Controlos táteis”.</string>
     <string name="touch_done">Concluir</string>
+    <string name="game_menu">Menu do jogo</string>
     <string name="game_resume">Continuar jogo</string>
     <string name="overlay_show">Mostrar overlay de desempenho</string>
     <string name="overlay_hide">Ocultar overlay de desempenho</string>

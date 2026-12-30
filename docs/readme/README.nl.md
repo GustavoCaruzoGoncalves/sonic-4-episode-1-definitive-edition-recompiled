@@ -41,7 +41,7 @@ Niet verbonden met SEGA, Sonic Team of Sony Interactive Entertainment.
 - Resolutie, filters, FPS-limiet en ultrawide tot 32:9, of automatische instellingen voor je apparaat.
 - Pictogrammen van je controller, instelbare knoppen, een prestatiepaneel en aanraakbediening op Android en Switch.
 - De 12 originele trofeeën, met meldingen op het scherm.
-- Optioneel online account: gesynchroniseerde voortgang en het ranglijstmenu van het spel.
+- Optioneel online account: vrienden en wat ze spelen, gesynchroniseerde voortgang en het ranglijstmenu van het spel. Meerdere accounts per apparaat; op de Switch één per gebruiker.
 - Drop Dash, Peel Out en de keuze van de muziek van Super Sonic, allemaal optioneel.
 - De originele bewegingsbesturing van het speciale level: met de telefoon, de Switch of een controller met sensoren (1.1.0).
 

@@ -33,6 +33,7 @@
     <string name="touch_strength">Intensità vibrazione</string>
     <string name="touch_off_hint">I comandi touch sono disattivati. Per mostrarli di nuovo, usa Indietro per aprire il menu e scegli “Comandi touch”.</string>
     <string name="touch_done">Fine</string>
+    <string name="game_menu">Menu di gioco</string>
     <string name="game_resume">Riprendi il gioco</string>
     <string name="overlay_show">Mostra overlay prestazioni</string>
     <string name="overlay_hide">Nascondi overlay prestazioni</string>

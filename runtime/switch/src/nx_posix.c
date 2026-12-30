@@ -13,6 +13,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
 
 /* ---- ending ------------------------------------------------------------------------
  * The runtime ends from any thread while the others run. Returning to the Homebrew Menu
@@ -21,6 +23,18 @@ int nx_dev_mode;
 int nx_restart;
 void nx_audio_report(void);             /* nx_audio.c */
 void nx_virtual_pads_close(void);       /* dev/nx_virtual_pads.c */
+/* The launcher opens next, for the same user of the console (platform/console_user.rs). A game
+ * closed from the HOME menu does not come here, and then the launcher asks. The time is the
+ * console's own, since it was switched on: its clock may never have been set. */
+static void say_back(void)
+{
+    char text[24];
+    const int n = snprintf(text, sizeof text, "%llu", (unsigned long long)(armTicksToNs(armGetSystemTick()) / 1000000000u));
+    const int f = open(NX_APP_ROOT "/game/Config/Online/console-user.back", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (f < 0) return;
+    if (write(f, text, (size_t)n) != n) fprintf(stderr, "[switch] who played was not kept\n");
+    close(f);
+}
 void nx_exit(int code)
 {
     static int once;
@@ -35,6 +49,7 @@ void nx_exit(int code)
     nx_audio_report();
     nx_virtual_pads_close();        /* the system still holds its memory */
     nx_log_flush();
+    if (nx_restart) say_back();
     /* Under development the application starts again, which brings sonic4-dev.nro back.
      * On success this call does not return. */
     if (nx_dev_mode || nx_restart) appletRestartProgram(NULL, 0);

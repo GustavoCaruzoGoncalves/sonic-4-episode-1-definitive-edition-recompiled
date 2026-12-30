@@ -14,7 +14,10 @@ extern "C" {
  * Without it the overlay starts hidden, or shown with PS3RECOMP_OVERLAY=1. */
 void perf_overlay_start(void);         /* also done by the first call below */
 
-int  perf_overlay_visible(void);
+int  perf_overlay_visible(void);       /* there is a picture: the panel, or the quick menu over the game */
+int  perf_overlay_enabled(void);       /* the panel itself */
+/* How far down the panel reaches in the top right corner, in output pixels; 0 when it is not there. */
+int  perf_overlay_top_right(void);
 int  perf_overlay_toggle(void);        /* returns the new state and saves it */
 /* The settings file was just written by this program: read it now, whatever its size and time say. */
 void perf_overlay_settings_changed(void);

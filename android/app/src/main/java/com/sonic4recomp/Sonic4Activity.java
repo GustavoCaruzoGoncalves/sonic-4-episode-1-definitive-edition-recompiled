@@ -29,6 +29,7 @@ import android.widget.ImageView;
 import android.widget.RelativeLayout;
 
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLControllerManager;
 
 import java.io.File;
 import java.io.IOException;
@@ -100,7 +101,7 @@ public class Sonic4Activity extends SDLActivity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             sControlsView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> overlay.updateInsets());
 
-            // Overlay settings button (top-right corner)
+            // The menu button (top left corner)
             addSettingsButton((ViewGroup) content);
         }
         getWindow().getDecorView().post(this::applyImmersive);
@@ -140,7 +141,13 @@ public class Sonic4Activity extends SDLActivity {
     /** Back opens a menu; the game itself would swallow the key. Gamepads keep theirs. */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.isFromSource(InputDevice.SOURCE_GAMEPAD)) padUsed(event.getDeviceId());
+        if (event.isFromSource(InputDevice.SOURCE_GAMEPAD)) {
+            padUsed(event.getDeviceId());
+            if (menuShortcut(event)) {
+                showGameMenu();
+                return true;
+            }
+        }
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
                 && !event.isFromSource(InputDevice.SOURCE_GAMEPAD)
                 && !event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
@@ -166,6 +173,20 @@ public class Sonic4Activity extends SDLActivity {
         return super.dispatchTouchEvent(event);
     }
 
+    private boolean startHeld, selectHeld;
+
+    /** Start and Select together, as + and - on the Switch. */
+    private boolean menuShortcut(KeyEvent event) {
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_START) startHeld = down;
+        else if (event.getKeyCode() == KeyEvent.KEYCODE_BUTTON_SELECT) selectHeld = down;
+        else return false;
+        return down && event.getRepeatCount() == 0 && startHeld && selectHeld;
+    }
+
+    /** What was chosen goes elsewhere: the stage stays paused. */
+    private boolean menuLeaves;
+
     private void showGameMenu() {
         if (menu != null && menu.isShowing()) return;
         Context texts = TouchControlsSettingsActivity.localized(this, getIntent());
@@ -176,8 +197,10 @@ public class Sonic4Activity extends SDLActivity {
                 texts.getString(R.string.game_launcher),
                 texts.getString(R.string.game_quit),
         };
+        menuLeaves = false;
         menu = new AlertDialog.Builder(this, R.style.LauncherDialog)
                 .setItems(items, (dialog, which) -> {
+                    menuLeaves = which > 1;
                     if (which == 1) overlay.toggle();
                     else if (which == 2) openTouchSettings();
                     else if (which == 3) startActivity(new Intent(this, LauncherActivity.class)
@@ -185,6 +208,16 @@ public class Sonic4Activity extends SDLActivity {
                     else if (which == 4) finish();
                 })
                 .create();
+        // What is still held when the menu opens is let go over the menu: the game has to know.
+        menu.setOnKeyListener((dialog, key, event) -> {
+            if (event.isFromSource(InputDevice.SOURCE_GAMEPAD) && event.getAction() == KeyEvent.ACTION_UP) {
+                menuShortcut(event);
+                SDLControllerManager.onNativePadUp(event.getDeviceId(), key);
+            }
+            return false;
+        });
+        menu.setOnDismissListener(dialog -> nativeMenuOpen(menuLeaves ? -1 : 0));
+        nativeMenuOpen(1);
         menu.show();
     }
 
@@ -208,8 +241,8 @@ public class Sonic4Activity extends SDLActivity {
         lp.setMargins(dp(8), dp(24), dp(8), dp(8));
         btn.setLayoutParams(lp);
         btn.setContentDescription(TouchControlsSettingsActivity.localized(this, getIntent())
-                .getString(R.string.touch_title));
-        btn.setOnClickListener(v -> openTouchSettings());
+                .getString(R.string.game_menu));
+        btn.setOnClickListener(v -> showGameMenu());
         btn.setOnLongClickListener(v -> {
             // Quick toggle edit mode
             if (sControlsView != null) {
@@ -434,6 +467,7 @@ public class Sonic4Activity extends SDLActivity {
     /** The game shows L1 or R1 on the screen it is on. */
     static native boolean nativeShouldersWanted();
 
+    private static native void nativeMenuOpen(int state);
     private static native void nativeSetPowerSave(boolean on);
 
     private static native void nativeSetCutout(int left, int right);

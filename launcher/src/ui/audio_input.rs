@@ -235,6 +235,14 @@ fn input_card(input: &mut InputConfig, ui: &mut egui::Ui) -> bool {
     ui.label(RichText::new(i18n::t("audio.mapping_switch")).size(12.5).color(theme::TEXT_SECONDARY));
     #[cfg(target_os = "android")]
     ui.label(RichText::new(i18n::t("audio.mapping_android")).size(12.5).color(theme::TEXT_SECONDARY));
+    let keys = if cfg!(switch) {
+        "+ −"
+    } else if cfg!(target_os = "android") {
+        "MENU / Start + Select"
+    } else {
+        "Esc / Start + Select"
+    };
+    ui.label(RichText::new(i18n::tf("quick.hint", &[("keys", keys)])).size(12.5).color(theme::TEXT_SECONDARY));
     changed
 }
 

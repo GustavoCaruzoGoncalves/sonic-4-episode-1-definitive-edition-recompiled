@@ -13,8 +13,15 @@ use sonic4_online_client::contracts::rankings::{self as rules, Board};
 const ROWS: u64 = 10;
 const ZONES: [&str; 5] = ["Splash Hill", "Casino Street", "Lost Labyrinth", "Mad Gear", "E.G.G. Station"];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum View {
+    Everyone,
+    Friends,
+    Mine,
+}
+
 pub struct State {
-    mine: bool,
+    view: View,
     /// None: the total.
     stage: Option<u8>,
     metric: Metric,
@@ -29,7 +36,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
-            mine: false,
+            view: View::Everyone,
             stage: None,
             metric: Metric::Score,
             form: RecordForm::Any,
@@ -94,15 +101,16 @@ fn place(rank: u64, players: u64) -> String {
 
 pub fn render(ui: &mut Ui, o: &mut Online) {
     if o.signed_in() {
-        let current = Some(o.screens.rankings.mine);
-        let views = [(false, t("online.tab.rankings"), 0), (true, t("rank.mine"), o.waiting.len() as u64)];
+        let current = Some(o.screens.rankings.view);
+        let views = [(View::Everyone, t("online.tab.rankings"), 0), (View::Friends, t("friends.title"), 0), (View::Mine, t("rank.mine"), o.waiting.len() as u64)];
         ui.push_id("rank_views", |ui| {
-            if let Some(mine) = layout::tabs(ui, current, &views) {
-                o.screens.rankings.mine = mine;
+            if let Some(view) = layout::tabs(ui, current, &views) {
+                let state = &mut o.screens.rankings;
+                (state.view, state.page, state.board) = (view, 1, Slot::default());
             }
         });
     }
-    if o.signed_in() && o.screens.rankings.mine {
+    if o.signed_in() && o.screens.rankings.view == View::Mine {
         pending(ui, o);
         records(ui, o);
         history(ui, o);
@@ -113,6 +121,7 @@ pub fn render(ui: &mut Ui, o: &mut Online) {
 
 fn board(ui: &mut Ui, o: &mut Online) {
     let client = o.client.clone();
+    let friends = o.signed_in() && o.screens.rankings.view == View::Friends;
     let state = &mut o.screens.rankings;
     let mut changed = false;
     let stages: Vec<Option<u8>> = std::iter::once(None).chain((0..rules::STAGES).map(Some)).collect();
@@ -139,7 +148,10 @@ fn board(ui: &mut Ui, o: &mut Online) {
     ui.add_space(6.0);
     let Some(id) = (Board { stage: state.stage, metric: state.metric, form: state.form }).id() else { return };
     let start = (state.page.max(1) - 1) * ROWS + 1;
-    let shown = state.board.show(ui, &client, move |c, cancel| Ok((c.ranking(cancel, id, start, ROWS)?, Local::now())));
+    let shown = state.board.show(ui, &client, move |c, cancel| {
+        let ranking = if friends { c.friends_ranking(cancel, id)? } else { c.ranking(cancel, id, start, ROWS)? };
+        Ok((ranking, Local::now()))
+    });
     let Some(shown) = shown else { return };
     let (ranking, at) = (&shown.0, shown.1);
     card(ui, |ui| {
@@ -171,7 +183,8 @@ fn board(ui: &mut Ui, o: &mut Online) {
             _ => {}
         }
         let info = PageInfo { page: start.div_ceil(ROWS), per_page: ROWS, total: ranking.board.players };
-        if pager(ui, &mut o.screens.rankings.page, &info) {
+        // Friends come all at once.
+        if !friends && pager(ui, &mut o.screens.rankings.page, &info) {
             o.screens.rankings.board.reload();
         }
     });

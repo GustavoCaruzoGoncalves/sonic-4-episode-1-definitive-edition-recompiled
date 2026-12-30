@@ -848,6 +848,10 @@ pub fn prepare(
         let _ = fs::remove_file(file(paths));
         logger.warn(LogCategory::Launcher, format!("{}: {e}", file(paths).display()));
     }
+    #[cfg(not(any(target_os = "android", switch)))]
+    if let Err(e) = crate::quick_menu::write(paths) {
+        logger.warn(LogCategory::Launcher, format!("{}: {e}", crate::quick_menu::file(paths).display()));
+    }
 }
 
 /// Writes the description for the game that starts now. The pictures are drawn again only when

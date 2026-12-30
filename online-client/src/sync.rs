@@ -22,6 +22,8 @@ const PFD: &str = "PARAM.PFD";
 const KEEP_BACKUPS: usize = 20;
 
 pub struct LocalSave {
+    /// Which of the games in progress it is.
+    pub slot: u8,
     /// The game's savedata folder, `.../savedata/NPEB00153_0`.
     pub dir: PathBuf,
     /// Where replaced saves are kept.
@@ -68,6 +70,8 @@ pub enum Mode {
     /// The player compared both saves; `seen` is the online revision that was on screen.
     KeepLocal { seen: i64 },
     KeepOnline { seen: i64 },
+    /// Both go on, the local one as another game ([`crate::slots`]).
+    KeepBoth,
 }
 
 #[derive(Debug, Clone)]
@@ -79,6 +83,9 @@ pub enum Outcome {
     /// The online saves were deleted from another device; a manual sync uploads again.
     ClearedOnline,
     Conflict { local: Box<SaveSummary>, online: Box<SaveVersion> },
+    /// The local save took the place of the synced one and lacks what that had reached: a new
+    /// game. Nothing was sent. [`crate::slots`] gives it a place of its own.
+    StartedAnew { local: Box<SaveSummary>, online: Box<SaveVersion> },
 }
 
 struct Local {
@@ -111,6 +118,20 @@ impl LocalSave {
     /// The local save as the player sees it. None when the game has not saved yet.
     pub fn summary(&self) -> Result<Option<SaveSummary>, Error> {
         Ok(self.read()?.map(|l| l.summary))
+    }
+
+    pub fn exists(&self) -> bool {
+        self.dir.join(SDATA).exists()
+    }
+
+    /// Every file of it, pictures too.
+    pub(crate) fn copy_to(&self, other: &LocalSave) -> Result<(), Error> {
+        for entry in std::fs::read_dir(&self.dir)?.flatten() {
+            if entry.file_type()?.is_file() {
+                files::write(&other.dir.join(entry.file_name()), &std::fs::read(entry.path())?)?;
+            }
+        }
+        Ok(())
     }
 
     /// Copies the current save aside, whatever its state.
@@ -169,14 +190,14 @@ impl LocalSave {
 /// One synchronisation at a time in this process.
 static TURN: Mutex<()> = Mutex::new(());
 
-fn state_file(client: &Client) -> Result<PathBuf, Error> {
+fn state_file(client: &Client, slot: u8) -> Result<PathBuf, Error> {
     let user = client.session().ok_or(Error::SignedOut)?.user.id;
-    Ok(client.data_dir().join("sync").join(format!("{user}.json")))
+    Ok(client.data_dir().join("sync").join(if slot == 0 { format!("{user}.json") } else { format!("{user}-{slot}.json") }))
 }
 
 /// What this device last agreed on with the account.
-pub fn last_synced(client: &Client) -> Option<Synced> {
-    files::read_json(&state_file(client).ok()?)
+pub fn last_synced(client: &Client, slot: u8) -> Option<Synced> {
+    files::read_json(&state_file(client, slot).ok()?)
 }
 
 fn mark(v: &SaveVersion) -> Synced {
@@ -194,9 +215,15 @@ pub fn synchronize(
     if playing() {
         return Err(Error::Local("close the game before synchronising".into()));
     }
-    let state = state_file(client)?;
+    let state = state_file(client, save.slot)?;
     let local = save.read()?;
-    let head = client.save_head(cancel)?.head;
+    let head = if save.slot == 0 {
+        client.save_head(cancel, 0)?.head
+    } else {
+        // A server that knows only one game would take this one for that.
+        let Some(all) = client.save_slots(cancel)? else { return Ok(Outcome::NothingToSync) };
+        all.slots.into_iter().find(|s| s.slot == save.slot).map(|s| s.head)
+    };
     let last: Option<Synced> = files::read_json(&state);
     let head_mark = head.as_ref().map(mark);
     let mut action = decide(local.as_ref().map(|l| l.sha256.as_str()), last.as_ref(), head_mark.as_ref());
@@ -210,7 +237,14 @@ pub fn synchronize(
         (Mode::KeepOnline { seen }, Action::Conflict) if head_mark.as_ref().is_some_and(|h| h.revision == seen) => {
             action = Action::Download
         }
+        (Mode::KeepOnline { seen }, Action::Upload { base: Some(base) }) if base == seen => action = Action::Download,
         _ => {}
+    }
+    if let (Action::Upload { base: Some(_) } | Action::Conflict, Some(l), Some(h)) = (action, &local, &head) {
+        let anew = matches!(mode, Mode::Automatic | Mode::Manual) && action != Action::Conflict && !l.summary.covers(&h.summary);
+        if anew || mode == Mode::KeepBoth {
+            return Ok(Outcome::StartedAnew { local: Box::new(l.summary.clone()), online: Box::new(h.clone()) });
+        }
     }
 
     let (outcome, agreed) = match (action, local, head) {
@@ -222,7 +256,7 @@ pub fn synchronize(
                 param_sfo: l.sfo.as_ref().map(|b| BASE64_STANDARD.encode(b)),
                 resolves_conflict: matches!(mode, Mode::KeepLocal { .. }),
             };
-            match client.upload_save(cancel, &request) {
+            match client.upload_save(cancel, save.slot, &request) {
                 Ok(v) => (Outcome::Uploaded(v.clone()), v),
                 // Another device was faster.
                 Err(Error::Conflict(c)) => {
@@ -232,7 +266,7 @@ pub fn synchronize(
             }
         }
         (Action::Download, l, Some(v)) => {
-            let content = client.save_content(cancel, v.revision)?;
+            let content = client.save_content(cancel, save.slot, v.revision)?;
             save.replace(&content, l.as_ref().map(|l| l.sha256.as_str()), playing)?;
             (Outcome::Downloaded(content.version.clone()), content.version)
         }

@@ -46,6 +46,8 @@ int  nx_touch_save(const nx_touch_config* c, const char* path);     /* 1 = saved
 void nx_touch_start(const nx_touch_config* c);
 const nx_touch_config* nx_touch_current(void);
 nx_touch_output nx_touch_update(const nx_touch_input* in);
+int  nx_touch_wants_menu(void);                                     /* 1 once after a tap on the HUD button */
+void nx_touch_open(void);                                           /* the options of the touch controls */
 int  nx_touch_wants_pads(void);                                     /* 1 once after the player asked for the controller options */
 int  nx_touch_changed(void);                                        /* 1 once after the player changed something to save */
 void nx_touch_picture(uint8_t* rg, const uint8_t* atlas);             /* the file of make_atlas.py into the picture */

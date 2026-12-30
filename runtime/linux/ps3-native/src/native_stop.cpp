@@ -5,7 +5,9 @@
  * noreturn fatal stop required by PS3_NATIVE_STRICT (same contract as Windows).
  */
 
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <cstdlib>
 #include <cstring>
 
@@ -37,8 +39,12 @@ int32_t ps3_native_stop_cleanup(void)
     return CELL_OK;
 }
 
+extern "C" int ps3_host_quitting(void);     /* cellSysutil.c */
 [[noreturn]] void ps3_native_stop(void)
 {
+    /* The player asked to leave and the game is tidying up: not a failure. This thread stays
+     * here, and ps3_host_quit ends the program once no save is being written. */
+    while (ps3_host_quitting()) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     /* Fatal diagnostics cannot depend on teardown locks held by guest threads. */
     if (const auto* ctx = g_active_ctx) {
         fprintf(stderr,

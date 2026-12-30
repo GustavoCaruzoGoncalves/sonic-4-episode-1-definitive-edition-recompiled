@@ -7,6 +7,7 @@
  */
 
 #include "sceNpBasic.h"
+#include "np_ranking.h"
 #include <stdio.h>
 #include <string.h>
 #include "../../runtime/ppu/ppu_memory.h"   /* vm_write*: guest EA -> host, byte-swapped */
@@ -119,18 +120,24 @@ s32 sceNpBasicGetFriendListEntryCount(u32* count)
     if (!count)
         return (s32)SCE_NP_BASIC_ERROR_INVALID_ARGUMENT;
 
-    vm_write32((u32)(uintptr_t)count, (u32)0); /* offline -- no friends */
+    vm_write32((u32)(uintptr_t)count, np_ranking_active() ? np_ranking->friend_count() : 0);
     return CELL_OK;
 }
 
 s32 sceNpBasicGetFriendListEntry(u32 index, SceNpBasicFriendListEntry* entry)
 {
-    (void)index;
-    (void)entry;
+    char id[17];
 
     if (!basic_ready())
         return (s32)SCE_NP_BASIC_ERROR_NOT_INITIALIZED;
 
+    if (entry && np_ranking_active() && np_ranking->friend_id(index, id)) {
+        /* The title passes an SceNpId: 36 bytes that begin with the name. */
+        u8* to = vm_ptr8((u32)(uintptr_t)entry);
+        memset(to, 0, 36);
+        memcpy(to, id, strnlen(id, 16));
+        return CELL_OK;
+    }
     return (s32)SCE_NP_BASIC_ERROR_DATA_NOT_FOUND;
 }
 

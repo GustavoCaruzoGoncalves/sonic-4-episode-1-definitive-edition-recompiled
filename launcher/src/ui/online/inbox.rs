@@ -43,6 +43,12 @@ fn wording(n: &Notification, names: &mut super::achievements::Names, game: Optio
         (Kind::Moderation, Some("review")) => (t("online.note.hidden_review"), detail.into()),
         (Kind::Moderation, Some("comment")) => (t("online.note.hidden_comment"), detail.into()),
         (Kind::SyncConflict, Some(_)) => (t("online.sync.conflict"), t("online.sync.conflict_toast")),
+        (Kind::Account, _) if detail.starts_with("friend_request:") => {
+            (tf("friends.request_note", &[("name", &detail["friend_request:".len()..])]), t("friends.incoming"))
+        }
+        (Kind::Account, _) if detail.starts_with("friend_accepted:") => {
+            (tf("friends.accepted_note", &[("name", &detail["friend_accepted:".len()..])]), t("friends.accepted"))
+        }
         (Kind::Account, Some(name)) => (t("online.note.device"), tf("online.note.device_hint", &[("name", name)])),
         (Kind::Report, Some(title)) => {
             (t("online.note.report"), format!("{title}: {}", t(&format!("online.report_status.{detail}"))))
@@ -78,6 +84,10 @@ fn notifications(ui: &mut Ui, o: &mut Online) {
             ui.label(RichText::new(title).family(theme::bold()).color(color));
             muted(ui, &date(n.created_at));
             ui.label(body);
+            if n.detail.as_deref().is_some_and(|d| d.starts_with("friend_")) && theme::link(ui, &t("friends.title")).clicked() {
+                o.screens.friends.changed();
+                o.screens.open(super::Section::Friends);
+            }
             let id = n.id;
             if !n.read && button(ui, o, &t("online.mark_read")) {
                 o.act(ui.ctx(), "inbox", move |c, cancel| c.read_notification(cancel, id), |o, ()| read(o));

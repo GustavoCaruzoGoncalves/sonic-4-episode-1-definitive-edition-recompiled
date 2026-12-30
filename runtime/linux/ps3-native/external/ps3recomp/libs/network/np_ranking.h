@@ -11,7 +11,7 @@
 extern "C" {
 #endif
 
-#define NP_RANKING_ROWS 32
+#define NP_RANKING_ROWS 101   /* the player and 100 friends */
 typedef struct {
     char     online_id[17];
     uint32_t position, rank;
@@ -32,8 +32,11 @@ typedef struct {
     int  (*record)(uint32_t board, int64_t score, const uint32_t info[2]);
     int  (*range)(uint32_t board, uint32_t start, uint32_t count);
     int  (*own)(uint32_t board);
+    int  (*friends)(uint32_t board);                      /* the player and their friends */
     int  (*poll)(int request, np_ranking_reply* reply);   /* 1 when finished */
     void (*drop)(int request);
+    uint32_t (*friend_count)(void);
+    int  (*friend_id)(uint32_t index, char online_id[17]);
 } np_ranking_service;
 
 extern const np_ranking_service* np_ranking;

@@ -317,6 +317,9 @@ impl LauncherApp {
         self.online.game_starting();
         self.follow_the_game();
         self.write_game_menu();
+        if let Err(e) = self.online.describe_to_game(&self.config, &self.paths) {
+            self.logger.warn(LogCategory::Launcher, format!("online: no accounts in the game: {e}"));
+        }
         #[cfg(switch)]
         self.runtime.set_extra(self.online.game_variables(None));
         #[cfg(not(switch))]
@@ -764,7 +767,10 @@ impl eframe::App for LauncherApp {
                     });
                 });
             #[cfg(switch)]
-            crate::ui::pad_nav::mark(ctx);
+            {
+                crate::ui::switch_user::dialog(self, ui);
+                crate::ui::pad_nav::mark(ctx);
+            }
             return;
         }
 
@@ -801,6 +807,7 @@ impl eframe::App for LauncherApp {
         #[cfg(switch)]
         {
             crate::ui::file_browser::show(ctx);
+            crate::ui::switch_user::dialog(self, ui);
             crate::ui::pad_nav::link_window(ctx);
             crate::ui::pad_nav::mark(ctx);
         }

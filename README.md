@@ -79,7 +79,7 @@ Recorded from the Linux version, with the game's own graphics.
   a performance overlay, and touch controls on Android and Switch.
 - The original motion controls of the Special Stage: with the phone, the Switch or a controller with sensors (1.1.0).
 - The 12 original achievements, with notifications.
-- An optional online account: progress sync, reviews, comments and the game's own Leaderboards menu.
+- An optional online account: friends and what they are playing, progress sync, reviews, comments and the game's own Leaderboards menu. Several accounts on one device; on the Switch, one for each user of the console.
 - *Recomp Options* in the game's own Help & Options: the launcher's settings [inside the game](docs/RECOMP_OPTIONS.md).
 - The optional Drop Dash and Peel Out, and the choice to keep the stage music as Super Sonic.
 

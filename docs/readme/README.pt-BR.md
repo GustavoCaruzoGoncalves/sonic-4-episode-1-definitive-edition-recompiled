@@ -41,7 +41,7 @@ Sem vínculo com a SEGA, o Sonic Team ou a Sony Interactive Entertainment.
 - Resolução, filtros, limite de FPS e tela ultrawide até 32:9, ou ajustes automáticos para o seu aparelho.
 - Ícones do controle que você usa, botões configuráveis, painel de desempenho e controles de toque no Android e no Switch.
 - As 12 conquistas originais, com avisos na tela.
-- Conta online opcional: progresso sincronizado e o menu Classificações do próprio jogo.
+- Conta online opcional: amigos e o que eles estão jogando, progresso sincronizado e o menu Classificações do próprio jogo. Várias contas por aparelho; no Switch, uma por usuário.
 - Drop Dash, Peel Out e a escolha da música do Super Sonic, todos opcionais.
 - Os controles por movimento originais da Fase Especial: com o celular, o Switch ou um controle com sensores (1.1.0).
 

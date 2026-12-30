@@ -3542,6 +3542,9 @@ dependencies = [
 name = "sonic4-online-bridge"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "sonic4-l10n",
  "sonic4-online-client",
 ]
 

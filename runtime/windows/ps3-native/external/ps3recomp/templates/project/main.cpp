@@ -467,6 +467,12 @@ static DWORD WINAPI frame_clock_thread(LPVOID)
                       slow16 = slow20 = slow25 = 0;
                   }
               } }
+            /* Presents slower than the tick make this burst grow to its 240 ticks: seconds in
+             * which the window would hear neither a key nor its close button. */
+            if (rsx_ok && fired && rsx_backend_pump() != 0) {
+                rsx_ok = 0;
+                ps3_host_quit("window closed");
+            }
             next_tick += 16;             /* ~60 Hz */
             fired++;
             fired_total++;

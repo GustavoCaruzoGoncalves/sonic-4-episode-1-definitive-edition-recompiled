@@ -8,7 +8,8 @@
 #include <string.h>
 
 #include "nx_touch_text.h"
-#include "pad_menu.h"
+#include "nx_quick_menu.h"
+#include "quick_menu.h"
 #include "glyphs.h"
 #define ICONS ((uint32_t)NX_TOUCH_ICONS)
 #define AW ((uint32_t)NX_TOUCH_ATLAS_W)
@@ -222,7 +223,8 @@ void __wrap_perf_overlay_vk_record(VkCommandBuffer cb, uint32_t index)
     static nx_touch_sprite list[1400];             /* one thread draws */
     if (!s.dev || index >= s.count) return;
     /* The controller options cover everything; a notice goes with the touch controls. */
-    int n = pad_menu_is_open() ? 0 : nx_touch_sprites(list, 192);
+    int n = pad_menu_is_open() || quick_menu_is_open() ? 0 : nx_touch_sprites(list, 192);
+    n += nx_quick_menu_sprites(list + n, 1400 - n);
     n += pad_menu_sprites(list + n, 1400 - n);
     if (!n) return;
     int design;

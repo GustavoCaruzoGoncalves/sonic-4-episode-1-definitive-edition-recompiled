@@ -25,6 +25,7 @@
 #include "rsx_texture_layout.h"
 #include "metal_frame_rate.h"
 #include "perf_overlay_host.h"
+#include "quick_menu.h"
 #include "../network/trophy_overlay.h"
 
 #include <stddef.h>
@@ -512,7 +513,7 @@ static LRESULT CALLBACK gl_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         s_gl.window_closed = 1;
         return 0;
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) { s_gl.window_closed = 1; return 0; }
+        if (wp == VK_ESCAPE) { if (!(lp & (1 << 30)) && !quick_menu_escape()) s_gl.window_closed = 1; return 0; }
         if (perf_overlay_win32_key(wp, lp)) return 0;
         break;
     case WM_SYSKEYDOWN:   /* a shortcut with Alt, or F10 */

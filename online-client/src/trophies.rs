@@ -39,6 +39,13 @@ fn brought(user_data: &Path) -> BTreeSet<u32> {
     files::read_json(&brought_file(user_data)).unwrap_or_default()
 }
 
+/// Call before the game or the launcher takes these over from the account.
+pub fn mark_brought(user_data: &Path, new: &[(u32, u64)]) -> std::io::Result<()> {
+    let mut all = brought(user_data);
+    all.extend(new.iter().map(|(id, _)| *id));
+    files::write_json(&brought_file(user_data), &all)
+}
+
 /// What was earned on this device. What an account brought is left out, or it would pass to the next account that
 /// signs in here.
 pub fn claims(user_data: &Path) -> Vec<UnlockClaim> {
@@ -64,9 +71,7 @@ pub fn bring(user_data: &Path, account: &AchievementList) -> std::io::Result<usi
     if new.is_empty() {
         return Ok(0);
     }
-    let mut from_account = brought(user_data);
-    from_account.extend(new.iter().map(|(id, _)| *id));
-    files::write_json(&brought_file(user_data), &from_account)?;
+    mark_brought(user_data, &new)?;
     let mut all = read(user_data);
     all.extend(new.iter().copied());
     // One achievement per line: the game reads the file that way.

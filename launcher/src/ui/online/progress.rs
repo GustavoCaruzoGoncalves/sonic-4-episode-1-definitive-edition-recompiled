@@ -4,6 +4,7 @@ use crate::i18n::{t, tf};
 use crate::online::Online;
 use crate::ui::{layout, theme};
 use eframe::egui::{RichText, Ui};
+use sonic4_online_client::cache::Scope;
 use sonic4_online_client::contracts::api::*;
 use sonic4_online_client::contracts::save::SaveSummary;
 use sonic4_online_client::sync::{Mode, Outcome};
@@ -14,6 +15,7 @@ use std::time::{Duration, Instant};
 pub struct LocalView {
     read_at: Option<Instant>,
     save: Option<Result<Option<SaveSummary>, String>>,
+    slots: Vec<(u8, Option<SaveSummary>)>,
 }
 
 pub fn summary(ui: &mut Ui, s: &SaveSummary) {
@@ -33,9 +35,10 @@ pub fn render(ui: &mut Ui, o: &mut Online) {
         return;
     }
     status_card(ui, o);
-    if let Some(Outcome::Conflict { local, online }) = o.outcome.clone() {
+    if let Some(Outcome::Conflict { local, online } | Outcome::StartedAnew { local, online }) = o.outcome.clone() {
         conflict_card(ui, o, &local, &online);
     }
+    slots_card(ui, o);
     let client = o.client.clone();
     card(ui, |ui| {
         heading(ui, &t("online.stats"));
@@ -55,9 +58,16 @@ pub fn local(o: &mut Online) -> Option<Result<Option<SaveSummary>, String>> {
     let view = &mut o.screens.local_save;
     if view.read_at.is_none_or(|at| at.elapsed() > Duration::from_secs(4)) {
         view.save = o.game.as_ref().map(|g| g.save().summary().map_err(|e| error_text(&e)));
+        view.slots = o.game.iter().flat_map(|g| (0..SAVE_SLOTS).map(|s| (s, g.slots.save(s).summary().ok().flatten()))).collect();
         view.read_at = Some(Instant::now());
     }
     view.save.clone()
+}
+
+/// What each of the player's games holds on this device.
+fn local_slots(o: &mut Online) -> Vec<(u8, Option<SaveSummary>)> {
+    local(o);
+    o.screens.local_save.slots.clone()
 }
 
 fn status_card(ui: &mut Ui, o: &mut Online) {
@@ -77,7 +87,7 @@ fn status_card(ui: &mut Ui, o: &mut Online) {
             (_, Some(e)) => Some((error_text(e), theme::WARN_AMBER)),
             (Some(Outcome::InSync(_) | Outcome::Uploaded(_) | Outcome::Downloaded(_)), _) => Some((t("online.sync.done"), theme::EMERALD_OK)),
             (Some(Outcome::ClearedOnline), _) => Some((t("online.sync.cleared"), theme::WARN_AMBER)),
-            (Some(Outcome::Conflict { .. }), _) => Some((t("online.sync.conflict"), theme::WARN_AMBER)),
+            (Some(Outcome::Conflict { .. } | Outcome::StartedAnew { .. }), _) => Some((t("online.sync.conflict"), theme::WARN_AMBER)),
             _ => None,
         };
         if let Some((text, color)) = state {
@@ -129,6 +139,13 @@ fn conflict_card(ui: &mut Ui, o: &mut Online, local: &SaveSummary, online: &Save
                 choice = Some(if i == 0 { Mode::KeepLocal { seen } } else { Mode::KeepOnline { seen } });
             }
         });
+        if free_slot(o).is_some() {
+            ui.separator();
+            muted(ui, &t("saves.both_hint"));
+            if main_button(ui, o, free, &t("saves.both")) {
+                choice = Some(Mode::KeepBoth);
+            }
+        }
         if let Some(mode) = choice {
             o.synchronize(ui.ctx(), mode);
         }
@@ -136,12 +153,84 @@ fn conflict_card(ui: &mut Ui, o: &mut Online, local: &SaveSummary, online: &Save
     ui.add_space(8.0);
 }
 
+fn online_slots(ui: &Ui, o: &mut Online) {
+    let client = o.client.clone();
+    o.screens.online_slots.quiet_cached(ui.ctx(), &client, Scope::Private, "save_slots", |c, cancel| c.save_slots(cancel));
+}
+
+/// Where another game can go. None until it is known which places the account uses, or a new
+/// game could land on one that is only online.
+fn free_slot(o: &Online) -> Option<u8> {
+    let online = o.screens.online_slots.value()?;
+    let online = online.as_ref().as_ref()?;
+    let used: Vec<u8> = online.slots.iter().map(|s| s.slot).collect();
+    o.game.as_ref()?.slots.free(&used)
+}
+
+/// The player's games: each with its own progress, all of the same account.
+fn slots_card(ui: &mut Ui, o: &mut Online) {
+    online_slots(ui, o);
+    let Some(slots) = o.game.as_ref().map(|g| g.slots.clone()) else { return };
+    let online = o.screens.online_slots.value();
+    let online = online.as_ref().and_then(|s| s.as_ref().as_ref()).map(|s| s.slots.as_slice()).unwrap_or_default();
+    let active = slots.active();
+    let ready = !o.syncing() && !o.is_playing();
+    let mut play = None;
+    card(ui, |ui| {
+        heading(ui, &t("saves.title"));
+        muted(ui, &t("saves.hint"));
+        for (slot, here) in local_slots(o) {
+            let there = online.iter().find(|s| s.slot == slot).map(|s| &s.head.summary);
+            if here.is_none() && there.is_none() && slot != active {
+                continue;
+            }
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(tf("saves.game", &[("n", &(slot + 1).to_string())])).family(theme::bold()));
+                if slot == active {
+                    theme::status_badge(ui, t("online.current"), theme::EMERALD_OK);
+                }
+            });
+            muted(ui, &here.as_ref().or(there).map_or_else(|| t("saves.empty"), short));
+            if slot != active {
+                ui.add_enabled_ui(ready, |ui| {
+                    if button(ui, o, &t("saves.play")) {
+                        play = Some(slot);
+                    }
+                });
+            }
+        }
+        // A new one that is still empty is new enough.
+        if let Some(free) = free_slot(o).filter(|f| *f != active) {
+            ui.separator();
+            ui.add_enabled_ui(ready, |ui| {
+                if button(ui, o, &t("saves.new")) {
+                    play = Some(free);
+                }
+            });
+        }
+    });
+    if let Some(slot) = play {
+        o.play_slot(slot);
+    }
+}
+
+fn short(s: &SaveSummary) -> String {
+    format!(
+        "{} · {} · {}",
+        tf("online.acts", &[("n", &s.acts_recorded().to_string()), ("total", &s.acts.len().to_string())]),
+        tf("online.emeralds", &[("n", &s.emerald_count().to_string())]),
+        tf("online.total_score", &[("n", &s.total_score().to_string())]),
+    )
+}
+
 fn history_card(ui: &mut Ui, o: &mut Online) {
     let client = o.client.clone();
+    let slot = o.game.as_ref().map_or(0, |g| g.slots.active());
     card(ui, |ui| {
         heading(ui, &t("online.history"));
         muted(ui, &t("online.history_hint"));
-        let versions = o.screens.versions.show(ui, &client, |c, cancel| c.save_versions(cancel, 1));
+        let versions = o.screens.versions.show(ui, &client, move |c, cancel| c.save_versions(cancel, slot, 1));
         let Some(versions) = versions else { return };
         if versions.items.is_empty() {
             muted(ui, &t("online.empty"));
@@ -165,7 +254,7 @@ fn history_card(ui: &mut Ui, o: &mut Online) {
                 o.act(
                     ui.ctx(),
                     "history",
-                    move |c, cancel| c.restore_save(cancel, revision, head),
+                    move |c, cancel| c.restore_save(cancel, slot, revision, head),
                     // The restored revision is the newest now; bring it to this device.
                     move |o, _| {
                         o.screens.progress_changed();

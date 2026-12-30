@@ -33,6 +33,7 @@
     <string name="touch_strength">Intensidad de vibración</string>
     <string name="touch_off_hint">Los controles táctiles están desactivados. Para volver a mostrarlos, usa Atrás para abrir el menú y elige «Controles táctiles».</string>
     <string name="touch_done">Listo</string>
+    <string name="game_menu">Menú del juego</string>
     <string name="game_resume">Continuar juego</string>
     <string name="overlay_show">Mostrar panel de rendimiento</string>
     <string name="overlay_hide">Ocultar panel de rendimiento</string>

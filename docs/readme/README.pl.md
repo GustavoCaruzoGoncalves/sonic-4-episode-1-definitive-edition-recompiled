@@ -41,7 +41,7 @@ Projekt nie jest powiązany z firmami SEGA, Sonic Team ani Sony Interactive Ente
 - Rozdzielczość, filtry, limit FPS i ekran ultrapanoramiczny do 32:9 albo automatyczne ustawienia dla twojego urządzenia.
 - Ikony używanego kontrolera, konfigurowalne przyciski, panel wydajności oraz sterowanie dotykowe na Androidzie i Switchu.
 - 12 oryginalnych trofeów z powiadomieniami na ekranie.
-- Opcjonalne konto online: synchronizacja postępów i menu rankingów z gry.
+- Opcjonalne konto online: znajomi i to, w co grają, synchronizacja postępów i menu rankingów z gry. Kilka kont na urządzeniu; na Switchu jedno na użytkownika.
 - Drop Dash, Peel Out i wybór muzyki Super Sonica, wszystko opcjonalnie.
 - Oryginalne sterowanie ruchem w etapie specjalnym: telefonem, konsolą Switch lub kontrolerem z czujnikami (1.1.0).
 

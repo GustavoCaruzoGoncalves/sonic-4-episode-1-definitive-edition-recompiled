@@ -102,7 +102,8 @@ static void recover_saves(const std::string& dir, int depth = 0)
     }
     closedir(d);
     for (const auto& path : aside) fprintf(stderr, "[switch] recover %s: %d\n", path.c_str(), nx_recover_file(path.c_str()));
-    if (depth < 4) for (const auto& f : folders) recover_saves(f, depth + 1);
+    // profiles/<id>/slots/<n>/dev_hdd0/home/00000001/savedata/NPEB00153_0
+    if (depth < 10) for (const auto& f : folders) recover_saves(f, depth + 1);
 }
 
 // A copy of the save before each game, in Backups/saves/1 to 5 (1 is the newest), when it is not
@@ -113,27 +114,22 @@ static std::string whole(const std::string& path)
     if (FILE* f = fopen(path.c_str(), "rb")) { char b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f))) data.append(b, n); fclose(f); }
     return data;
 }
-static void find_saves(const std::string& dir, std::vector<std::string>& found, int depth = 0)
-{
-    DIR* d = opendir(dir.c_str());
-    if (!d) return;
-    std::vector<std::string> folders;
-    while (const dirent* e = readdir(d)) {
-        const std::string name = e->d_name;
-        if (name == "SDATA000.DAT") found.push_back(dir);
-        else if (e->d_type == DT_DIR && name != "." && name != "..") folders.push_back(dir + "/" + name);
-    }
-    closedir(d);
-    if (depth < 4) for (const auto& f : folders) find_saves(f, found, depth + 1);
-}
 static void back_up_save(const std::string& root)
 {
-    std::vector<std::string> found;
-    find_saves(root + "/gamedata", found);
-    if (found.empty()) return;
-    const std::string base = root + "/Backups/saves", now = whole(found[0] + "/SDATA000.DAT");
-    if (now.empty() || now == whole(base + "/1/SDATA000.DAT")) return;
+    const char* const player = getenv("PS3_SAVEDATA_ROOT");
+    const std::string save = (player && *player ? std::string(player) : root + "/gamedata/dev_hdd0/home/00000001/savedata") + "/NPEB00153_0";
+    // Each player and each of their games has copies of its own: Backups/saves/profiles-<id>-slots-<n>/1
+    std::string base = root + "/Backups/saves";
     mkdir((root + "/Backups").c_str(), 0777); mkdir(base.c_str(), 0777);
+    const size_t from = save.find("/gamedata/") + 10, end = save.find("/dev_hdd0/");
+    if (from >= 10 && end != std::string::npos && end > from) {
+        std::string who = save.substr(from, end - from);
+        for (char& c : who) if (c == '/') c = '-';
+        base += "/" + who;
+    }
+    const std::string now = whole(save + "/SDATA000.DAT");
+    if (now.empty() || now == whole(base + "/1/SDATA000.DAT")) return;
+    mkdir(base.c_str(), 0777);
     const char* const files[] = {"SDATA000.DAT", "PARAM.SFO", "PARAM.PFD"};
     for (int i = 5; i > 1; --i)
         for (const char* f : files) {
@@ -145,7 +141,7 @@ static void back_up_save(const std::string& root)
     mkdir((base + "/1").c_str(), 0777);
     bool ok = true;
     for (const char* f : files) {
-        const std::string data = whole(found[0] + "/" + f);
+        const std::string data = whole(save + "/" + f);
         if (FILE* o = fopen((base + "/1/" + f).c_str(), "wb")) { ok &= fwrite(data.data(), 1, data.size(), o) == data.size(); ok &= !fclose(o); } else ok = false;
     }
     fprintf(stderr, "[switch] save copied to Backups/saves/1: %s\n", ok ? "ok" : "FAILED");

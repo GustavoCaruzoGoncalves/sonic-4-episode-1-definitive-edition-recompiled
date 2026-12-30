@@ -33,6 +33,7 @@
     <string name="touch_strength">Vibrationsstärke</string>
     <string name="touch_off_hint">Die Touch-Steuerung ist aus. Um sie wieder einzublenden, öffne mit „Zurück“ das Menü und wähle „Touch-Steuerung“.</string>
     <string name="touch_done">Fertig</string>
+    <string name="game_menu">Spielmenü</string>
     <string name="game_resume">Weiterspielen</string>
     <string name="overlay_show">Leistungsanzeige einblenden</string>
     <string name="overlay_hide">Leistungsanzeige ausblenden</string>

@@ -191,6 +191,22 @@ impl Client {
         crate::cache::clear_private(self);
     }
 
+    /// Takes over what another program did with the session on this device: the launcher and
+    /// the game share it. True when who is signed in changed.
+    pub fn reload(&self) -> bool {
+        let Some(server) = self.server.as_deref() else { return false };
+        let _turn = lock(&self.renewing);
+        let saved = self.store.load(server);
+        let mut current = lock(&self.session);
+        let id = |s: &Option<Session>| s.as_ref().map(|s| s.user.id);
+        let changed = id(&saved) != id(&current);
+        // Newer tokens are found when they are needed.
+        if changed {
+            *current = saved;
+        }
+        changed
+    }
+
     fn token(&self) -> Option<String> {
         lock(&self.session).as_ref().map(|s| s.tokens.access_token.clone())
     }
@@ -280,6 +296,11 @@ impl Client {
             }
             other => other,
         }
+    }
+
+    /// Without the session, whoever is signed in.
+    pub(crate) fn send_anonymous(&self, call: Call, cancel: &Cancel) -> Result<Vec<u8>, Error> {
+        self.attempt(&call, None, cancel)
     }
 
     /// Like `send`, but answers `SignedOut` at once without a session.

@@ -3,20 +3,20 @@
 //! The game's threads only leave a message here. One thread keeps and sends results; each
 //! ranking request has its own short-lived thread, as in the launchers.
 
+mod bridge;
+pub mod panel;
+
+use bridge::{lock, Bridge, Post, BRIDGE};
 use sonic4_online_client::contracts::api::*;
-use sonic4_online_client::task::{Cancel, Task};
-use sonic4_online_client::{results, uuid::Uuid, Client, Error};
-use std::collections::HashMap;
+use sonic4_online_client::task::Cancel;
+use sonic4_online_client::{profiles, uuid::Uuid, Client, Error};
 use std::ffi::{c_char, c_int, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::Ordering;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-const ABI: u32 = 1;
-const ROWS: usize = 32;
-const FIRST_RETRY: Duration = Duration::from_secs(20);
-const LAST_RETRY: Duration = Duration::from_secs(300);
+const ABI: u32 = 2;
+const ROWS: usize = 101;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -73,19 +73,6 @@ fn answer(status: Status) -> Answer {
     Answer { status: status as u32, rank: 0, players: 0, count: 0, rows: [EMPTY; ROWS] }
 }
 
-struct Bridge {
-    client: Arc<Client>,
-    game_version: String,
-    results: Sender<StageResult>,
-    requests: Mutex<(i32, HashMap<i32, Task<Answer>>)>,
-}
-
-static BRIDGE: OnceLock<Bridge> = OnceLock::new();
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// A panic must not cross into C.
 fn guard<T>(fallback: T, work: impl FnOnce() -> Option<T>) -> T {
     catch_unwind(AssertUnwindSafe(work)).ok().flatten().unwrap_or(fallback)
@@ -95,94 +82,21 @@ fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-impl Bridge {
-    fn result(&self, r: &GameResult, source: ResultSource) -> Option<StageResult> {
-        Some(StageResult {
-            id: Uuid::new_v4(),
-            stage: u8::try_from(r.stage).ok()?,
-            source,
-            metric: if r.metric == 0 { Metric::Time } else { Metric::Score },
-            value: r.value,
-            super_sonic: r.super_sonic != 0,
-            time_frames: (r.time_frames > 0).then_some(r.time_frames),
-            parts: (r.has_parts != 0).then_some(ScoreParts { base: r.base, ring_bonus: r.ring_bonus, time_bonus: r.time_bonus }),
-            abilities: r.abilities as u8,
-            tag: r.tag as u8,
-            achieved_at: now_ms(),
-            game_version: self.game_version.clone(),
-        })
-    }
-
-    fn ask(&self, work: impl FnOnce(&Client, &Cancel) -> Result<Answer, Error> + Send + 'static) -> c_int {
-        let client = self.client.clone();
-        let task = Task::spawn(|| {}, move |cancel| {
-            Ok(work(&client, cancel).unwrap_or_else(|e| {
-                eprintln!("[online] ranking request: {e}");
-                answer(match e {
-                    Error::SignedOut => Status::SignedOut,
-                    Error::Refused { .. } | Error::RateLimited { .. } => Status::Refused,
-                    _ => Status::Offline,
-                })
-            }))
-        });
-        let mut requests = lock(&self.requests);
-        requests.0 = requests.0.checked_add(1).unwrap_or(1);
-        let id = requests.0;
-        requests.1.insert(id, task);
-        id
-    }
-}
-
-/// Keeps new results and sends what is waiting, now or when the connection returns.
-fn deliver(client: Arc<Client>) -> Sender<StageResult> {
-    let (sender, inbox) = channel::<StageResult>();
-    let work = move || {
-        let mut retry = FIRST_RETRY;
-        let mut wait = Duration::from_secs(5); // what earlier games left; the game starts first
-        loop {
-            match inbox.recv_timeout(wait) {
-                Ok(result) => {
-                    match results::keep(&client, &result) {
-                        Ok(()) => eprintln!("[online] stage {} {} {} kept, sending", result.stage, result.metric.as_str(), result.value),
-                        Err(e) => eprintln!("[online] result not kept: {e}"),
-                    }
-                    (retry, wait) = (FIRST_RETRY, Duration::from_millis(200));
-                    continue; // several results of one act travel together
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
-            if results::pending(&client).is_empty() {
-                wait = Duration::from_secs(3600);
-                continue;
-            }
-            match results::send_pending(&client, &Cancel::default()) {
-                Ok(sent) => {
-                    for r in &sent.results {
-                        eprintln!(
-                            "[online] result {}: {}{}{}", r.id, r.status.as_str(),
-                            r.reason.as_ref().map(|w| format!(" ({w})")).unwrap_or_default(),
-                            r.rank.map(|n| format!(", rank {n}")).unwrap_or_default(),
-                        );
-                    }
-                    if !sent.unlocked.is_empty() {
-                        eprintln!("[online] achievements confirmed by the server: {:?}", sent.unlocked);
-                    }
-                    wait = Duration::from_secs(3600);
-                }
-                Err(e) => {
-                    eprintln!("[online] results stay on this device for now: {e}");
-                    wait = match e {
-                        Error::RateLimited { seconds } => Duration::from_secs(seconds.clamp(5, 900)),
-                        _ => retry,
-                    };
-                    retry = (retry * 2).min(LAST_RETRY);
-                }
-            }
-        }
-    };
-    let _ = std::thread::Builder::new().name("online-results".into()).spawn(work);
-    sender
+fn result(bridge: &Bridge, r: &GameResult, source: ResultSource) -> Option<StageResult> {
+    Some(StageResult {
+        id: Uuid::new_v4(),
+        stage: u8::try_from(r.stage).ok()?,
+        source,
+        metric: if r.metric == 0 { Metric::Time } else { Metric::Score },
+        value: r.value,
+        super_sonic: r.super_sonic != 0,
+        time_frames: (r.time_frames > 0).then_some(r.time_frames),
+        parts: (r.has_parts != 0).then_some(ScoreParts { base: r.base, ring_bonus: r.ring_bonus, time_bonus: r.time_bonus }),
+        abilities: r.abilities as u8,
+        tag: r.tag as u8,
+        achieved_at: now_ms(),
+        game_version: bridge.game_version.clone(),
+    })
 }
 
 fn upload(client: &Client, cancel: &Cancel, result: StageResult) -> Result<Answer, Error> {
@@ -239,17 +153,20 @@ pub extern "C" fn s4on_abi() -> u32 {
 /// # Safety
 /// The arguments are NUL-terminated strings or null.
 #[no_mangle]
-pub unsafe extern "C" fn s4on_start(dir: *const c_char, server: *const c_char, game_version: *const c_char) -> c_int {
+pub unsafe extern "C" fn s4on_start(dir: *const c_char, server: *const c_char, game_version: *const c_char, gamedata: *const c_char) -> c_int {
     guard(0, || {
         let (dir, server) = (text(dir)?, text(server)?);
         let game_version = text(game_version).unwrap_or_default();
-        let bridge = BRIDGE.get_or_init(|| {
-            let agent = format!("Sonic4Recompiled/{game_version} ({})", std::env::consts::OS);
-            let client = Arc::new(Client::new(Some(&server), dir.into(), &agent));
-            Bridge { results: deliver(client.clone()), client, game_version, requests: Mutex::default() }
-        });
-        Some(bridge.client.session().is_some().into())
+        let bridge = Bridge::start(dir.into(), server, game_version, text(gamedata).unwrap_or_default().into());
+        Some(bridge.client().session().is_some().into())
     })
+}
+
+unsafe fn give(value: &str, out: *mut c_char, size: u32) -> Option<()> {
+    let n = value.len().min((size as usize).checked_sub(1)?);
+    std::ptr::copy_nonoverlapping(value.as_ptr().cast(), out, n);
+    *out.add(n) = 0;
+    Some(())
 }
 
 /// # Safety
@@ -257,11 +174,7 @@ pub unsafe extern "C" fn s4on_start(dir: *const c_char, server: *const c_char, g
 #[no_mangle]
 pub unsafe extern "C" fn s4on_name(out: *mut c_char, size: u32) -> c_int {
     guard(0, || {
-        let name = BRIDGE.get()?.client.session()?.user.username;
-        let n = name.len().min((size as usize).checked_sub(1)?);
-        std::ptr::copy_nonoverlapping(name.as_ptr().cast(), out, n);
-        *out.add(n) = 0;
-        Some(1)
+        give(&BRIDGE.get()?.client().session()?.user.username, out, size).map(|()| 1)
     })
 }
 
@@ -271,7 +184,8 @@ pub unsafe extern "C" fn s4on_name(out: *mut c_char, size: u32) -> c_int {
 pub unsafe extern "C" fn s4on_act_result(result: *const GameResult) {
     guard((), || {
         let bridge = BRIDGE.get()?;
-        let _ = bridge.results.send(bridge.result(result.as_ref()?, ResultSource::ActResult)?);
+        let result = self::result(bridge, result.as_ref()?, ResultSource::ActResult)?;
+        let _ = lock(&bridge.post).send(Post::Result(bridge.client(), Box::new(result)));
         Some(())
     })
 }
@@ -282,7 +196,7 @@ pub unsafe extern "C" fn s4on_act_result(result: *const GameResult) {
 pub unsafe extern "C" fn s4on_upload(result: *const GameResult) -> c_int {
     guard(0, || {
         let bridge = BRIDGE.get()?;
-        let result = bridge.result(result.as_ref()?, ResultSource::RankingUpload)?;
+        let result = self::result(bridge, result.as_ref()?, ResultSource::RankingUpload)?;
         Some(bridge.ask(move |client, cancel| upload(client, cancel, result)))
     })
 }
@@ -333,5 +247,160 @@ pub extern "C" fn s4on_drop(request: c_int) {
     guard((), || {
         lock(&BRIDGE.get()?.requests).1.remove(&request);
         Some(())
+    })
+}
+
+// ---- friends ----
+
+/// The player and their friends, best first.
+#[no_mangle]
+pub extern "C" fn s4on_friends_ranking(board: u32) -> c_int {
+    guard(0, || {
+        let board = u16::try_from(board).ok()?;
+        Some(BRIDGE.get()?.ask(move |client, cancel| {
+            let page = client.friends_ranking(cancel, board)?;
+            Ok(listing(page.board.players, page.entries.iter()))
+        }))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn s4on_friend_count() -> u32 {
+    guard(0, || Some(lock(&BRIDGE.get()?.friends).len() as u32))
+}
+
+/// # Safety
+/// `out` has room for `size` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn s4on_friend_name(index: u32, out: *mut c_char, size: u32) -> c_int {
+    guard(0, || {
+        let name = lock(&BRIDGE.get()?.friends).get(index as usize)?.clone();
+        give(&name, out, size).map(|()| 1)
+    })
+}
+
+/// The stage on the screen as the rankings count it, or -1.
+#[no_mangle]
+pub extern "C" fn s4on_stage(stage: c_int) {
+    if let Some(bridge) = BRIDGE.get() {
+        bridge.stage.store(stage, Ordering::Relaxed);
+    }
+}
+
+/// Where the active profile keeps its trophies, below the folder of the game data: empty for
+/// the first one. Answers a number that grows when that, the save or the list of
+/// `s4on_unlocked` changes.
+///
+/// # Safety
+/// `out` has room for `size` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn s4on_profile(out: *mut c_char, size: u32) -> u32 {
+    guard(0, || {
+        let bridge = BRIDGE.get()?;
+        let epoch = bridge.epoch.load(Ordering::SeqCst);
+        let id = bridge.profile();
+        give(&if id == profiles::MAIN { String::new() } else { format!("profiles/{id}") }, out, size)?;
+        Some(epoch)
+    })
+}
+
+/// The folder with the save in it, one of several per profile, below the same folder.
+///
+/// # Safety
+/// `out` has room for `size` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn s4on_save_path(out: *mut c_char, size: u32) -> c_int {
+    guard(0, || {
+        let bridge = BRIDGE.get()?;
+        let slots = bridge.slots(std::path::Path::new(""));
+        let folder = slots.save(slots.active()).dir;
+        let below = folder.parent()?.strip_prefix(&bridge.gamedata).ok()?.to_str()?.replace('\\', "/");
+        give(&below, out, size).map(|()| 1)
+    })
+}
+
+/// Achievements of the account that this device lacked when it asked.
+///
+/// # Safety
+/// `id` and `time` can be written.
+#[no_mangle]
+pub unsafe extern "C" fn s4on_unlocked(index: u32, id: *mut u32, time: *mut u64) -> c_int {
+    guard(0, || {
+        let one = *lock(&BRIDGE.get()?.unlocked).get(index as usize)?;
+        (*id.as_mut()?, *time.as_mut()?) = one;
+        Some(1)
+    })
+}
+
+// ---- the panel ----
+
+/// `description`: a file written by the launcher. The panel is there once `s4on_panel_state`
+/// says so.
+///
+/// # Safety
+/// A NUL-terminated string or null.
+#[no_mangle]
+pub unsafe extern "C" fn s4on_panel_start(description: *const c_char) {
+    guard((), || {
+        panel::start(BRIDGE.get()?, text(description)?.into());
+        Some(())
+    })
+}
+#[no_mangle]
+pub extern "C" fn s4on_panel_open(reason: u32) {
+    guard((), || Some(panel::post(panel::Event::Open(reason))))
+}
+#[no_mangle]
+pub extern "C" fn s4on_panel_key(key: u32) {
+    guard((), || Some(panel::post(panel::Event::Key(panel::Key::from(key)?))))
+}
+/// # Safety
+/// A NUL-terminated string or null.
+#[no_mangle]
+pub unsafe extern "C" fn s4on_panel_text(typed: *const c_char) {
+    guard((), || Some(panel::post(panel::Event::Text(text(typed)?))))
+}
+/// For a keyboard that shows the text itself: what is being written now. 0: nothing, 1: a text,
+/// 2: a password, whose content is not told.
+///
+/// # Safety
+/// `name` and `value` have room for `size` bytes each.
+#[no_mangle]
+pub unsafe extern "C" fn s4on_panel_field(name: *mut c_char, value: *mut c_char, size: u32) -> c_int {
+    guard(0, || {
+        let (what, now, secret) = panel::field()?;
+        give(&what, name, size)?;
+        give(&now, value, size)?;
+        Some(if secret { 2 } else { 1 })
+    })
+}
+#[no_mangle]
+pub extern "C" fn s4on_panel_state() -> u32 {
+    panel::state()
+}
+/// # Safety
+/// `rgba`: 96x96 pixels, or null when the button has no picture.
+#[no_mangle]
+pub unsafe extern "C" fn s4on_panel_icon(which: u32, rgba: *const u8) {
+    guard((), || {
+        let picture = (!rgba.is_null()).then(|| std::slice::from_raw_parts(rgba, 96 * 96 * 4).to_vec());
+        Some(panel::post(panel::Event::Icon(which, picture)))
+    })
+}
+#[no_mangle]
+pub extern "C" fn s4on_badge_width() -> u32 {
+    panel::badge_width()
+}
+/// Copies the rows of the picture that changed. 0: nothing did.
+///
+/// # Safety
+/// `picture` has room for S4ON_SHEET_W x S4ON_SHEET_H pixels.
+#[no_mangle]
+pub unsafe extern "C" fn s4on_sheet(picture: *mut u32) -> c_int {
+    guard(0, || {
+        if picture.is_null() {
+            return None;
+        }
+        Some(panel::take_sheet(std::slice::from_raw_parts_mut(picture, panel::SHEET_W * panel::SHEET_H)).into())
     })
 }

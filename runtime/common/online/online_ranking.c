@@ -1,8 +1,8 @@
 /* online_ranking.c -- loads the online client and puts it behind sceNpScore.
  *
  * SONIC4_ONLINE_LIB, SONIC4_ONLINE_DIR and SONIC4_ONLINE_API come from the launcher. Without
- * any of them, or when the library cannot be loaded, nothing is installed and the game is the
- * offline one. Loading and opening the session happen on a thread of their own.
+ * a server there is only the panel of the title screen, with the saved games. Without the others,
+ * or when the library cannot be loaded, nothing is installed and the game is the offline one. Loading and opening the session happen on a thread of their own.
  */
 #include "online_ranking.h"
 #include "np_ranking.h"
@@ -19,6 +19,7 @@ void nx_online_begin(void);      /* runtime/switch/online */
 #else
 #  include <dlfcn.h>
 #  include <pthread.h>
+#  include <unistd.h>
 #endif
 
 #define ERROR_NOT_BEST   ((int32_t)0x8002A415u)
@@ -27,7 +28,7 @@ void nx_online_begin(void);      /* runtime/switch/online */
 
 static struct {
     uint32_t (*abi)(void);
-    int  (*start)(const char*, const char*, const char*);
+    int  (*start)(const char*, const char*, const char*, const char*);
     int  (*name)(char*, uint32_t);
     void (*act_result)(const s4on_result*);
     int  (*upload)(const s4on_result*);
@@ -35,10 +36,15 @@ static struct {
     int  (*own_entry)(uint32_t);
     int  (*poll)(int, s4on_answer*);
     void (*drop)(int);
+    int  (*friends_ranking)(uint32_t);
+    uint32_t (*friend_count)(void);
+    int  (*friend_name)(uint32_t, char*, uint32_t);
+    void (*stage)(int);
 } api;
+static online_panel_api panel;
 
 /* Published last, read from any thread. */
-static volatile int g_ready;
+static volatile int g_ready, g_panel;
 
 #ifndef __SWITCH__
 static void* library_symbol(void* lib, const char* name)
@@ -121,10 +127,20 @@ static int svc_poll(int request, np_ranking_reply* reply)
 
 static int svc_range(uint32_t board, uint32_t start, uint32_t count) { return api.ranking(board, start, count); }
 static int svc_own(uint32_t board) { return api.own_entry(board); }
+static int svc_friends(uint32_t board) { return api.friends_ranking(board); }
 static void svc_drop(int request) { api.drop(request); }
+static uint32_t svc_friend_count(void) { return api.friend_count(); }
+static int svc_friend_id(uint32_t index, char out[17])
+{
+    char name[24];
+    if (!api.friend_name(index, name, sizeof name)) return 0;
+    online_id(out, name, 0);
+    return 1;
+}
 
 static const np_ranking_service service = {
-    svc_signed_in, svc_online_id, svc_record, svc_range, svc_own, svc_poll, svc_drop,
+    svc_signed_in, svc_online_id, svc_record, svc_range, svc_own, svc_friends, svc_poll, svc_drop,
+    svc_friend_count, svc_friend_id,
 };
 
 static void load(void)
@@ -132,6 +148,7 @@ static void load(void)
     const char* path = getenv("SONIC4_ONLINE_LIB");
     const char* dir = getenv("SONIC4_ONLINE_DIR");
     const char* server = getenv("SONIC4_ONLINE_API");
+    const int online = server && *server;
     const char* version = getenv("SONIC4_GAME_VERSION");
     int whole = 1;
 #ifdef __SWITCH__
@@ -145,17 +162,41 @@ static void load(void)
 #endif
     GET(abi); GET(start); GET(name); GET(act_result); GET(upload);
     GET(ranking); GET(own_entry); GET(poll); GET(drop);
+    GET(friends_ranking); GET(friend_count); GET(friend_name); GET(stage);
+#undef GET
+#ifdef __SWITCH__
+#define GET(field) (panel.field = s4on_##field)
+#else
+#define GET(field) (*(void**)&panel.field = library_symbol(lib, "s4on_" #field), whole = whole && panel.field)
+#endif
+    GET(profile); GET(save_path); GET(unlocked); GET(panel_start); GET(panel_open); GET(panel_key);
+    GET(panel_text); GET(panel_field); GET(panel_state); GET(panel_icon); GET(badge_width); GET(sheet);
 #undef GET
     if (!whole || api.abi() != S4ON_ABI) {
         fprintf(stderr, "[online] %s does not match this game; playing offline\n", path);
         return;
     }
-    const int signed_in = api.start(dir, server, version ? version : "");
-    fprintf(stderr, "[online] ready, %s\n", signed_in ? "signed in" : "nobody signed in");
-    np_ranking = &service;
+    const char* gamedata = getenv("PS3_GAMEDATA_ROOT");
+    const int signed_in = api.start(dir, online ? server : "", version ? version : "", gamedata ? gamedata : "");
+    fprintf(stderr, "[online] ready, %s\n", !online ? "no server" : signed_in ? "signed in" : "nobody signed in");
+    if (online) np_ranking = &service;
     /* 0 only leaves the game's own Rankings screen; the player turned the rest off. */
     const char* automatic = getenv("SONIC4_ONLINE_AUTO");
-    g_ready = !automatic || strcmp(automatic, "0");
+    g_ready = online && (!automatic || strcmp(automatic, "0"));
+    const char* description = getenv("SONIC4_ACCOUNTS_FILE");
+    if (description && *description && gamedata && *gamedata) {
+        panel.panel_start(description);
+        g_panel = 1;
+    }
+    /* What friends may see. The library decides whether anything of it is sent. */
+    for (;;) {
+#ifdef _WIN32
+        Sleep(1000);
+#else
+        sleep(1);
+#endif
+        api.stage(online_stage_now());
+    }
 }
 
 #ifdef _WIN32
@@ -166,8 +207,8 @@ static void* load_thread(void* unused) { (void)unused; load(); return NULL; }
 
 static void startup(void)
 {
-    const char* names[] = { "SONIC4_ONLINE_LIB", "SONIC4_ONLINE_DIR", "SONIC4_ONLINE_API" };
-    for (int i = 0; i < 3; i++) {
+    const char* names[] = { "SONIC4_ONLINE_LIB", "SONIC4_ONLINE_DIR" };
+    for (int i = 0; i < 2; i++) {
         const char* v = getenv(names[i]);
         if (!v || !*v) return;
     }
@@ -181,6 +222,17 @@ static void startup(void)
 }
 
 void online_ranking_install(void) { np_ranking_startup = startup; }
+
+const online_panel_api* online_panel(void) { return g_panel ? &panel : NULL; }
+int online_panel_types(void) { return g_panel && panel.panel_state() & S4ON_PANEL_TYPING; }
+int online_panel_typed(const char* utf8)
+{
+    if (!g_panel) return 0;
+    const uint32_t state = panel.panel_state();
+    if (!(state & S4ON_PANEL_TYPING) && !(state & S4ON_PANEL_OPEN && utf8[0] == 0x1b)) return 0;
+    panel.panel_text(utf8);
+    return 1;
+}
 
 void online_ranking_act_end(const online_act_end* end)
 {

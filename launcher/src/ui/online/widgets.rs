@@ -36,6 +36,10 @@ impl<T: Send + 'static> Slot<T> {
     pub fn reload(&mut self) {
         self.asked = false;
     }
+    /// What is there, without asking for anything.
+    pub fn value(&self) -> Option<Arc<T>> {
+        self.value.clone()
+    }
     pub fn set(&mut self, value: T) {
         *self = Self { value: Some(Arc::new(value)), asked: true, ..Default::default() };
     }

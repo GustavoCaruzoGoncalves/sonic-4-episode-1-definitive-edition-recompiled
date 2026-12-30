@@ -32,7 +32,7 @@ static struct {
     float pinch, pinch_scale; int pinched;
     int shoulders;                  /* the screen of the game has a use for L1/R1 */
     unsigned was;                   /* buttons of the last update, for the vibration */
-    int panel, widget, one, swallow, held_done, wants_pads;      /* options: open, what the finger is on, the control chosen */
+    int panel, widget, one, swallow, held_done, wants_pads, wants_menu;      /* options: open, what the finger is on, the control chosen */
     uint64_t hud_ms;
 } s;
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -152,6 +152,14 @@ void nx_touch_start(const nx_touch_config* c)
     pthread_mutex_unlock(&s_lock);
 }
 const nx_touch_config* nx_touch_current(void) { return &s_c; }
+int nx_touch_wants_menu(void) { const int w = s.wants_menu; s.wants_menu = 0; return w; }
+void nx_touch_open(void)
+{
+    pthread_mutex_lock(&s_lock);
+    if (s_c.mode == NX_TOUCH_OFF) { s_c.mode = NX_TOUCH_AUTO; s.changed = 1; }
+    s.hidden = 0; s.panel = 1;
+    pthread_mutex_unlock(&s_lock);
+}
 int nx_touch_wants_pads(void) { const int w = s.wants_pads; s.wants_pads = 0; return w; }
 int nx_touch_changed(void) { const int c = s.changed; s.changed = 0; return c; }
 
@@ -334,7 +342,7 @@ static void hold(uint64_t ms)
 static void released(int what, float x, float y)
 {
     if (what == HUD && !s.held_done && in_area(HUD_AT, x, y)) {
-        if (s_c.edit) { s_c.edit = 0; s.changed = 1; } else s.panel = 1;
+        if (s_c.edit) { s_c.edit = 0; s.changed = 1; } else s.wants_menu = 1;
     }
     if (what != PANEL || !s.panel || !in_area(AT[s.widget], x, y)) return;
     switch (s.widget) {

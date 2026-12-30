@@ -8,8 +8,9 @@ Linux, Windows e Android; o launcher usa o mesmo código para a prévia.
 
 | | Mostrar ou ocultar durante o jogo |
 |---|---|
-| Linux e Windows | **Shift+F3** (configurável) |
-| Android | **Toque duplo com dois dedos**, fora dos botões de toque; ou botão Voltar → "Mostrar/Ocultar overlay de desempenho" |
+| Linux e Windows | **Shift+F3** (configurável); ou Esc → "Mostrar/Ocultar overlay de desempenho" |
+| Android | **Toque duplo com dois dedos**, fora dos botões de toque; ou MENU (ou Voltar) → "Mostrar/Ocultar overlay de desempenho" |
+| Switch | **Toque duplo com dois dedos**; ou MENU (ou + e − juntos) → a mesma opção |
 
 A escolha vale na hora e fica salva para a próxima vez. O launcher tem a página
 **Overlay de Desempenho**, com prévia real, posição, tamanho, opacidade, cores,

@@ -1,4 +1,4 @@
-/* cc -I. -I../glyphs test_host_pads.c pad_map.c ../glyphs/glyph*.c -lm && ./a.out */
+/* cc -I. -I../glyphs -I../quick_menu -I../perf_overlay test_host_pads.c pad_map.c ../quick_menu/quick_menu.c ../glyphs/glyph*.c -lm && ./a.out */
 /* The table on a PC: usual settings change nothing; a custom one does. */
 #include <stdint.h>
 #include <stdio.h>
@@ -8,13 +8,16 @@
 typedef uint16_t u16; typedef uint8_t u8;
 #define PAD_MAX_HOST_PORTS 4
 #define PAD_BACKEND_SDL2 1
-enum { CELL_PAD_CTRL_START=8, CELL_PAD_CTRL_UP=16, CELL_PAD_CTRL_RIGHT=32, CELL_PAD_CTRL_DOWN=64, CELL_PAD_CTRL_LEFT=128, CELL_PAD_CTRL_L2=1<<8, CELL_PAD_CTRL_R2=1<<9, CELL_PAD_CTRL_L1=1<<10, CELL_PAD_CTRL_R1=1<<11, CELL_PAD_CTRL_TRIANGLE=1<<12, CELL_PAD_CTRL_CIRCLE=1<<13, CELL_PAD_CTRL_CROSS=1<<14, CELL_PAD_CTRL_SQUARE=1<<15 };
+enum { CELL_PAD_CTRL_SELECT=1, CELL_PAD_CTRL_START=8, CELL_PAD_CTRL_UP=16, CELL_PAD_CTRL_RIGHT=32, CELL_PAD_CTRL_DOWN=64, CELL_PAD_CTRL_LEFT=128, CELL_PAD_CTRL_L2=1<<8, CELL_PAD_CTRL_R2=1<<9, CELL_PAD_CTRL_L1=1<<10, CELL_PAD_CTRL_R1=1<<11, CELL_PAD_CTRL_TRIANGLE=1<<12, CELL_PAD_CTRL_CIRCLE=1<<13, CELL_PAD_CTRL_CROSS=1<<14, CELL_PAD_CTRL_SQUARE=1<<15 };
 typedef struct { int connected; u16 buttons; u8 analog_lx, analog_ly, analog_rx, analog_ry, trigger_l2, trigger_r2, press_right, press_left, press_up, press_down, press_triangle, press_circle, press_cross, press_square, press_l1, press_r1; } PadHostState;
 static PadHostState s_host_state[4]; static u8 s_glyph_on[4]; static int s_pad_vibration = 100;
 volatile unsigned sonic4_stage_steps;
 static unsigned pad_host(unsigned p) { return p; }
 #include "glyphs.h"
 #include "host_pads.h"
+void quick_menu_start(void) {}
+int perf_overlay_toggle(void) { return 0; }
+void ps3_host_quit(const char* why) { (void)why; }
 static void conf(const char* t) { FILE* f = fopen("controls.conf","w"); fputs(t,f); fclose(f); }
 int main(void) {
     setenv("SONIC4_GLYPHS_CONF","./glyphs.conf",1);

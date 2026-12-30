@@ -28,6 +28,8 @@ pub mod stage_video;
 pub mod suggestions;
 #[cfg(switch)]
 pub mod switch_defaults;
+#[cfg(switch)]
+pub mod switch_user;
 pub mod theme;
 #[cfg(switch)]
 pub mod touch_switch;

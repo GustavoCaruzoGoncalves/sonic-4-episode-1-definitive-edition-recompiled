@@ -41,7 +41,7 @@ Sin relación con SEGA, Sonic Team ni Sony Interactive Entertainment.
 - Resolución, filtros, límite de FPS y pantalla ultrapanorámica hasta 32:9, o ajustes automáticos para tu dispositivo.
 - Iconos del mando que usas, botones configurables, panel de rendimiento y controles táctiles en Android y Switch.
 - Los 12 trofeos originales, con avisos en pantalla.
-- Cuenta en línea opcional: progreso sincronizado y el menú de clasificaciones del propio juego.
+- Cuenta en línea opcional: amigos y a qué están jugando, progreso sincronizado y el menú de clasificaciones del propio juego. Varias cuentas por dispositivo; en Switch, una por usuario.
 - Drop Dash, Peel Out y la elección de la música de Super Sonic, todo opcional.
 - Los controles por movimiento originales de la fase especial: con el móvil, la Switch o un mando con sensores (1.1.0).
 

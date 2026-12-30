@@ -41,7 +41,7 @@ SEGA, Sonic Team veya Sony Interactive Entertainment ile bağlantılı değildir
 - Çözünürlük, filtreler, FPS sınırı ve 32:9'a kadar ultra geniş ekran ya da cihazınıza göre otomatik ayarlar.
 - Kullandığınız oyun kolunun simgeleri, ayarlanabilir düğmeler, performans paneli, Android ve Switch'te dokunmatik kontroller.
 - Ekranda bildirimlerle 12 özgün kupa.
-- İsteğe bağlı çevrimiçi hesap: ilerleme eşitleme ve oyunun kendi sıralama menüsü.
+- İsteğe bağlı çevrimiçi hesap: arkadaşlar ve ne oynadıkları, ilerleme eşitleme ve oyunun kendi sıralama menüsü. Cihaz başına birden çok hesap; Switch'te kullanıcı başına bir hesap.
 - Drop Dash, Peel Out ve Super Sonic müziği seçimi; hepsi isteğe bağlı.
 - Özel Bölümün özgün hareket kontrolleri: telefonla, Switch ile veya sensörlü bir oyun kumandasıyla (1.1.0).
 

@@ -279,6 +279,12 @@ pub fn window(ctx: &egui::Context, name: &str, size: Vec2, add: impl FnOnce(&mut
     let shade = ctx.layer_painter(LayerId::new(egui::Order::Middle, Id::unique(("shade", name))));
     shade.rect_filled(screen, 0, egui::Color32::from_black_alpha(170));
     let size = size.min(screen.size() - Vec2::splat(24.0));
+    // The page below may have taken the focus first: it does not reach what is under a window.
+    if let Some(below) = ctx.memory(|m| m.focused()) {
+        if ctx.read_response(below).is_none_or(|r| r.layer_id.order < egui::Order::Foreground) {
+            ctx.memory_mut(|m| m.surrender_focus(below));
+        }
+    }
     let at = Rect::from_center_size(screen.center(), size);
     let area = egui::Area::new(Id::unique(("pad_window", name))).order(egui::Order::Foreground).fixed_pos(at.min).show(ctx, |ui| {
         super::shell::floating_frame().inner_margin(18).show(ui, |ui| {

@@ -2,6 +2,8 @@
 #include "pad_menu.h"
 #include "pad_text.h"
 #include "nx_touch_text.h"
+#include "nx_quick_menu.h"
+#include "quick_menu.h"
 #include "glyphs.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,7 +23,7 @@ static void picture(const char* name)
 {
     static nx_touch_sprite l[1400];
     char path[600];
-    const int n = pad_menu_sprites(l, 1400);
+    const int n = pad_menu_sprites(l, 1400) ?: nx_quick_menu_sprites(l, 1400);
     OK(n < 1400);
     memset(screen, 90, sizeof screen);
     for (int i = 0; i < n; ++i) {
@@ -54,6 +56,33 @@ static void use(int kind)
     in.active = 0;
     step(); step();
 }
+/* The quick menu, as nx_input.cpp feeds it. */
+static int quick(uint32_t held, int docked, const nx_finger* f)
+{
+    pads[0].raw.buttons = held; in.ms += 16;
+    const int chosen = quick_menu_update(pad_menu_keys(&c, &pads[0]), held == (B(PLUS) | B(MINUS)), 0, in.ms);
+    nx_quick_menu(f, f != NULL, docked, 0);
+    return chosen;
+}
+static int touch(float x, float y) { quick(0, 0, &(nx_finger){ 1, x, y }); quick(0, 0, NULL); return quick(0, 0, NULL); }
+static void quick_test(void)
+{
+    const uint32_t both = B(PLUS) | B(MINUS);
+    nx_touch_sprite one;
+    pad_defaults(&c); use(PAD_PRO); quick(0, 0, NULL);
+    quick(both, 0, NULL); OK(quick_menu_is_open()); quick(0, 0, NULL); picture("quick");
+    OK(quick_menu_count() == 5); quick(B(DOWN), 0, NULL); quick(0, 0, NULL); OK(quick(B(A), 0, NULL) == QM_CONTROLLERS); quick(0, 0, NULL); OK(!nx_quick_menu_sprites(&one, 1));
+    /* on a television there is no touch */
+    quick(both, 1, NULL); quick(0, 1, NULL); quick(B(LS_UP), 1, NULL); pads[0].raw.y[0] = 32767; quick(0, 1, NULL); pads[0].raw.y[0] = 0; OK(quick_menu_count() == 4);
+    quick(0, 1, NULL); picture("quick-tv"); OK(quick(B(A), 1, NULL) == QM_LAUNCHER); quick(0, 1, NULL);
+    /* a left Joy-Con on its side: its lower button chooses */
+    use(PAD_ONLY_LEFT); quick(0, 0, NULL); quick_menu_toggle(); quick(0, 0, NULL); quick(0, 0, NULL); OK(quick(B(DOWN), 0, NULL) == QM_CONTINUE); quick(0, 0, NULL);
+    use(PAD_HANDHELD); quick(0, 0, NULL);
+    /* fingers: the last row, a finger that slides to another row, and one beside the menu */
+    quick_menu_toggle(); quick(0, 0, NULL); OK(touch(640, 500) == QM_LAUNCHER);
+    quick_menu_toggle(); quick(0, 0, NULL); quick(0, 0, &(nx_finger){ 1, 640, 300 }); quick(0, 0, &(nx_finger){ 1, 640, 500 }); OK(!quick(0, 0, NULL) && !quick(0, 0, NULL) && quick_menu_is_open());
+    OK(touch(60, 60) == QM_CONTINUE && !quick_menu_is_open()); quick(0, 0, NULL); OK(!quick_menu_blocks());
+}
 int main(int argc, char** argv)
 {
     static const char* const codes[] = { "en", "pt-BR", "pt_PT", "de", "es", "fr", "it", "ja", "ko", "nl", "pl", "ru", "tr", "uk", "zh-CN", "zh-TW" };
@@ -73,6 +102,8 @@ int main(int argc, char** argv)
         char name[40]; snprintf(name, sizeof name, "%s-buttons", codes[i]); picture(name);
         tap(B(R)); snprintf(name, sizeof name, "%s-settings", codes[i]); picture(name);
         tap(B(L)); pad_menu_close();
+        quick(0, 0, NULL); quick_menu_toggle(); quick(0, 0, NULL); snprintf(name, sizeof name, "%s-quick", codes[i]); picture(name);
+        quick_menu_toggle(); quick(0, 0, NULL); quick(0, 0, NULL);
     }
     memset(atlas, 0, sizeof atlas);
     OK(nx_touch_text(atlas, labels, "pt", fonts, n));
@@ -138,6 +169,7 @@ int main(int argc, char** argv)
     use(PAD_PRO); pads[1] = pads[0]; pads[1].kind = PAD_ONLY_RIGHT; pads[0].via = PAD_VIA_USB; in.count = 2; tap(B(L)); picture("devices"); pad_menu_close();
     pad_menu_notice(pad_text[T_LOST], in.ms + 100); pad_menu_tick(in.ms); picture("notice"); pad_menu_tick(in.ms + 200);
     nx_touch_sprite one; OK(!pad_menu_sprites(&one, 1));
+    quick_test();
     puts(bad ? "FAILED" : "menu: all good");
     return bad;
 }

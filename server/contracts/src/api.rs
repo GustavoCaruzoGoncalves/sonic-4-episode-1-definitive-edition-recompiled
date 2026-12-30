@@ -90,6 +90,10 @@ word! {
     /// `unranked`: registered, but made with moves the original game does not have.
     /// `held`: waits for a moderator. `rejected`: not a possible result, or refused by one.
     ResultStatus { Accepted = "accepted", Unranked = "unranked", Held = "held", Rejected = "rejected" }
+    /// What a player's game or launcher says it is doing.
+    Activity { Launcher = "launcher", Menu = "menu", Stage = "stage" }
+    /// What friends see of it. `online`: only the launcher is open.
+    FriendState { Offline = "offline", Online = "online", Playing = "playing" }
     SaveSource { Upload = "upload", Restore = "restore", ConflictResolution = "conflict_resolution" }
 }
 
@@ -182,9 +186,16 @@ response! {
         device_name: Option<String>, platform: Option<Platform>, based_on: Option<i64>,
     }
     SaveHead { head: Option<SaveVersion> }
+    /// One of the games a player has in progress. Achievements, rankings and the progress others
+    /// see belong to the account, whichever game they were made in.
+    SaveSlot { slot: u8, head: SaveVersion }
+    SaveSlots { slots: Vec<SaveSlot>, limit: u8 }
     SaveContent { version: SaveVersion, sdata: String, param_sfo: Option<String> }
     SaveConflict { code: String, message: String, remote: SaveVersion }
 }
+
+/// Games in progress an account can have, numbered from 0.
+pub const SAVE_SLOTS: u8 = 5;
 
 // ---- achievements ----
 
@@ -292,6 +303,49 @@ response! {
         achieved_at: DateTime<Utc>, received_at: DateTime<Utc>,
     }
     AdminResult { user_id: Uuid, player: Author, result: ResultRecord, game_version: String, time_frames: Option<u32>, parts: Option<ScoreParts> }
+}
+
+// ---- friends ----
+
+/// Friends an account can have: as many as the game reads for its own Friends ranking.
+pub const MAX_FRIENDS: u64 = 100;
+/// Seconds after the last sign of life in which a player still counts as there.
+pub const PRESENCE_TTL: i64 = 150;
+
+request! {
+    FriendRequest { username: String }
+    /// What accepted friends may see, and who may ask to be one. Nobody else sees any of it.
+    FriendSettings {
+        /// False: always shown as offline, and nothing is kept on the server.
+        show_status: bool,
+        show_stage: bool, show_time: bool, show_last_seen: bool,
+        allow_requests: bool,
+    }
+    PresenceUpdate {
+        activity: Activity,
+        /// 0 to 16: acts. 17 to 23: special stages. Only with the activity `stage`.
+        #[serde(default)] stage: Option<u8>,
+        /// How long the player has been there.
+        #[serde(default)] seconds: u32,
+    }
+}
+response! {
+    /// Durations, not times: the clocks of two devices do not have to agree.
+    Friend {
+        player: Author, friends_since: DateTime<Utc>, state: FriendState,
+        /// In the game, but in no stage.
+        in_menu: bool,
+        stage: Option<u8>, stage_seconds: Option<u64>, last_seen_seconds: Option<u64>,
+    }
+    PendingFriend { player: Author, created_at: DateTime<Utc> }
+    FriendList {
+        friends: Vec<Friend>, incoming: Vec<PendingFriend>, outgoing: Vec<PendingFriend>,
+        blocked: Vec<Author>, settings: FriendSettings, limit: u64,
+    }
+    /// `accepted`: you are friends now, because the other player had already asked.
+    FriendRequestAnswer { accepted: bool }
+    /// `shared` is false when nobody can see it: no friends, or turned off. Nothing was kept then.
+    PresenceAnswer { shared: bool }
 }
 
 // ---- reviews, comments ----
@@ -431,5 +485,17 @@ response! {
         users: u64, verified_users: u64, suspended_users: u64, active_sessions: u64, devices: u64,
         save_versions: u64, reviews: u64, comments: u64, comments_waiting: u64,
         open_reports: u64,
+    }
+}
+
+impl Default for FriendSettings {
+    fn default() -> Self {
+        Self {
+            show_status: true,
+            show_stage: true,
+            show_time: true,
+            show_last_seen: true,
+            allow_requests: true,
+        }
     }
 }

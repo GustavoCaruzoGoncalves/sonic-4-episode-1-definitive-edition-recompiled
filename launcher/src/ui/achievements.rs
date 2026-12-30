@@ -108,7 +108,7 @@ fn format_unlock_time(ts: u64) -> String {
 impl AchievementsState {
     fn ensure_loaded(
         &mut self,
-        prepared: PathBuf,
+        prepared: PathBuf, user_data: &std::path::Path,
         config_dir: PathBuf,
         ctx: &egui::Context,
     ) {
@@ -137,7 +137,7 @@ impl AchievementsState {
             }
         }
         if self.last_progress_poll.elapsed() > Duration::from_millis(800) {
-            self.progress = trophies::load_progress(&prepared);
+            self.progress = trophies::load_progress(user_data);
             self.last_progress_poll = Instant::now();
         }
         if self.ra.session.is_none() && !self.ra_busy {
@@ -297,7 +297,9 @@ pub fn render_achievements(app: &mut LauncherApp, ui: &mut egui::Ui) {
     if app.achievements.poll_ra_job(&mut app.config, &config_dir) {
         app.save_config();
     }
-    app.achievements.ensure_loaded(prepared.clone(), config_dir, &ctx);
+    let user_data = app.online.game.as_ref().map(|g| g.user_data.clone());
+    let user_data = user_data.unwrap_or_else(|| crate::platform::prepared::state_dir(&prepared).join("gamedata"));
+    app.achievements.ensure_loaded(prepared.clone(), &user_data, config_dir, &ctx);
     if app.runtime.is_running() || app.achievements.ra_busy {
         ctx.request_repaint_after(Duration::from_millis(250));
     }

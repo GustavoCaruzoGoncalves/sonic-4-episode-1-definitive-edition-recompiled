@@ -9,12 +9,12 @@ use crate::hardware::VulkanGpuInfo;
 use crate::i18n;
 use crate::input::ControllerSnapshot;
 use crate::paths::AppPaths;
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_char, c_int, CStr, CString};
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 /// Everything this project writes on the SD card is below this folder. A release has its own:
@@ -39,6 +39,9 @@ extern "C" {
     fn nxl_pads(out: *mut RawPad, count: c_int);
     fn nxl_text(what: c_int, out: *mut c_char, size: usize);
     fn nxl_docked() -> c_int;
+    fn nxl_uptime() -> u64;
+    fn nxl_user_choose(id: *mut c_char, size: usize, several: *mut c_int) -> c_int;
+    fn nxl_user(id: *const c_char, name: *mut c_char, size: usize, picture: *mut u8, room: usize) -> usize;
 }
 const TEXT_LANGUAGE: c_int = 0;
 const TEXT_SYSTEM: c_int = 1;
@@ -51,6 +54,71 @@ pub fn host_text(what: c_int) -> String {
         nxl_text(what, out.as_mut_ptr(), out.len());
         CStr::from_ptr(out.as_ptr()).to_string_lossy().into_owned()
     }
+}
+
+// ---------------------------------------------------------------- the console's users
+
+pub struct ConsoleUser {
+    pub id: String,
+    pub name: String,
+    /// Width, height and RGBA, as the game reads it too.
+    pub picture: Option<PathBuf>,
+    /// The console has others.
+    pub several: bool,
+}
+
+static USER: OnceLock<Option<ConsoleUser>> = OnceLock::new();
+
+pub fn console_user() -> Option<&'static ConsoleUser> {
+    USER.get()?.as_ref()
+}
+
+/// Who plays, for the launcher that follows, now (`at_once`) or after the game.
+pub fn keep_user(config: &Path, at_once: bool) {
+    if let Some(user) = console_user() {
+        super::console_user::keep(config, &user.id, user.several, at_once.then(|| unsafe { nxl_uptime() }));
+    }
+}
+
+/// Call once, before the launcher's first picture: the console may take the screen to ask.
+pub fn choose_user(config: &Path) {
+    let (id, several) = match super::console_user::take(config, unsafe { nxl_uptime() }) {
+        Some(kept) => {
+            eprintln!("[launcher] console user: the same as before");
+            kept
+        }
+        None => {
+            let (mut out, mut several) = ([0 as c_char; 40], 0);
+            // SAFETY: a NUL-terminated text of at most the given size.
+            let id = unsafe {
+                nxl_user_choose(out.as_mut_ptr(), out.len(), &mut several);
+                CStr::from_ptr(out.as_ptr()).to_string_lossy().into_owned()
+            };
+            (id, several != 0)
+        }
+    };
+    let _ = USER.set((!id.is_empty()).then(|| {
+        let (mut name, mut jpeg) = ([0 as c_char; 64], vec![0u8; 512 << 10]);
+        let c_id = CString::new(id.as_str()).unwrap_or_default();
+        // SAFETY: both have the sizes that are passed.
+        let (name, size) = unsafe {
+            let size = nxl_user(c_id.as_ptr(), name.as_mut_ptr(), name.len(), jpeg.as_mut_ptr(), jpeg.len());
+            (CStr::from_ptr(name.as_ptr()).to_string_lossy().into_owned(), size)
+        };
+        let picture = config.join("Online").join("console-user.rgba");
+        let saved = save_picture(&jpeg[..size.min(jpeg.len())], &picture);
+        ConsoleUser { id, name, picture: saved.then_some(picture), several }
+    }));
+}
+
+fn save_picture(jpeg: &[u8], to: &Path) -> bool {
+    let Ok(picture) = image::load_from_memory(jpeg) else { return false };
+    let small = picture.thumbnail(256, 256).to_rgba8();
+    let mut out = Vec::with_capacity(8 + small.as_raw().len());
+    out.extend(small.width().to_le_bytes());
+    out.extend(small.height().to_le_bytes());
+    out.extend(small.as_raw());
+    to.parent().is_some_and(|dir| std::fs::create_dir_all(dir).is_ok()) && std::fs::write(to, out).is_ok()
 }
 
 // ---------------------------------------------------------------- requests to the loop

@@ -33,6 +33,7 @@
     <string name="touch_strength">Intensité des vibrations</string>
     <string name="touch_off_hint">Les commandes tactiles sont désactivées. Pour les réafficher, utilisez Retour pour ouvrir le menu et choisissez « Commandes tactiles ».</string>
     <string name="touch_done">Terminé</string>
+    <string name="game_menu">Menu du jeu</string>
     <string name="game_resume">Reprendre la partie</string>
     <string name="overlay_show">Afficher l’overlay de performance</string>
     <string name="overlay_hide">Masquer l’overlay de performance</string>

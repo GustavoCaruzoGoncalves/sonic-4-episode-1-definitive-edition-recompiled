@@ -27,6 +27,7 @@
 #include "glyphs.h"
 #include "motion.h"
 #include "perf_overlay.h"
+#include "quick_menu.h"
 #include "../../../common/controls/press_latch.h"
 #include "ultrawide.h"
 
@@ -711,6 +712,14 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_sonic4recomp_Sonic4Activity_nativeSetCutout(JNIEnv*, jclass, jint left, jint right)
 {
     ultrawide_set_cutout(left, right);
+}
+
+/* The game's menu, a window of the system's, is over the game: a running stage is paused and
+ * the buttons are the menu's. */
+extern "C" JNIEXPORT void JNICALL
+Java_com_sonic4recomp_Sonic4Activity_nativeMenuOpen(JNIEnv*, jclass, jint state)
+{
+    quick_menu_hold(state);
 }
 
 extern "C" JNIEXPORT void JNICALL

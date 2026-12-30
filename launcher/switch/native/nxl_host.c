@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #ifndef NX_APP_ROOT
 #define NX_APP_ROOT "/switch/sonic4-probe"
@@ -131,6 +132,8 @@ static char s_renderer[256];
 
 /* On: the console neither dims nor sleeps by itself. Sleep cuts the network. Driven from the PC nobody touches it: always on. */
 void nxl_awake(int on) { appletSetMediaPlaybackState(on || nx_dev_mode); }
+/* Seconds since the console was switched on. The same in every program, and right without a clock. */
+unsigned long long nxl_uptime(void) { return armTicksToNs(armGetSystemTick()) / 1000000000u; }
 int nxl_docked(void) { return appletGetOperationMode() == AppletOperationMode_Console; }
 
 int nxl_video_open(void)
@@ -216,6 +219,52 @@ int nxl_keyboard(const char* header, const char* text, int password, int limit, 
     swkbdClose(&k);
     fprintf(stderr, "[launcher] keyboard rc=0x%X\n", rc);
     return R_SUCCEEDED(rc);
+}
+
+/* ---- the console's users -------------------------------------------------------------- */
+static int users_open(void)
+{
+    return R_SUCCEEDED(accountInitialize(AccountServiceType_Application)) || R_SUCCEEDED(accountInitialize(AccountServiceType_System));
+}
+int nxl_user_choose(char* id, size_t size, int* several)
+{
+    id[0] = 0; *several = 0;
+    if (!users_open()) return 0;
+    AccountUid all[ACC_USER_LIST_SIZE] = {0}, uid = {0};
+    s32 count = 0;
+    if (R_FAILED(accountListAllUsers(all, ACC_USER_LIST_SIZE, &count))) count = 0;
+    *several = count > 1;
+    const char* how = "only one";
+    if (count == 1) uid = all[0];
+    else if (R_SUCCEEDED(accountGetPreselectedUser(&uid)) && accountUidIsValid(&uid)) how = "chosen at the start";
+    else {
+        PselUserSelectionSettings settings;
+        memset(&settings, 0, sizeof settings);
+        const Result rc = pselShowUserSelector(&uid, &settings);
+        how = "asked";
+        if (R_FAILED(rc)) { memset(&uid, 0, sizeof uid); fprintf(stderr, "[launcher] user selector rc=0x%X\n", rc); }
+    }
+    accountExit();
+    const int there = accountUidIsValid(&uid);
+    if (there) snprintf(id, size, "%016lx%016lx", uid.uid[0], uid.uid[1]);
+    fprintf(stderr, "[launcher] console users: %d, %s: %s\n", (int)count, how, there ? "ok" : "nobody");
+    return there;
+}
+size_t nxl_user(const char* id, char* name, size_t size, void* picture, size_t room)
+{
+    AccountUid uid = {0};
+    AccountProfile profile;
+    AccountProfileBase base;
+    u32 got = 0;
+    name[0] = 0;
+    if (sscanf(id, "%16lx%16lx", &uid.uid[0], &uid.uid[1]) != 2 || !users_open()) return 0;
+    if (R_SUCCEEDED(accountGetProfile(&profile, uid))) {
+        if (R_SUCCEEDED(accountProfileGet(&profile, NULL, &base))) snprintf(name, size, "%.*s", (int)sizeof base.nickname, base.nickname);
+        if (R_FAILED(accountProfileGetImageSize(&profile, &got)) || got > room || R_FAILED(accountProfileLoadImage(&profile, picture, room, &got))) got = 0;
+        accountProfileClose(&profile);
+    }
+    accountExit();
+    return got;
 }
 
 int nxl_open_next(const char* path, const char* args)
@@ -335,6 +384,8 @@ int main(int argc, char** argv)
     const size_t locked = locked_heap();
     if (locked) {
         FILE* f = fopen(ROOT "/launcher.log", "a");
+        FILE* back = fopen(ROOT "/game/Config/Online/console-user.back", "w");      /* the same user goes on */
+        if (back) { fprintf(back, "%llu", nxl_uptime()); fclose(back); }
         if (f) { fprintf(f, "[launcher] %zu KiB of memory still locked: starting again instead of opening the game\n%s", locked >> 10, s_locked); fclose(f); }
         appletRestartProgram(NULL, 0);
         svcExitProcess();

@@ -321,6 +321,16 @@ static uint32_t clear_button(int kind, int vertical)
 static uint32_t tab_button(int kind, int next)
 { return single(kind) ? next ? B(SR) : B(SL) : next ? B(R) : B(L); }
 
+unsigned pad_menu_keys(const pad_config* c, const pad_view* v)
+{
+    const pad_profile* p = &c->kind[v->kind];
+    const int one = single(v->kind);
+    pad_raw turned = v->raw;
+    pad_turn(p, v->kind, &turned);
+    const uint32_t held = pad_with_sticks(&turned);
+    return (held & (B(LS_UP) | (one ? 0 : B(UP))) ? 1u << 4 : 0) | (held & (B(LS_DOWN) | (one ? 0 : B(DOWN))) ? 1u << 6 : 0)
+         | (held & back_button(v->kind, p->vertical) ? 1u << 13 : 0) | (held & choose_button(v->kind, p->vertical) ? 1u << 14 : 0);
+}
 static int rows_of(int kind, int count)
 {
     int what[S_ALL];
