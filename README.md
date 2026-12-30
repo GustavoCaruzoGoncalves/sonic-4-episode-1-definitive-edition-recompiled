@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="docs/readme/assets/banner.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled: no emulator, just speed. Windows, Linux, Android and Nintendo Switch"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="docs/readme/assets/banner.en.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled: no emulator, just speed. Windows, Linux, Android and Nintendo Switch"></a>
 </p>
 
 <h1 align="center">Sonic 4 Recompiled</h1>
@@ -50,7 +50,7 @@ An unofficial, fan-made recompilation.</p>
 
 ## The zones
 
-Recorded from the Linux version, with the game's own graphics.
+Recorded from the Linux version, except the Android one, which comes from a phone.
 
 <table>
   <tr>
@@ -62,7 +62,19 @@ Recorded from the Linux version, with the game's own graphics.
     <td align="center"><img src="docs/readme/assets/mad-gear.webp" width="440" alt="Sonic jumps over the giant cogs of Mad Gear Zone"><br><b>Mad Gear Zone</b></td>
   </tr>
   <tr>
-    <td align="center" colspan="2"><img src="docs/readme/assets/special-stage.webp" width="440" alt="Sonic inside the turning maze of the Special Stage"><br><b>Special Stage</b></td>
+    <td align="center"><img src="docs/readme/assets/special-stage.webp" width="440" alt="Sonic inside the turning maze of the Special Stage"><br><b>Special Stage</b></td>
+    <td align="center"><img src="docs/readme/assets/android.webp" width="440" alt="The game on a Poco F7 phone, with the touch controls on the screen"><br><b>Android, with the touch controls</b> (Poco F7)</td>
+  </tr>
+</table>
+
+## New moves
+
+Optional, and off with one choice in the launcher or in the game: *Original Game*.
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/readme/assets/drop-dash.webp" width="440" alt="Sonic lands from a jump already rolling at full speed"><br><b>Drop Dash</b><br>Jump, then hold the button until you land</td>
+    <td align="center" width="50%"><img src="docs/readme/assets/peel-out.webp" width="440" alt="Sonic runs on the spot and takes off"><br><b>Peel Out</b><br>Hold Up, press jump, let go of Up</td>
   </tr>
 </table>
 
@@ -91,8 +103,8 @@ One program imports your copy, sets the game up, keeps it up to date and starts 
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="docs/readme/assets/launcher-home.jpg" width="440" alt="First page of the launcher, with the Play button and the synced progress"><br>Play, with your progress synced</td>
-    <td align="center" width="50%"><img src="docs/readme/assets/launcher-achievements.jpg" width="440" alt="Achievements page of the launcher"><br>The 12 original achievements</td>
+    <td align="center" width="50%"><img src="docs/readme/assets/launcher-home.en.jpg" width="440" alt="First page of the launcher, with the Play button"><br>Import once, then just play</td>
+    <td align="center" width="50%"><img src="docs/readme/assets/launcher-achievements.en.jpg" width="440" alt="Achievements page of the launcher"><br>The 12 original achievements</td>
   </tr>
 </table>
 
@@ -172,15 +184,8 @@ Full guides: [docs/INSTALL.md](docs/INSTALL.md), [docs/UPDATE.md](docs/UPDATE.md
 ## Known issues
 
 - Only the EU edition (`NPEB00153`) is supported.
-- The first import needs a network connection.
-- The Windows build was tested under Wine, not on a Windows PC.
-- Cheaper phones run below 60 FPS; Mali graphics chips were not tested.
-- On the Switch, graphics are tuned for the console and the picture is always 16:9. The Leaderboards menu opens there, but its list and sending a result were not tested with an account.
+- Mali graphics chips were not tested.
 - The translations to languages the original game did not have were not reviewed by native speakers.
-- Online features use a server run by the project, not PSN. Playing offline needs no account.
-- The Windows ZIP, the Linux tar.gz and the Switch version of 1.0.0 cannot update by themselves: download the new one. Saves stay.
-- `.deb`/`.rpm` updates ask for system authorization.
-- On Android, a different signing key blocks the update; the app does not uninstall the previous version.
 
 <p align="center"><img src="docs/readme/assets/rings.svg" width="900" alt=""></p>
 

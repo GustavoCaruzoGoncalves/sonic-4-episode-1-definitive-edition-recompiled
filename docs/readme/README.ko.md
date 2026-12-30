@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.ko.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
 </p>
 
 <h1 align="center">Sonic 4 Recompiled</h1>
@@ -31,6 +31,14 @@ SEGA, 소닉 팀, Sony Interactive Entertainment와 관련이 없습니다.
     <td align="center" width="50%"><img src="assets/lost-labyrinth.webp" width="440" alt="Lost Labyrinth Zone"><br><b>Lost Labyrinth Zone</b></td>
     <td align="center" width="50%"><img src="assets/mad-gear.webp" width="440" alt="Mad Gear Zone"><br><b>Mad Gear Zone</b></td>
   </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/special-stage.webp" width="440" alt="스페셜 스테이지"><br><b>스페셜 스테이지</b></td>
+    <td align="center" width="50%"><img src="assets/android.webp" width="440" alt="Android, 터치 조작"><br><b>Android, 터치 조작</b></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/drop-dash.webp" width="440" alt="Drop Dash"><br><b>Drop Dash</b></td>
+    <td align="center" width="50%"><img src="assets/peel-out.webp" width="440" alt="Peel Out"><br><b>Peel Out</b></td>
+  </tr>
 </table>
 
 <p align="center"><img src="assets/rings.svg" width="900" alt=""></p>
@@ -44,6 +52,13 @@ SEGA, 소닉 팀, Sony Interactive Entertainment와 관련이 없습니다.
 - 선택 사항인 온라인 계정: 친구와 친구의 플레이 상황, 진행 상황 동기화, 게임 자체의 순위표 메뉴. 기기 하나에서 여러 계정 사용 가능(Switch에서는 사용자마다 하나).
 - Drop Dash, Peel Out, 슈퍼 소닉 음악 선택(모두 선택 사항).
 - 스페셜 스테이지의 오리지널 모션 조작: 휴대폰, Switch 또는 센서가 있는 컨트롤러로 (1.1.0).
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/launcher-home.ko.jpg" width="440" alt="런처"><br><b>런처</b></td>
+    <td align="center" width="50%"><img src="assets/launcher-achievements.ko.jpg" width="440" alt="원작의 트로피 12개"><br><b>원작의 트로피 12개</b></td>
+  </tr>
+</table>
 
 ## 설치 방법
 
@@ -63,7 +78,7 @@ SEGA, 소닉 팀, Sony Interactive Entertainment와 관련이 없습니다.
 
 ### Nintendo Switch (homebrew)
 
-이미 homebrew를 실행할 수 있는 본체가 필요합니다. ZIP을 풀고 `switch` 폴더를 SD 카드에 복사한 뒤, **Sonic 4 Launcher**를 전체 메모리(게임을 열 때 R을 누르고 있기)로 여세요. 앨범에서 열지 마세요.
+이미 homebrew를 실행할 수 있는 본체가 필요합니다. ZIP을 풀고 `switch` 폴더를 SD 카드에 복사한 뒤, **Sonic 4 Launcher**를 전체 메모리(게임을 열 때 R을 누르고 있기)로 여세요. 앨범에서 열지 마세요. Switch는 첫 모델(V1)만 테스트했습니다.
 
 ## 처음 사용할 때
 
@@ -75,9 +90,7 @@ SEGA, 소닉 팀, Sony Interactive Entertainment와 관련이 없습니다.
 ## 제한 사항
 
 - 유럽판(`NPEB00153`)만 작동합니다.
-- Windows 버전은 Windows PC가 아니라 Wine에서 테스트했습니다.
-- 사양이 낮은 휴대전화는 60 FPS에 미치지 못합니다.
-- Switch는 첫 모델(V1)만 테스트했습니다.
+- Mali 그래픽 칩은 테스트하지 않았습니다.
 - 원작에 없던 번역은 원어민의 검토를 받지 않았습니다.
 
 더 자세한 전체 README는 영어로 되어 있습니다: [README.md](../../README.md)

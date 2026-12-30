@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.pl.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
 </p>
 
 <h1 align="center">Sonic 4 Recompiled</h1>
@@ -31,6 +31,14 @@ Projekt nie jest powiązany z firmami SEGA, Sonic Team ani Sony Interactive Ente
     <td align="center" width="50%"><img src="assets/lost-labyrinth.webp" width="440" alt="Lost Labyrinth Zone"><br><b>Lost Labyrinth Zone</b></td>
     <td align="center" width="50%"><img src="assets/mad-gear.webp" width="440" alt="Mad Gear Zone"><br><b>Mad Gear Zone</b></td>
   </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/special-stage.webp" width="440" alt="Etap specjalny"><br><b>Etap specjalny</b></td>
+    <td align="center" width="50%"><img src="assets/android.webp" width="440" alt="Android, ze sterowaniem dotykowym"><br><b>Android, ze sterowaniem dotykowym</b></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/drop-dash.webp" width="440" alt="Drop Dash"><br><b>Drop Dash</b></td>
+    <td align="center" width="50%"><img src="assets/peel-out.webp" width="440" alt="Peel Out"><br><b>Peel Out</b></td>
+  </tr>
 </table>
 
 <p align="center"><img src="assets/rings.svg" width="900" alt=""></p>
@@ -44,6 +52,13 @@ Projekt nie jest powiązany z firmami SEGA, Sonic Team ani Sony Interactive Ente
 - Opcjonalne konto online: znajomi i to, w co grają, synchronizacja postępów i menu rankingów z gry. Kilka kont na urządzeniu; na Switchu jedno na użytkownika.
 - Drop Dash, Peel Out i wybór muzyki Super Sonica, wszystko opcjonalnie.
 - Oryginalne sterowanie ruchem w etapie specjalnym: telefonem, konsolą Switch lub kontrolerem z czujnikami (1.1.0).
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/launcher-home.pl.jpg" width="440" alt="Launcher"><br><b>Launcher</b></td>
+    <td align="center" width="50%"><img src="assets/launcher-achievements.pl.jpg" width="440" alt="12 oryginalnych trofeów"><br><b>12 oryginalnych trofeów</b></td>
+  </tr>
+</table>
 
 ## Instalacja
 
@@ -63,7 +78,7 @@ Otwórz APK na urządzeniu i zezwól na instalację z tego źródła. Wymaga And
 
 ### Nintendo Switch (homebrew)
 
-Potrzebna jest konsola, która już uruchamia homebrew. Rozpakuj ZIP, skopiuj folder `switch` na kartę SD i otwórz **Sonic 4 Launcher** z pełną pamięcią (przytrzymaj R, otwierając grę), nie przez Album.
+Potrzebna jest konsola, która już uruchamia homebrew. Rozpakuj ZIP, skopiuj folder `switch` na kartę SD i otwórz **Sonic 4 Launcher** z pełną pamięcią (przytrzymaj R, otwierając grę), nie przez Album. Na Switchu sprawdzono tylko pierwszy model (V1).
 
 ## Pierwsze uruchomienie
 
@@ -75,9 +90,7 @@ Potrzebna jest konsola, która już uruchamia homebrew. Rozpakuj ZIP, skopiuj fo
 ## Ograniczenia
 
 - Działa tylko wersja europejska (`NPEB00153`).
-- Wersję dla Windows sprawdzono w Wine, nie na komputerze z Windows.
-- Prostsze telefony nie osiągają 60 FPS.
-- Na Switchu sprawdzono tylko pierwszy model (V1).
+- Układów graficznych Mali nie sprawdzono.
 - Tłumaczeń, których nie miała oryginalna gra, nie sprawdzili rodzimi użytkownicy języka.
 
 Pełny plik README z większą liczbą szczegółów jest po angielsku: [README.md](../../README.md)

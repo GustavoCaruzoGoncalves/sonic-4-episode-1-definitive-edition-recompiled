@@ -29,9 +29,6 @@
 - Leaving the game from a stage could be reported as an error (code 86).
 - Windows: keys, Esc and the close button could answer seconds late when frames took longer than 16 ms.
 - Switch: the safety copy of the save made before each game did not find the save. It now does, and keeps five copies per player.
-
-### Fixed
-
 - **Android: black screen, then the game closed, since 1.0.1** (#5; seen on a Poco F7, Adreno 825). The phone's graphics driver crashed on
   shaders that 1.0.1 had rewritten to be faster. They are now used only on the older Adreno drivers they were tested on.
 - Android: with automatic graphics, a wrong picture was possible at the moment the resolution went down.

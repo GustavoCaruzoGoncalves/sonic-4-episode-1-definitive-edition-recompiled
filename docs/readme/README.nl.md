@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
+  <a href="https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/releases/latest"><img src="assets/banner.nl.webp" width="960" alt="Sonic 4 Episode 1 Definitive Edition Recompiled"></a>
 </p>
 
 <h1 align="center">Sonic 4 Recompiled</h1>
@@ -31,6 +31,14 @@ Niet verbonden met SEGA, Sonic Team of Sony Interactive Entertainment.
     <td align="center" width="50%"><img src="assets/lost-labyrinth.webp" width="440" alt="Lost Labyrinth Zone"><br><b>Lost Labyrinth Zone</b></td>
     <td align="center" width="50%"><img src="assets/mad-gear.webp" width="440" alt="Mad Gear Zone"><br><b>Mad Gear Zone</b></td>
   </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/special-stage.webp" width="440" alt="Speciaal level"><br><b>Speciaal level</b></td>
+    <td align="center" width="50%"><img src="assets/android.webp" width="440" alt="Android, met aanraakbediening"><br><b>Android, met aanraakbediening</b></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/drop-dash.webp" width="440" alt="Drop Dash"><br><b>Drop Dash</b></td>
+    <td align="center" width="50%"><img src="assets/peel-out.webp" width="440" alt="Peel Out"><br><b>Peel Out</b></td>
+  </tr>
 </table>
 
 <p align="center"><img src="assets/rings.svg" width="900" alt=""></p>
@@ -44,6 +52,13 @@ Niet verbonden met SEGA, Sonic Team of Sony Interactive Entertainment.
 - Optioneel online account: vrienden en wat ze spelen, gesynchroniseerde voortgang en het ranglijstmenu van het spel. Meerdere accounts per apparaat; op de Switch één per gebruiker.
 - Drop Dash, Peel Out en de keuze van de muziek van Super Sonic, allemaal optioneel.
 - De originele bewegingsbesturing van het speciale level: met de telefoon, de Switch of een controller met sensoren (1.1.0).
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/launcher-home.nl.jpg" width="440" alt="De launcher"><br><b>De launcher</b></td>
+    <td align="center" width="50%"><img src="assets/launcher-achievements.nl.jpg" width="440" alt="De 12 originele trofeeën"><br><b>De 12 originele trofeeën</b></td>
+  </tr>
+</table>
 
 ## Installeren
 
@@ -63,7 +78,7 @@ Open de APK op het apparaat en sta installatie vanuit deze bron toe. Vereist And
 
 ### Nintendo Switch (homebrew)
 
-Je hebt een console nodig die al homebrew draait. Pak de ZIP uit, kopieer de map `switch` naar de SD-kaart en open **Sonic 4 Launcher** met volledig geheugen (houd R ingedrukt bij het openen van een spel), niet via het Album.
+Je hebt een console nodig die al homebrew draait. Pak de ZIP uit, kopieer de map `switch` naar de SD-kaart en open **Sonic 4 Launcher** met volledig geheugen (houd R ingedrukt bij het openen van een spel), niet via het Album. Op de Switch is alleen het eerste model (V1) getest.
 
 ## Eerste keer
 
@@ -75,9 +90,7 @@ Je hebt een console nodig die al homebrew draait. Pak de ZIP uit, kopieer de map
 ## Beperkingen
 
 - Alleen de EU-versie (`NPEB00153`) werkt.
-- De Windows-versie is getest onder Wine, niet op een Windows-pc.
-- Eenvoudigere telefoons halen geen 60 FPS.
-- Op de Switch is alleen het eerste model (V1) getest.
+- Mali-grafische chips zijn niet getest.
 - Vertalingen die het originele spel niet had, zijn niet nagekeken door moedertaalsprekers.
 
 De volledige README met meer details is in het Engels: [README.md](../../README.md)
