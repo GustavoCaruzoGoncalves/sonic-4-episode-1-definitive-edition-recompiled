@@ -51,7 +51,7 @@ Keine Verbindung zu SEGA, Sonic Team oder Sony Interactive Entertainment.
 - Die 12 originalen Trophäen mit Hinweisen auf dem Bildschirm.
 - Optionales Online-Konto: Freunde und was sie gerade spielen, synchronisierter Fortschritt und das Ranglisten-Menü des Spiels. Mehrere Konten pro Gerät; auf der Switch eines pro Benutzer.
 - Drop Dash, Peel Out und die Wahl der Musik von Super Sonic, alles optional.
-- Die ursprüngliche Bewegungssteuerung der Spezial-Stage: mit dem Handy, der Switch oder einem Controller mit Sensoren (1.1.0).
+- Die ursprüngliche Bewegungssteuerung der Spezial-Stage: mit dem Handy, der Switch oder einem Controller mit Sensoren.
 
 <table>
   <tr>

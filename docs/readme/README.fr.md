@@ -51,7 +51,7 @@ Sans lien avec SEGA, la Sonic Team ou Sony Interactive Entertainment.
 - Les 12 trophées d'origine, avec notifications à l'écran.
 - Compte en ligne facultatif : amis et ce à quoi ils jouent, progression synchronisée et le menu des classements du jeu. Plusieurs comptes par appareil ; sur Switch, un par utilisateur.
 - Drop Dash, Peel Out et choix de la musique de Super Sonic, tous facultatifs.
-- Les commandes par mouvement d'origine du stage spécial : avec le téléphone, la Switch ou une manette à capteurs (1.1.0).
+- Les commandes par mouvement d'origine du stage spécial : avec le téléphone, la Switch ou une manette à capteurs.
 
 <table>
   <tr>

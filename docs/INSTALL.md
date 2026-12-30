@@ -17,21 +17,21 @@ Updating or uninstalling the launcher **does not delete** settings, the game lib
 
 ## Linux portable
 
-1. Download `Sonic4-Recompiled-Linux-x86_64-Portable-v1.0.1.tar.gz`.
+1. Download `Sonic4-Recompiled-Linux-x86_64-Portable-v1.1.0.tar.gz`.
 2. Extract it and run `Sonic4RecompLauncher`.
 3. If the game does not start, run `./check-deps.sh`.
 
 ## Linux AppImage
 
 ```bash
-chmod +x Sonic4-Recompiled-Linux-x86_64-v1.0.1.AppImage
-./Sonic4-Recompiled-Linux-x86_64-v1.0.1.AppImage
+chmod +x Sonic4-Recompiled-Linux-x86_64-v1.1.0.AppImage
+./Sonic4-Recompiled-Linux-x86_64-v1.1.0.AppImage
 ```
 
 ## Linux Debian / Ubuntu / Mint
 
 ```bash
-sudo apt install ./Sonic4-Recompiled-Linux-x86_64-v1.0.1.deb
+sudo apt install ./Sonic4-Recompiled-Linux-x86_64-v1.1.0.deb
 ```
 
 The launcher appears in the menu as **Sonic 4 Recompiled**.
@@ -47,7 +47,7 @@ sudo apt remove sonic4-recompiled
 ## Linux Fedora
 
 ```bash
-sudo dnf install ./Sonic4-Recompiled-Linux-x86_64-v1.0.1.rpm
+sudo dnf install ./Sonic4-Recompiled-Linux-x86_64-v1.1.0.rpm
 ```
 
 `dnf` brings the dependencies. SPIRV-Cross, which Fedora does not have, is in the package; for that reason use the `.rpm` on Fedora,
@@ -55,15 +55,15 @@ not the AppImage or the tar.gz.
 
 ## Windows portable
 
-Extract `Sonic4-Recompiled-Windows-x64-Portable-v1.0.1.zip` and open `Sonic4RecompLauncher.exe`.
+Extract `Sonic4-Recompiled-Windows-x64-Portable-v1.1.0.zip` and open `Sonic4RecompLauncher.exe`.
 
 ## Windows installer
 
-Run `Sonic4-Recompiled-Windows-x64-Setup-v1.0.1.exe`. Installation is per-user, into `%LOCALAPPDATA%\Programs\Sonic4Recomp`, with a Start-menu shortcut. Uninstall removes the program and keeps `%LOCALAPPDATA%\Sonic4Recomp`.
+Run `Sonic4-Recompiled-Windows-x64-Setup-v1.1.0.exe`. Installation is per-user, into `%LOCALAPPDATA%\Programs\Sonic4Recomp`, with a Start-menu shortcut. Uninstall removes the program and keeps `%LOCALAPPDATA%\Sonic4Recomp`.
 
 ## Android
 
-Install `Sonic4-Recompiled-Android-ARM64-v1.0.1.apk`. Later updates need the same signature. If the signature differs, the app reports the error and **does not** uninstall the existing version.
+Install `Sonic4-Recompiled-Android-ARM64-v1.1.0.apk`. Later updates need the same signature. If the signature differs, the app reports the error and **does not** uninstall the existing version.
 
 Coming from a beta: install over it. Saves, settings and the imported game stay.
 
@@ -72,7 +72,7 @@ Coming from a beta: install over it. Saves, settings and the imported game stay.
 You need a console that already runs homebrew; this project does not cover that part. Only the
 first model (V1) was tested.
 
-1. Extract `Sonic4-Recompiled-Nintendo-Switch-v1.0.1.zip` and copy its `switch` folder to the root of
+1. Extract `Sonic4-Recompiled-Nintendo-Switch-v1.1.0.zip` and copy its `switch` folder to the root of
    the SD card. The programs must stay in `/switch/Sonic4Recompiled`.
 2. Copy your `.pkg` and `.rap` to any folder of the card.
 3. Open the homebrew menu with full memory: hold **R** while starting any installed game. The album

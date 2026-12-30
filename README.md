@@ -89,7 +89,7 @@ Optional, and off with one choice in the launcher or in the game: *Original Game
 - Game speed fixed at 59.94 steps per second, whatever the frame rate.
 - Button icons of the controller you hold, button remapping, dead zone, sensitivity and vibration settings,
   a performance overlay, and touch controls on Android and Switch.
-- The original motion controls of the Special Stage: with the phone, the Switch or a controller with sensors (1.1.0).
+- The original motion controls of the Special Stage: with the phone, the Switch or a controller with sensors.
 - The 12 original achievements, with notifications.
 - An optional online account: friends and what they are playing, progress sync, reviews, comments and the game's own Leaderboards menu. Several accounts on one device; on the Switch, one for each user of the console.
 - *Recomp Options* in the game's own Help & Options: the launcher's settings [inside the game](docs/RECOMP_OPTIONS.md).
@@ -134,27 +134,27 @@ RecompLauncher installs the game, asks for your `.pkg` and `.rap`, and keeps it 
 
 ### Windows
 
-1. Download `Sonic4-Recompiled-Windows-x64-Setup-v1.0.1.exe` and run it. It installs for your user only.
-   To play without installing, extract `Sonic4-Recompiled-Windows-x64-Portable-v1.0.1.zip` to a folder instead.
+1. Download `Sonic4-Recompiled-Windows-x64-Setup-v1.1.0.exe` and run it. It installs for your user only.
+   To play without installing, extract `Sonic4-Recompiled-Windows-x64-Portable-v1.1.0.zip` to a folder instead.
 2. Open **Sonic 4 Recompiled** from the Start menu, or `Sonic4RecompLauncher.exe` in the folder.
 3. If Windows says that a DLL is missing, install the [VC++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 ### Linux
 
-- **Any distribution**: download `Sonic4-Recompiled-Linux-x86_64-v1.0.1.AppImage`, then
-  `chmod +x Sonic4-Recompiled-Linux-x86_64-v1.0.1.AppImage` and open it.
-- **Debian, Ubuntu, Linux Mint**: `sudo apt install ./Sonic4-Recompiled-Linux-x86_64-v1.0.1.deb`
-- **Fedora**: `sudo dnf install ./Sonic4-Recompiled-Linux-x86_64-v1.0.1.rpm`
-- **Portable**: extract `Sonic4-Recompiled-Linux-x86_64-Portable-v1.0.1.tar.gz` and open the launcher in it.
+- **Any distribution**: download `Sonic4-Recompiled-Linux-x86_64-v1.1.0.AppImage`, then
+  `chmod +x Sonic4-Recompiled-Linux-x86_64-v1.1.0.AppImage` and open it.
+- **Debian, Ubuntu, Linux Mint**: `sudo apt install ./Sonic4-Recompiled-Linux-x86_64-v1.1.0.deb`
+- **Fedora**: `sudo dnf install ./Sonic4-Recompiled-Linux-x86_64-v1.1.0.rpm`
+- **Portable**: extract `Sonic4-Recompiled-Linux-x86_64-Portable-v1.1.0.tar.gz` and open the launcher in it.
 
 ### Android
 
-1. Download `Sonic4-Recompiled-Android-ARM64-v1.0.1.apk` on the device and open it.
+1. Download `Sonic4-Recompiled-Android-ARM64-v1.1.0.apk` on the device and open it.
 2. Allow the browser or file manager to install apps when Android asks.
 
 ### Nintendo Switch (homebrew)
 
-1. Extract `Sonic4-Recompiled-Nintendo-Switch-v1.0.1.zip`.
+1. Extract `Sonic4-Recompiled-Nintendo-Switch-v1.1.0.zip`.
 2. Copy its `switch` folder to the root of the SD card.
 3. Open the Homebrew Menu with full memory: hold R while opening any game, not from the Album.
 4. Open **Sonic 4 Launcher**. `sonic4-game.nro`, beside it, is the game that the launcher opens.
