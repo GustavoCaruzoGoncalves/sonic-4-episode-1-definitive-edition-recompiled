@@ -9,7 +9,7 @@ The player is a state machine: sequence at `P+0x166C`, action at `P+0x1664`, gro
 A new press in the air arms the move. Charging starts when:
 
 - the ability is on, and the player is Sonic or Super Sonic on foot, in control;
-- he is off the ground, in a sequence from which the game itself allows the homing attack (jump, fall, spring, homing bounce);
+- he is off the ground, in a sequence from which the game itself allows the homing attack (jump, fall, spring, homing bounce, and the throws of Casino Street: flippers, bumpers, pinball slopes);
 - the homing attack is not pressed on the same step.
 
 A button held since before the jump or before running off a ledge does nothing. With the Drop Dash on Cross, one long press is therefore still an ordinary jump.
@@ -22,6 +22,10 @@ A button held since before the jump or before running off a ledge does nothing. 
 | 20 | charge sound; the game's rolling ball with its glowing shell |
 | 20 to 50 | the ball turns faster, animation rate 2.5 to 5.5 |
 | after 50 | stays at 5.5 |
+
+A change of sequence, such as a spring, clears the attack bit of the ball (`P+0x15F8`, bit 2). It is set again on every charging step, so the ball is never harmless while it charges.
+
+With the Drop Dash on the jump button, that button never starts a homing attack in any of these sequences. The press that leaves a pinball slope is the game's own jump and does not charge. A press on the step of a landing becomes a jump.
 
 Letting go, the homing attack, damage or losing control cancels the charge, and the jump ball comes back.
 

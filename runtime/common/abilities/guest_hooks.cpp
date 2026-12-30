@@ -55,6 +55,7 @@ constexpr uint32_t ACCEPT_AIR_ACTION = 0x10;   /* the sequence allows the homing
 enum : uint32_t {
     SEQ_STAND = 0, SEQ_WALK = 1, SEQ_LOOK_UP = 3, SEQ_LOOK_UP_END = 5,
     SEQ_ROLL = 0x0A, SEQ_FALL = 0x10, SEQ_JUMP = 0x11, SEQ_HOMING_BOUNCE = 0x14,
+    SEQ_GIMMICKS = 0x1D,                       /* from here on, what the stages do with him */
     SEQ_COUNT = 71,                            /* sequences the game has */
     SEQ_PEEL_PREPARE = SEQ_COUNT, SEQ_TOTAL,
 };
@@ -64,7 +65,6 @@ enum : uint32_t { ACT_WALK = 0x13, ACT_RUN = 0x15, ACT_DASH = 0x16, ACT_ROLL = 0
 constexpr uint32_t SEQ_INIT         = 0x003BFDD4;  /* function pointers per character */
 constexpr uint32_t SEQ_ATTR         = 0x002510B8;  /* {attributes, accepted}[71] per character */
 constexpr uint32_t SEQ_ATTR_STRIDE  = SEQ_COUNT * 8;
-constexpr uint32_t JUMP_FUNC        = 0x00314C18;  /* descriptor of 9C9B0, jump and fall */
 constexpr uint32_t CUE_DASH1        = 0x00295F08, CUE_DASH2 = 0x00295F10;
 constexpr uint32_t MUSIC_STATE      = 0x003C49A4;
 constexpr uint32_t MUSIC_FLAGS      = MUSIC_STATE + 0x10;
@@ -132,6 +132,7 @@ struct {
     bool drop_held;         /* the command on the previous step                    */
     bool drop_armed;        /* it has been held since a press nobody used          */
     bool drop_in_air;       /* that press was made off the ground                  */
+    bool late_jump;         /* the jump button came on the step of the landing     */
     int  drop_steps;        /* held in the air so far; 0 is not charging           */
     int  peel_steps;        /* preparation so far                                  */
     float rate;             /* of the animation on this step; 0 leaves the game's  */
@@ -166,14 +167,20 @@ void impulse_effects(guest_call& call, player p)
 
 /* ---- Drop Dash ----------------------------------------------------------- */
 
-/* Off the ground in a state from which the game itself allows an air action:
- * jumping, falling, thrown by a spring, bouncing off an enemy. */
-bool air_action_possible(player p)
+/* The state is one in which the game itself takes the homing attack: jumping,
+ * falling, bouncing off an enemy, thrown by a spring or by one of the flippers,
+ * poles and cannons, which have sequences and functions of their own. It lasts
+ * until the game deals with the landing, one step after the feet touch. */
+bool air_action_accepted(player p)
 {
     const uint32_t seq = p.seq();
-    if (!p.can_use_abilities() || p.on_ground() || seq >= SEQ_COUNT) return false;
-    if (!(vm_read32(p.u32(P_SEQ_ATTR) + 8 * seq + 4) & ACCEPT_AIR_ACTION)) return false;
-    return seq == SEQ_HOMING_BOUNCE || p.u32(P_SEQ_FUNC) == JUMP_FUNC;
+    return vm_read8(p.at + P_CHARACTER) < CHARACTERS && !(p.u32(P_FLAGS) & FLAG_INCOMPATIBLE) && seq < SEQ_COUNT
+        && (vm_read32(p.u32(P_SEQ_ATTR) + 8 * seq + 4) & ACCEPT_AIR_ACTION);
+}
+
+bool air_action_possible(player p)
+{
+    return !p.on_ground() && p.can_use_abilities() && air_action_accepted(p);
 }
 
 /* The press that starts it has to be made in the air when the button is also the
@@ -209,6 +216,13 @@ void drop_dash_release(guest_call& call, player p)
     sonic4_abilities_mark_used(SONIC4_ABILITY_DROP_DASH);
 }
 
+/* The ball hurts what it touches. A spring or a gimmick changes the sequence, and
+ * that takes the attack away: a charge that goes on through one needs it back. */
+void keep_attack(guest_call& call, player p)
+{
+    if (!(p.u32(P_HIT_FLAGS) & HIT_ATTACK)) call(func_0008E0B0, p.at);
+}
+
 void drop_dash_step(guest_call& call, player p, bool held)
 {
     const bool attacks = (p.u16(P_KEY_PUSH) & KEY_JUMP) != 0;   /* the homing attack, whatever its button */
@@ -234,13 +248,14 @@ void drop_dash_step(guest_call& call, player p, bool held)
                 call(func_00091FC8, p.at);
             }
             g_now.rate = ability::drop_dash_spin(g_now.drop_steps);
-        }
+        } else if (p.u32(P_ACT) != ACT_JUMP_BALL) set_act(call, p, ACT_JUMP_BALL);
+        keep_attack(call, p);
         return;
     }
     if (held && g_now.drop_armed && !attacks && drop_dash_possible(p)) {
         g_now.drop_steps = 1;
         if (p.u32(P_ACT) != ACT_JUMP_BALL) set_act(call, p, ACT_JUMP_BALL);     /* he was only falling */
-        if (!(p.u32(P_HIT_FLAGS) & HIT_ATTACK)) call(func_0008E0B0, p.at);
+        keep_attack(call, p);
     }
 }
 
@@ -327,10 +342,14 @@ void assign_buttons(player p, uint16_t drop_button)
 {
     const uint16_t push = p.u16(P_KEY_PUSH);
     uint16_t now = push & ~KEY_SQUARE;
-    if (air_action_possible(p)) {
+    const bool late = g_now.late_jump && p.on_ground();
+    g_now.late_jump = false;
+    if (air_action_accepted(p)) {
         now &= ~KEY_JUMP;
         if (push & ((KEY_JUMP | KEY_SQUARE) & ~drop_button)) now |= 0x4000;
-    }
+        /* Pressed as he touches the ground: too late for the air, so it is a jump. */
+        else if (p.on_ground() && (push & KEY_JUMP)) g_now.late_jump = true;
+    } else if (late) now |= 0x4000;
     if (now != push) p.set_u16(P_KEY_PUSH, now);
 }
 
@@ -346,7 +365,8 @@ void abilities_step(ppu_context* ctx, player p)
     const bool drop = (held & button) != 0;
     if (drop && !g_now.drop_held) {
         g_now.drop_armed = true;
-        g_now.drop_in_air = !p.on_ground();
+        /* The press that leaves a pole or a cannon is spent on that. */
+        g_now.drop_in_air = !p.on_ground() && (p.seq() < SEQ_GIMMICKS || air_action_accepted(p));
     }
     if (!drop) g_now.drop_armed = false;
     g_now.drop_held = drop;

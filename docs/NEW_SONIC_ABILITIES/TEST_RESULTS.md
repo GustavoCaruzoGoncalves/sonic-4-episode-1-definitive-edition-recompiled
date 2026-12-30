@@ -24,7 +24,8 @@ Result on the final build, in a clean folder: **all passed**.
 |---|---|
 | Casino Street, Sonic | Drop Dash: held until landing, to the left, let go in the air, already fast, too short, hurt while charging, homing attack takes over, held from before a fall, pressed during a fall, steep ramp. Peel Out: full, least, part of the charge, to the left, quarter pipe, too short, held for long, jump again, hurt while preparing. Jumping without looking up, or running with Up held, is still a jump. Homing attack where it was. Square does not turn him Super |
 | Casino Street, Super Sonic | the same main cases; rings go on being spent |
-| Drop Dash on Cross | pressed again in the air, let go, one long press is only a jump, homing attack on Square (also while charging) and not on Cross, Peel Out |
+| Drop Dash on Cross | pressed from two steps before a landing to two after, shot from a pinball slope, pressed again in the air, let go, one long press is only a jump, homing attack on Square (also while charging) and not on Cross, Peel Out |
+| Springs | Drop Dash on both buttons through a spring, early and late in the charge |
 | Mad Gear, slopes and walls | Peel Out up, down and into a wall; Drop Dash beside a wall and on the slope |
 | Splash Hill, loop | both round the loop |
 | Splash Hill, enemies | nothing while the act begins; Drop Dash rolls through an enemy; Peel Out into one hurts |

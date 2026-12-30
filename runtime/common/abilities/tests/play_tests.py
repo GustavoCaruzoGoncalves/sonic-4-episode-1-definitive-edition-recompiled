@@ -22,6 +22,10 @@ JUMP, SQUARE = 0x4000, 0x8000                       # Cross, Square
 UP, LEFT, RIGHT, SUPER = 0x0010, 0x0080, 0x0020, 0x1000     # Super: Triangle
 STAND, WALK, ROLL, FALL, JUMPING, DAMAGE = 0, 1, 10, 16, 17, 22
 HOMING = (18, 19, 20, 21)                           # and the dash without a target
+SPRING, THROWN, ON_SLOPE = 29, 46, 47               # what the stages do with him
+SEEN = 220                                          # steps until the camera has brought a far object to life
+LANDS = 59                                          # steps of a full jump at the home of Casino Street
+SLOPE = (1688, 1756)                                # over a pinball slope: the jump button shoots him off it
 PREPARE = 71                                        # ours, guest_hooks.cpp
 FEET_WALK, FEET_RUN, FEET_DASH, BALL_ROLL, BALL_JUMP = 19, 21, 22, 27, 39
 BOTH = {"SONIC4_DROP_DASH": "square", "SONIC4_PEEL_OUT": "1"}
@@ -271,6 +275,43 @@ def swapped(env):
     r.case("no homing attack on the jump button", 150, lambda t: again(t, 4),
            lambda t, tr: check(not any(x["seq"] in HOMING for x in tr.span(t, t + 100)), "attacked"))
     r.case("peel out", 90, lambda t: peel(t, 50), launches(1, 11.8, 12.1, 50), at=(420, 2098))
+
+    def landing(t, tr):
+        rows = tr.span(t, t + 110)
+        check(not any(x["seq"] in HOMING for x in rows), "attacked")
+        jumps = sum(a["seq"] != JUMPING and b["seq"] == JUMPING for a, b in zip(rows, rows[1:]))
+        check(jumps == 2 or any(x["drop"] for x in rows), "the press was lost")
+    for i in range(-2, 3):      # the step on which he lands is one of these
+        r.case("pressed as he lands, step %d" % i, 110, lambda t, i=i: [jump(t), (t + LANDS + i, "hold", JUMP, 8)], landing)
+
+    def thrown(t, tr):
+        rows = tr.span(t, t + 200)
+        check(any(a["seq"] == ON_SLOPE and b["seq"] == THROWN for a, b in zip(rows, rows[1:])), "was not shot")
+        check(not any(x["seq"] in HOMING for x in rows), "the jump button attacked")
+        check(all(x["drop"] == 0 for x in tr.span(t, t + 148)), "the press that shot him charged")
+        check(max(x["drop"] for x in rows) > 20, "never charged")
+        check(all(x["hit"] & 4 for x in rows if x["drop"] > 1), "a ball that does not attack")
+    x, y = SLOPE
+    r.case("shot from a pinball slope", 230, lambda t: [(t, "hold", JUMP, 3), *[(t + i, *c) for i in range(4, 80) for c in (("pos", x, y), ("fall", 0))],
+                                                        (t + 120, "hold", JUMP, 20), (t + 150, "hold", JUMP, 45)], thrown)
+    return r
+
+
+def springs(env):
+    """Casino Street 1: a spring under him while he charges."""
+    r = Run("springs", 4, env, (560, 2098))
+
+    def sprung(t, tr):
+        rows = tr.span(t, t + SEEN + 90)
+        start = next((i for i in range(1, len(rows)) if rows[i - 1]["drop"] and rows[i]["seq"] == SPRING and rows[i]["vy"] < -5), None)
+        check(start is not None, "missed the spring")
+        after = [x for x in rows[start + 1:] if x["drop"]]
+        check(len(after) > 30 and after[-1]["drop"] > 20, "the charge did not go on")
+        check(all(x["hit"] & 4 for x in after), "a ball that does not attack")
+        check(all(x["act"] in (BALL_JUMP, BALL_ROLL) for x in after), "not a ball")
+    held = lambda t, n: [(t + i, *c) for i in range(n) for c in (("pos", 3952, 1560), ("fall", 0))]
+    for name, press in (("early in the charge", 20), ("late in the charge", 5)):
+        r.case("through a spring, " + name, 320, lambda t, press=press: [*held(t, SEEN), (t + SEEN + press, "hold", SQUARE, 100 - press)], sprung)
     return r
 
 
@@ -401,7 +442,7 @@ def untouched(name, env):
 
 def runs():
     keep = dict(BOTH, SONIC4_SUPER_MUSIC="stage")
-    return [casino("casino", BOTH), casino("casino, super sonic", keep, True), swapped(ON_JUMP), gear(BOTH), loop(BOTH), *hill(BOTH),
+    return [casino("casino", BOTH), casino("casino, super sonic", keep, True), swapped(ON_JUMP), springs(BOTH), gear(BOTH), loop(BOTH), *hill(BOTH),
             music("music: special theme", BOTH, False), music("music: keep stage", {"SONIC4_SUPER_MUSIC": "stage"}, True),
             switched({}),
             untouched("original", {}), untouched("abilities on, unused", keep)]
