@@ -57,10 +57,13 @@ Step by step: [installation](https://github.com/GustavoCaruzoGoncalves/sonic-4-e
 
 # What was tested
 
+The developer has finished the whole game on all four platforms and in every released version. The table below is something else: the short last check
+made on each finished package of this version, which is why it names only the first act.
+
 | | Windows | Linux | Android | Switch |
 |---|---|---|---|---|
 | Compiled and packaged | yes | yes | yes, same signing key | yes |
-| Played: menus and Splash Hill 1 | yes, **under Wine only** | yes | yes, on a Poco F7 | yes, on a V1 in the hands |
+| Last check of the package: menus and Splash Hill 1 | yes, **under Wine only** | yes | yes, on a Poco F7 | yes, on a V1 in the hands |
 | Installed over 1.0.1 | installer, yes | `.deb` and `.rpm`, files only | yes, data kept | not run |
 | Motion controls | not with a real controller | not with a real controller | yes, with the sensors of a Moto G75 | yes, in the hands, Joy-Con attached |
 

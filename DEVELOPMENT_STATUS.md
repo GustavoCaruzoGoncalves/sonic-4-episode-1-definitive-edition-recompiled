@@ -32,6 +32,9 @@ run as described here; nothing else is implied.
 
 Run with the final packages, unless noted. What 1.0.1 and 1.0.0 had already passed is in the next sections.
 
+The developer has finished the whole game on all four platforms and in every released version. The tables here are the short checks of each package, and
+those name the act that was used.
+
 | | Windows (Wine 9) | Linux | Android (Poco F7) | Switch V1 |
 |---|---|---|---|---|
 | Launcher opens and starts the game | yes, ZIP | yes, AppImage and tar.gz | yes, APK installed over 1.0.1 | launcher, up to the choice of the user; game, yes |
