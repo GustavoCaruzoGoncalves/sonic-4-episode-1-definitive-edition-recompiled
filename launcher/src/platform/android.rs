@@ -291,6 +291,7 @@ fn kind_from(code: jint) -> Option<PickKind> {
         PickKind::Prototype,
         PickKind::Mod,
         PickKind::PhoneApp,
+        PickKind::ClassicApp,
     ]
     .into_iter()
     .find(|k| *k as jint == code)

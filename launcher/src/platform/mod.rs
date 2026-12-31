@@ -86,6 +86,8 @@ pub enum PickKind {
     Mod,
     /// The phone version, for its textures. New ones go last: Android counts them.
     PhoneApp,
+    /// The phone version with the first Sonic.
+    ClassicApp,
 }
 
 #[derive(Debug, Clone)]

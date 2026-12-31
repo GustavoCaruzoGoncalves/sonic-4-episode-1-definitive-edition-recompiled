@@ -7,7 +7,7 @@ use crate::platform::{self, PickKind};
 use eframe::egui::{RichText, Ui};
 
 pub fn card(app: &mut LauncherApp, ui: &mut Ui) {
-    match phone::finished() {
+    match phone::IMPORT.finished() {
         Some(Ok(())) => app.show_toast(&t("phone.ready"), false),
         Some(Err(e)) => app.show_toast(&e, true),
         None => {}
@@ -22,7 +22,7 @@ pub fn card(app: &mut LauncherApp, ui: &mut Ui) {
         let mut mode = phone::mode(&root);
         let label = |m: phone::Mode| t(&format!("phone.mode.{}", m.name()));
         let current = label(mode);
-        let picked = ui.add_enabled_ui(installed && !phone::importing(), |ui| {
+        let picked = ui.add_enabled_ui(installed && !phone::IMPORT.running(), |ui| {
             layout::field(ui, &t("phone.mode"), None, 300.0, |ui, w| {
                 layout::choice(ui, "phone_textures", w, &mut mode, current, phone::Mode::ALL.map(|m| (m, label(m), true)))
             })
@@ -36,7 +36,7 @@ pub fn card(app: &mut LauncherApp, ui: &mut Ui) {
             ui.label(RichText::new(t(key)).size(13.0).color(theme::TEXT_SECONDARY));
         }
         ui.add_space(8.0);
-        if phone::importing() {
+        if phone::IMPORT.running() {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label(t("phone.importing"));

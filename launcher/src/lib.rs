@@ -27,6 +27,7 @@ pub mod online;
 pub mod paths;
 pub mod perf_overlay;
 pub mod pipeline;
+pub mod classic_sonic;
 pub mod phone_textures;
 pub mod platform;
 #[cfg(not(any(target_os = "android", switch)))]

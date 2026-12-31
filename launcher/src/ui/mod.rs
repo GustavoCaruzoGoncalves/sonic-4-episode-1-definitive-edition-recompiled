@@ -20,6 +20,7 @@ pub mod online;
 #[cfg(switch)]
 pub mod pad_nav;
 pub mod perf_overlay;
+pub mod classic_sonic;
 pub mod phone_textures;
 pub mod settings;
 pub mod shell;

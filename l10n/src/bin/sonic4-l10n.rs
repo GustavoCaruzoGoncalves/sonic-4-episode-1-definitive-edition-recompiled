@@ -50,6 +50,10 @@ fn run(a: &[&str]) -> Result<(), String> {
             sonic4_l10n::mobile::convert(from, Path::new(out)).map_err(|e| format!("{e:?}"))?;
             println!("{:?} textures", sonic4_l10n::mobile::count());
         }
+        ["classic", ply, out] => {
+            let read = |n: &str| fs::read(Path::new(ply).join(n.rsplit('/').next().unwrap_or(n))).ok();
+            sonic4_l10n::classic::extract(read, Path::new(out)).map_err(|e| format!("{e:?}"))?;
+        }
         ["preview", cpk, lang, dir] => {
             fs::create_dir_all(dir).map_err(io)?;
             for (name, img) in build(cpk, lang)?.textures {

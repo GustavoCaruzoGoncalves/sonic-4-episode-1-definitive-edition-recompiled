@@ -145,6 +145,12 @@ fn word(b: &[u8], o: usize) -> Option<usize> {
 
 /// The files of an archive and of those inside it, in both forms the phone versions have:
 /// rows of 16 bytes, or of 20 with room for larger places.
+pub(crate) fn inside(b: &[u8]) -> Option<Vec<(String, usize, usize)>> {
+    let mut out = Vec::new();
+    files(b, 0, b.len(), "", 0, &mut out)?;
+    Some(out.into_iter().map(|e| (e.name, e.start, e.len)).collect())
+}
+
 fn files(b: &[u8], at: usize, len: usize, pre: &str, depth: u32, out: &mut Vec<amb::Entry>) -> Option<()> {
     let a = b.get(at..at.checked_add(len)?)?;
     if a.get(..4)? != b"#AMB" || depth > 6 {
@@ -182,7 +188,7 @@ fn key(p: &str) -> String {
 
 /// The archive with everything of version 1.5 (`resources.dz`, and the .obb of Android):
 /// files in pieces, each on its own.
-struct Package<R> {
+pub(crate) struct Package<R> {
     from: R,
     /// The pieces of each file.
     files: BTreeMap<String, Vec<usize>>,
@@ -216,7 +222,7 @@ fn unpacked(list: Vec<Piece>) -> Option<Vec<u8>> {
 }
 
 impl<R: Read + Seek> Package<R> {
-    fn open(mut from: R) -> Option<Self> {
+    pub(crate) fn open(mut from: R) -> Option<Self> {
         let end = from.seek(SeekFrom::End(0)).ok()?;
         let outer = Self::part(from, 0, end)?;
         let Some(inner) = outer.files.get(GOOD) else { return Some(outer) };
@@ -275,6 +281,10 @@ impl<R: Read + Seek> Package<R> {
             p.1 = starts.iter().find(|s| **s > p.0)? - p.0;
         }
         Some(Package { from, files, pieces })
+    }
+
+    pub(crate) fn read(&mut self, name: &str) -> Option<Vec<u8>> {
+        unpacked(self.packed(&key(name))?)
     }
 
     /// The pieces of a file as they are stored, with their sizes: reading needs the file,

@@ -151,7 +151,7 @@ fn extract(mut source: impl Read + Seek + Send, staging: &Path) -> Result<(), Im
     Ok(fs::remove_file(&scratch).map_err(at)?)
 }
 
-trait Archive: Read + Seek + Send {}
+pub(crate) trait Archive: Read + Seek + Send {}
 impl<T: Read + Seek + Send> Archive for T {}
 
 /// Deletes the converted textures. The player's own file is somewhere else and stays.
@@ -173,32 +173,51 @@ enum Job {
     Done(Result<(), String>),
 }
 
-static JOB: Mutex<Job> = Mutex::new(Job::None);
+/// An import beside the page that started it.
+pub struct Importer(Mutex<Job>);
 
-pub fn importing() -> bool {
-    JOB.lock().is_ok_and(|j| matches!(*j, Job::Running))
-}
+impl Importer {
+    #[allow(clippy::new_without_default)]
+    pub const fn new() -> Self {
+        Importer(Mutex::new(Job::None))
+    }
 
-/// The result of an import that has just ended, once.
-pub fn finished() -> Option<Result<(), String>> {
-    let mut job = JOB.lock().ok()?;
-    match std::mem::take(&mut *job) {
-        Job::Done(r) => Some(r),
-        other => {
-            *job = other;
-            None
+    pub fn running(&self) -> bool {
+        self.0.lock().is_ok_and(|j| matches!(*j, Job::Running))
+    }
+
+    /// The result of an import that has just ended, once.
+    pub fn finished(&self) -> Option<Result<(), String>> {
+        let mut job = self.0.lock().ok()?;
+        match std::mem::take(&mut *job) {
+            Job::Done(r) => Some(r),
+            other => {
+                *job = other;
+                None
+            }
         }
     }
+
+    pub fn start(&'static self, work: impl FnOnce() -> Result<(), String> + Send + 'static) {
+        match self.0.lock() {
+            Ok(mut job) if !matches!(*job, Job::Running) => *job = Job::Running,
+            _ => return,
+        }
+        std::thread::spawn(move || {
+            let result = work();
+            if let Ok(mut job) = self.0.lock() {
+                *job = Job::Done(result);
+            }
+        });
+    }
 }
 
+pub static IMPORT: Importer = Importer::new();
+
 pub fn start_import(source: PathBuf, data_root: PathBuf, logger: AppLogger) {
-    match JOB.lock() {
-        Ok(mut job) if !matches!(*job, Job::Running) => *job = Job::Running,
-        _ => return,
-    }
-    std::thread::spawn(move || {
+    IMPORT.start(move || {
         let file = crate::platform::open_source(&source).map_err(|e| ImportError::Other(e.to_string()));
-        let result = file.and_then(|f| import(f, &data_root)).map_err(|e| match e {
+        file.and_then(|f| import(f, &data_root)).map_err(|e| match e {
             ImportError::NoObb => crate::i18n::t("phone.no_obb"),
             ImportError::WrongFile(why) => {
                 logger.warn(LogCategory::Import, format!("phone textures: {why}"));
@@ -208,10 +227,7 @@ pub fn start_import(source: PathBuf, data_root: PathBuf, logger: AppLogger) {
                 logger.error(LogCategory::Import, format!("phone textures: {why}"));
                 crate::i18n::tf("phone.error", &[("err", &why)])
             }
-        });
-        if let Ok(mut job) = JOB.lock() {
-            *job = Job::Done(result);
-        }
+        })
     });
 }
 

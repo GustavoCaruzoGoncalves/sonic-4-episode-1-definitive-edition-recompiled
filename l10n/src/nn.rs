@@ -6,14 +6,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-const BASE: usize = 0x20;
+pub(crate) const BASE: usize = 0x20;
 
 fn u32le(b: &[u8], o: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(o..o.checked_add(4)?)?.try_into().ok()?))
 }
 
 /// The chunks of a file: identifier, where the contents start, how long they are.
-fn chunks(b: &[u8]) -> Option<Vec<([u8; 4], usize, usize)>> {
+pub(crate) fn chunks(b: &[u8]) -> Option<Vec<([u8; 4], usize, usize)>> {
     let (mut at, mut out) = (0, Vec::new());
     loop {
         let id: [u8; 4] = b.get(at..at + 4)?.try_into().ok()?;
@@ -185,24 +185,24 @@ fn name(b: &mut [u8]) {
     }
 }
 
-struct In<'a>(&'a [u8]);
+pub(crate) struct In<'a>(pub(crate) &'a [u8]);
 
 impl In<'_> {
-    fn u(&self, o: usize) -> Option<u32> {
+    pub(crate) fn u(&self, o: usize) -> Option<u32> {
         u32le(self.0, o.checked_add(BASE)?)
     }
 
-    fn at(&self, o: usize) -> Option<usize> {
+    pub(crate) fn at(&self, o: usize) -> Option<usize> {
         self.u(o).map(|v| v as usize)
     }
 
-    fn bytes(&self, o: usize, n: usize) -> Option<&[u8]> {
+    pub(crate) fn bytes(&self, o: usize, n: usize) -> Option<&[u8]> {
         let o = o.checked_add(BASE)?;
         self.0.get(o..o.checked_add(n)?)
     }
 
     /// A list of `n` pairs of a kind and a position.
-    fn pairs(&self, o: usize, n: usize) -> Option<Vec<(u32, usize)>> {
+    pub(crate) fn pairs(&self, o: usize, n: usize) -> Option<Vec<(u32, usize)>> {
         self.bytes(o, n.checked_mul(8)?)?;
         (0..n).map(|i| Some((self.u(o + 8 * i)?, self.at(o + 8 * i + 4)?))).collect()
     }
@@ -210,46 +210,46 @@ impl In<'_> {
 
 /// The file being written, without its header.
 #[derive(Default)]
-struct Out {
-    b: Vec<u8>,
+pub(crate) struct Out {
+    pub(crate) b: Vec<u8>,
     pointers: BTreeSet<u32>,
 }
 
 impl Out {
-    fn u(&mut self, v: u32) {
+    pub(crate) fn u(&mut self, v: u32) {
         self.b.extend(v.to_be_bytes());
     }
 
-    fn pointer(&mut self, to: usize) {
+    pub(crate) fn pointer(&mut self, to: usize) {
         self.pointers.insert(self.b.len() as u32);
         self.u(to as u32);
     }
 
     /// As many words as they are, in the other byte order.
-    fn words(&mut self, i: &In, o: usize, n: usize) -> Option<()> {
+    pub(crate) fn words(&mut self, i: &In, o: usize, n: usize) -> Option<()> {
         let s = i.bytes(o, 4 * n)?;
         self.b.extend(s.chunks_exact(4).flat_map(|w| [w[3], w[2], w[1], w[0]]));
         Some(())
     }
 
-    fn halves(&mut self, i: &In, o: usize, n: usize) -> Option<()> {
+    pub(crate) fn halves(&mut self, i: &In, o: usize, n: usize) -> Option<()> {
         let s = i.bytes(o, 2 * n)?;
         self.b.extend(s.chunks_exact(2).flat_map(|w| [w[1], w[0]]));
         Some(())
     }
 
-    fn align(&mut self, n: usize) {
+    pub(crate) fn align(&mut self, n: usize) {
         self.b.resize(self.b.len().div_ceil(n) * n, 0);
     }
 
-    fn open(&mut self, id: &[u8; 4]) -> usize {
+    pub(crate) fn open(&mut self, id: &[u8; 4]) -> usize {
         self.align(16);
         self.b.extend(id);
         self.b.extend([0; 12]);
         self.b.len() - 16
     }
 
-    fn close(&mut self, chunk: usize, main: usize) {
+    pub(crate) fn close(&mut self, chunk: usize, main: usize) {
         self.align(16);
         let len = (self.b.len() - chunk - 8) as u32;
         self.b[chunk + 4..chunk + 8].copy_from_slice(&len.to_le_bytes());
@@ -257,7 +257,7 @@ impl Out {
     }
 
     /// A list of pairs of a kind and a position; gives where it is.
-    fn pairs(&mut self, list: &[(u32, usize)]) -> usize {
+    pub(crate) fn pairs(&mut self, list: &[(u32, usize)]) -> usize {
         let at = self.b.len();
         for (kind, to) in list {
             self.u(*kind);
@@ -619,7 +619,7 @@ fn model(b: &[u8], list: &[([u8; 4], usize, usize)]) -> Option<Vec<u8>> {
     Some(finish(o, parts, file.unwrap_or_default()))
 }
 
-fn finish(o: Out, parts: u32, mut file: Vec<u8>) -> Vec<u8> {
+pub(crate) fn finish(o: Out, parts: u32, mut file: Vec<u8>) -> Vec<u8> {
     let body = o.b.len() as u32;
     let mut list = Out::default();
     let chunk = list.open(b"NOF0");

@@ -12,6 +12,8 @@
 - **Phone Version Textures**, on every platform: all original, mixed (Sonic, the enemies and the bosses with the painted textures of the
   phone version, and sharper item boxes), or all from the phone version. You need your own copy: the `.ipa` for iPhone and iPad, version 1.5.2,
   or the `.obb` for Android, version 1.5.0; see [docs/PHONE_TEXTURES.md](docs/PHONE_TEXTURES.md).
+- **Classic iPhone Sonic**, on every platform: the simpler model of the first iPhone version, with its own animations. When he is left standing, he
+  listens to music with a phone in his hand. You need your own copy of that version; see [docs/CLASSIC_SONIC.md](docs/CLASSIC_SONIC.md).
 - **RecompLauncher**: a Mods tab, more settings (anti-aliasing, gameplay options), clear messages when the game cannot start, and reports of the
   game's trophies for Recomp Achievements. See [docs/RECOMPLAUNCHER.md](docs/RECOMPLAUNCHER.md).
 

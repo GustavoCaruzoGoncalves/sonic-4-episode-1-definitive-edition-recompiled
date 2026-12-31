@@ -10,6 +10,7 @@
 //! and reported.
 
 use crate::amb;
+use crate::classic;
 use crate::cpk::Cpk;
 use crate::dds;
 use crate::nn;
@@ -557,7 +558,8 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
     let mut changes: BTreeMap<String, Change> = BTreeMap::new();
     let mut b = Build { cpk: Cpk::open(path)?, names: &names, report: Report::default(), painted: mods.iter().map(|m| m.join(PAINTED).is_file()).collect(), wanted: BTreeSet::new() };
     let mut pictures = Vec::new();
-    for (owner, dir) in mods.iter().enumerate().rev() {
+    let is_old = |dir: &PathBuf| dir.join(classic::MARK).is_file();
+    for (owner, dir) in mods.iter().enumerate().rev().filter(|(_, d)| !is_old(d)) {
         let (whole, loose): (Vec<_>, Vec<_>) =
             files(dir)?.into_iter().partition(|(n, _)| matches!(extension(n).as_str(), "AMB" | "CSB" | "CPK"));
         // A file on its own counts more than the same one inside an archive of the mod.
@@ -600,6 +602,19 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
             } else if !leave && !name.rsplit('/').next().unwrap_or("").starts_with('.') {
                 changes.insert(key(&name), Change { owner, path: name, source: Source::File(file), place: None });
             }
+        }
+    }
+
+    // The old Sonic is a whole: with a model, an animation or a texture of a mod it would
+    // fall apart, so with a mod for Sonic he stays out.
+    if let Some((owner, dir)) = mods.iter().enumerate().find(|(_, d)| is_old(d)) {
+        let sonic = |k: &String| ["G_COM/PLY/SON_", "G_COM/PLY/SSON_"].iter().any(|p| k.starts_with(p));
+        if changes.iter().any(|(k, c)| sonic(k) && !b.painted[c.owner]) {
+            b.skip(&Change { owner, path: "G_COM/PLY".into(), source: Source::Bytes(vec![]), place: None }, Why::Unknown);
+        } else {
+            let files = classic::files(&mut b.cpk, dir)?;
+            changes.retain(|k, _| !sonic(k));
+            changes.extend(files.into_iter().map(|(path, data)| (key(&path), Change { owner, path, source: Source::Bytes(data), place: None })));
         }
     }
 

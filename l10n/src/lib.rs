@@ -6,6 +6,7 @@
 
 pub mod amb;
 pub mod catalog;
+pub mod classic;
 pub mod cpk;
 pub mod dds;
 pub mod glyphs;
