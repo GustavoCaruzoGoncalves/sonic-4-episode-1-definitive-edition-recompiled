@@ -9,7 +9,7 @@
  *
  * Commands: hold <mask> <steps>, pos <x> <y>, speed <px/step>, fall <px/step>,
  * rings <n>, hurt, face <l|r>, objects <radius>, emeralds (all seven), on, off (both abilities, as
- * the settings menu does it), shoes <steps>, physics <0 the game's, 1 Mega Drive, 2 Mania>, quit.
+ * the settings menu does it), bot <seed> (plays on its own until the goal), shoes <steps>, physics <0 the game's, 1 Mania>, quit.
  * In the menus the input goes in where a pad's would. In the act it goes in where
  * the player reads it, step by step, so that two runs of a script are the same
  * however busy the computer is; everything else the game does by itself.
@@ -52,7 +52,7 @@ void load()
     if (const char* p = getenv("SONIC4_LAB_TRACE")) g_trace = fopen(p, "w");
     if (g_trace) setvbuf(g_trace, nullptr, _IOLBF, 1024);
     if (g_trace) fprintf(g_trace, "step,seq,act,frame,x,y,ground,vx,vy,angle,move,disp,flags,hit,rings,blink,invincible,"
-                                  "lock,music,bgm,drop,peel,held,used,hash,flip\n");
+                                  "lock,music,bgm,drop,peel,held,used,hash,cam_x,cam_y,flip\n");
     const char* p = getenv("SONIC4_LAB_SCRIPT");
     FILE* f = p ? fopen(p, "r") : nullptr;
     if (!f) return;
@@ -69,8 +69,15 @@ void load()
     fclose(f);
 }
 
+float camera(uint32_t at);
+struct { unsigned seed, mask; int until, seen, lap; double far; } g_bot;
 float f32(uint32_t a) { uint32_t v = vm_read32(a); float f; memcpy(&f, &v, 4); return f; }
 
+float camera(uint32_t at)               /* where the picture looks */
+{
+    const uint32_t all = vm_read32(0x003C49FC), one = all ? vm_read32(all) : 0;
+    return one ? f32(one + at) : 0.0f;
+}
 void objects(ppu_context* ctx, uint32_t p, double radius)
 {
     const uint64_t sp = ctx->gpr[1], lr = ctx->lr;
@@ -122,9 +129,10 @@ void run(ppu_context* ctx, uint32_t p, const command& c)
     else if (is("hurt")) hurt(ctx, p);
     else if (is("on")) { setenv("SONIC4_DROP_DASH", "square", 1); setenv("SONIC4_PEEL_OUT", "1", 1); sonic4_abilities_reload(); }
     else if (is("off")) { unsetenv("SONIC4_DROP_DASH"); unsetenv("SONIC4_PEEL_OUT"); sonic4_abilities_reload(); }
+    else if (is("bot")) g_bot.seed = (unsigned)c.a;
     else if (is("shoes")) vm_write32(p + 0x1790, (uint32_t)(int32_t)(c.a * 4096));
     else if (is("physics")) {
-        setenv("SONIC4_PHYSICS", c.a == 1 ? "megadrive" : c.a == 2 ? "mania" : "original", 1);
+        setenv("SONIC4_PHYSICS", c.a ? "mania" : "original", 1);
         sonic4_classic_physics_reload();
     }
     else if (is("quit")) { if (g_trace) fclose(g_trace); fflush(stderr); _exit(0); }
@@ -144,9 +152,38 @@ const bool g_play = getenv("SONIC4_LAB_PLAY") != nullptr;
 
 unsigned scripted()
 {
-    unsigned mask = 0;
+    unsigned mask = g_bot.mask;
     for (const hold& h : g_holds) if (g_step < h.until) mask |= h.mask;
     return mask;
+}
+/* Runs to the right, jumps when that does not take him further, and now and then
+ * goes back for a run-up or a spin dash. Rings keep enemies from ending the try. */
+void bot(uint32_t p)
+{
+    constexpr unsigned LEFT = 0x80, DOWN = 0x40, RIGHT = 0x20, JUMP = 0x4000;
+    if (!g_bot.seed) return;
+    const auto random = [](unsigned n) { g_bot.seed = g_bot.seed * 1103515245u + 12345u; return (g_bot.seed >> 16) % n; };
+    if (vm_read32(p + 0x1678) & 0x40000000) {       /* the walk to the goal */
+        fprintf(stderr, "[lab] goal at step %d, x=%d\n", g_step, (int32_t)vm_read32(p + 0x68) >> 12);
+        if (g_trace) fclose(g_trace);
+        fflush(stderr); _exit(0);
+    }
+    vm_write16(p + 0x176A, 50);
+    const double x = (int32_t)vm_read32(p + 0x68) / 4096.0;
+    if (g_step == 0 || x > g_bot.far + 8 || g_step < g_bot.seen) { g_bot.far = x; g_bot.seen = g_step; g_bot.lap = 0; }
+    if (g_step < g_bot.until && g_step) return;
+    const int stuck = g_step - g_bot.seen;
+    const auto next = [](unsigned mask, int steps) { g_bot.mask = mask; g_bot.until = g_step + steps; };
+    if (g_bot.lap > 0) {                            /* in the middle of a spin dash or a run-up */
+        const int n = g_bot.lap--;
+        if (n > 12) next(LEFT, 20 + (int)random(60));
+        else if (n > 1) next(n & 1 ? DOWN | JUMP : DOWN, n == 12 ? 30 : 4);
+        else next(RIGHT, 50);
+    } else if (stuck > 200 && random(3) == 0) { g_bot.lap = 13; next(0, 5); }
+    else if (stuck > 30 || random(6) == 0) {
+        if (g_bot.mask & JUMP) next(RIGHT, 4 + (int)random(30));
+        else next(RIGHT | JUMP, 6 + (int)random(24));
+    } else next(RIGHT, 15);
 }
 } // namespace
 
@@ -161,18 +198,19 @@ extern "C" void sonic4_lab_step(ppu_context* ctx, uint32_t p)
 {
     load();
     while (g_next < g_script.size() && g_script[g_next].step <= g_step) run(ctx, p, g_script[g_next++]);
+    bot(p);
     if (g_trace) {
         int drop, peel;
         sonic4_lab_state(&drop, &peel);
         const auto fx = [&](uint32_t o) { return (int32_t)vm_read32(p + o) / 4096.0; };
         const uint32_t bgm = vm_read32(0x003C49A4 + 0xC);
-        fprintf(g_trace, "%d,%u,%u,%.1f,%.2f,%.2f,%.3f,%.3f,%.3f,%d,%X,%X,%X,%X,%d,%d,%d,%d,%X,%X,%d,%d,%u,%u,%08X,%u\n",
+        fprintf(g_trace, "%d,%u,%u,%.1f,%.2f,%.2f,%.3f,%.3f,%.3f,%d,%X,%X,%X,%X,%d,%d,%d,%d,%X,%X,%d,%d,%u,%u,%08X,%.2f,%.2f,%u\n",
                 g_step, vm_read32(p + 0x166C), vm_read32(p + 0x1664), f32(vm_read32(p + 0x164) + 0x70),
                 fx(0x68), fx(0x6C), fx(0xE0), fx(0xB0), fx(0xB4), (int16_t)vm_read16(p + 0x58),
                 vm_read32(p + 0x38), vm_read32(p + 0x3C), vm_read32(p + 0x1678), vm_read32(p + 0x15F8),
                 (int16_t)vm_read16(p + 0x176A), (int)vm_read32(p + 0x1774) >> 12, (int)vm_read32(p + 0x1778) >> 12,
                 (int)vm_read32(p + 0x1788) >> 12, vm_read32(0x003C49A4 + 0x10), bgm ? vm_read32(bgm) : 0,
-                drop, peel, vm_read16(p + 0x18AE), sonic4_abilities_used(), player_hash(p), cellGcm_flip_request_count());
+                drop, peel, vm_read16(p + 0x18AE), sonic4_abilities_used(), player_hash(p), camera(4), camera(8), cellGcm_flip_request_count());
     }
     g_step++;
 }

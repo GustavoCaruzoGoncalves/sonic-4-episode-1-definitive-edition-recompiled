@@ -12,12 +12,11 @@ void sonic4_classic_physics_reload(void)
     const char* v = getenv("SONIC4_PHYSICS");
     int choice = 0;
     if (v && *v && !getenv("PS3RECOMP_AUTO_BENCH")) {
-        if (!strcmp(v, "megadrive")) choice = 1;
-        else if (!strcmp(v, "mania")) choice = 2;
-        else if (strcmp(v, "original")) fprintf(stderr, "[physics] SONIC4_PHYSICS: 'original', 'megadrive' or 'mania', not '%s'\n", v);
+        if (!strcmp(v, "mania")) choice = 1;
+        else if (strcmp(v, "original")) fprintf(stderr, "[physics] SONIC4_PHYSICS: 'original' or 'mania', not '%s'\n", v);
     }
     __atomic_store_n(&s_choice, choice, __ATOMIC_RELAXED);
-    if (choice) fprintf(stderr, "[physics] %s\n", choice == 1 ? "Mega Drive" : "Sonic Mania");
+    if (choice) fprintf(stderr, "[physics] Sonic Mania\n");
 }
 
 int sonic4_classic_physics(void)

@@ -28,19 +28,16 @@ pub enum SuperMusic {
 pub enum Physics {
     #[default]
     Original,
-    /// Sonic 3 & Knuckles.
-    MegaDrive,
     Mania,
 }
 
 impl Physics {
-    pub const ALL: [Self; 3] = [Self::Original, Self::MegaDrive, Self::Mania];
+    pub const ALL: [Self; 2] = [Self::Original, Self::Mania];
 
     /// Names of games are the same in every language.
     pub fn name(self) -> String {
         match self {
             Self::Original => crate::i18n::t("gameplay.mode_original"),
-            Self::MegaDrive => "Mega Drive".into(),
             Self::Mania => "Sonic Mania".into(),
         }
     }
@@ -117,7 +114,6 @@ impl GameplayConfig {
         }
         match self.physics {
             Physics::Original => {}
-            Physics::MegaDrive => list.push(("SONIC4_PHYSICS", "megadrive")),
             Physics::Mania => list.push(("SONIC4_PHYSICS", "mania")),
         }
         list
@@ -153,7 +149,7 @@ mod tests {
         assert_eq!(c.drop_dash, DropDash::OnCross);
         c.apply(Mode::Original);
         assert_eq!((c.mode(), c.variables().len()), (Mode::Original, 0));
-        c.physics = Physics::MegaDrive;
+        c.physics = Physics::Mania;
         assert_eq!(c.mode(), Mode::Custom);
         c.apply(Mode::NewFeatures);
         assert_eq!(c, GameplayConfig::default());
@@ -172,10 +168,8 @@ mod tests {
             assert!(runtime.contains(&format!("\"{name}\"")) && runtime.contains(&format!("\"{value}\"")), "{name}={value}");
         }
         let runtime = include_str!("../../runtime/common/classic_physics/classic_physics.c");
-        for physics in [Physics::MegaDrive, Physics::Mania] {
-            for (name, value) in (GameplayConfig { physics, ..GameplayConfig::original() }).variables() {
-                assert!(runtime.contains(&format!("getenv(\"{name}\")")) && runtime.contains(&format!("strcmp(v, \"{value}\")")), "{name}={value}");
-            }
+        for (name, value) in (GameplayConfig { physics: Physics::Mania, ..GameplayConfig::original() }).variables() {
+            assert!(runtime.contains(&format!("getenv(\"{name}\")")) && runtime.contains(&format!("strcmp(v, \"{value}\")")), "{name}={value}");
         }
     }
 

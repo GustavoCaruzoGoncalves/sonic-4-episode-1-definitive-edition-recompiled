@@ -1,7 +1,7 @@
-/* classic_physics.h -- the player may choose to run and jump as in the Mega
- * Drive games or in Sonic Mania. Off unless asked for. docs/CLASSIC_PHYSICS.md.
+/* classic_physics.h -- the player may choose to run and jump as in
+ * Sonic Mania. Off unless asked for. docs/CLASSIC_PHYSICS.md.
  *
- *   SONIC4_PHYSICS=megadrive | mania      anything else is the game's own
+ *   SONIC4_PHYSICS=mania      anything else is the game's own
  */
 #ifndef SONIC4_CLASSIC_PHYSICS_H
 #define SONIC4_CLASSIC_PHYSICS_H
@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-/* 0 the game's own, 1 Mega Drive, 2 Mania. */
+/* 0 the game's own, 1 Mania. */
 int  sonic4_classic_physics(void);
 /* Reads the choice again: the settings menu inside the game changed it. */
 void sonic4_classic_physics_reload(void);

@@ -1250,7 +1250,7 @@
   "gameplay.music_stage": "Garder la musique du niveau",
   "gameplay.music_hint": "Ne change que la musique de la transformation. Les effets sonores et les autres musiques restent les mêmes.",
   "gameplay.physics": "Physique",
-  "gameplay.physics_hint": "Comment Sonic accélère, roule, saute et tombe : comme dans ce jeu, comme dans Sonic 3 & Knuckles ou comme dans Sonic Mania. Les ressorts, l’attaque téléguidée et le reste des niveaux ne changent pas. Les résultats obtenus avec une physique modifiée ne sont pas envoyés aux classements en ligne.",
+  "gameplay.physics_hint": "Comment Sonic accélère, roule, saute et tombe : comme dans ce jeu ou comme dans Sonic Mania. Les ressorts, l’attaque téléguidée et le reste des niveaux ne changent pas. Les résultats obtenus avec une physique modifiée ne sont pas envoyés aux classements en ligne.",
   "beta.title": "Niveaux bêta",
   "beta.toggle": "Jouer les deuxièmes actes du prototype",
   "beta.what": "Casino Street Acte 2 et Lost Labyrinth Acte 2 deviennent ceux du prototype de février 2010 : l'acte flipper et l'acte en wagonnet. Le prototype n'a pas de fin à 100 000 points, l'acte flipper se termine donc à l'arrivée. Les résultats de ces deux actes ne sont pas envoyés aux classements en ligne.",

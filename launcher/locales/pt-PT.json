@@ -1250,7 +1250,7 @@
   "gameplay.music_stage": "Manter a música do nível",
   "gameplay.music_hint": "Muda apenas a música da transformação. Os efeitos sonoros e as outras músicas ficam iguais.",
   "gameplay.physics": "Física",
-  "gameplay.physics_hint": "Como o Sonic ganha velocidade, rola, salta e cai: como neste jogo, como em Sonic 3 & Knuckles ou como em Sonic Mania. As molas, o homing attack e outras partes dos níveis ficam como são. Os resultados com a física alterada não são enviados para as classificações online.",
+  "gameplay.physics_hint": "Como o Sonic ganha velocidade, rola, salta e cai: como neste jogo ou como em Sonic Mania. As molas, o homing attack e outras partes dos níveis ficam como são. Os resultados com a física alterada não são enviados para as classificações online.",
   "beta.title": "Níveis Beta",
   "beta.toggle": "Jogar os segundos atos do protótipo",
   "beta.what": "O Casino Street Ato 2 e o Lost Labyrinth Ato 2 passam a ser os do protótipo de fevereiro de 2010: o nível de pinball e o do carrinho de mina. O protótipo não tem um final aos 100 000 pontos, por isso o nível de pinball termina na meta. Os resultados destes dois atos não são enviados para as classificações online.",

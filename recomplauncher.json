@@ -335,12 +335,6 @@
           }
         },
         {
-          "label": "Mega Drive",
-          "set": {
-            "global_input.gameplay/physics": "\"MegaDrive\""
-          }
-        },
-        {
           "label": "Sonic Mania",
           "set": {
             "global_input.gameplay/physics": "\"Mania\""

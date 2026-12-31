@@ -1250,7 +1250,7 @@
   "gameplay.music_stage": "保留关卡音乐",
   "gameplay.music_hint": "只改变变身时的音乐。音效和其他音乐保持不变。",
   "gameplay.physics": "物理效果",
-  "gameplay.physics_hint": "索尼克加速、滚动、跳跃和下落的方式：与本作相同、与 Sonic 3 & Knuckles 相同，或与 Sonic Mania 相同。追踪攻击和关卡中的机关保持不变。更改物理效果后的成绩不会发送到在线排行榜。",
+  "gameplay.physics_hint": "索尼克加速、滚动、跳跃和下落的方式：与本作相同，或与 Sonic Mania 相同。追踪攻击和关卡中的机关保持不变。更改物理效果后的成绩不会发送到在线排行榜。",
   "beta.title": "测试版关卡",
   "beta.toggle": "游玩原型版的第2幕",
   "beta.what": "Casino Street 第2幕和 Lost Labyrinth 第2幕将换成2010年2月原型版中的弹珠台关卡和矿车关卡。原型版没有达到100,000分即结束的规则，因此弹珠台关卡在终点结束。这两幕的成绩不会发送到在线排行榜。",

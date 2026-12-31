@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plays the real game with each profile and compares it, step by step, with
+"""Plays the real game with Mania's physics and compares it, step by step, with
 reference.py running free beside it.
 
     play_physics.py --game <ps3-native, a lab build> --prepared <folder> --keys <platform_runtime.ini>
@@ -27,7 +27,6 @@ UP, RIGHT, DOWN, LEFT = 0x10, 0x20, 0x40, 0x80
 TRIANGLE, JUMP = 0x1000, 0x4000
 WALK, ROLL, SPIN, AIR, THROWN, RELEASE, JUMPS = range(1, 8)
 NAMES = {WALK: "ground", ROLL: "roll", SPIN: "spin dash charge", AIR: "air", THROWN: "air after a spring", RELEASE: "spin dash release", JUMPS: "jump"}
-PROFILE = {1: "megadrive", 2: "mania"}
 
 
 class Result:
@@ -43,6 +42,14 @@ class Result:
                 self.first = "step %s: %s %s" % (row["step"], what, detail)
 
 
+def inward(v):
+    return v * 16
+
+
+def outward(v):
+    return v >> 4
+
+
 def compare(path):
     """The largest difference of each situation, in 1/4096 pixel (per step)."""
     out, sim, water, rest, last = Result(), None, None, [0, 0], None
@@ -51,21 +58,14 @@ def compare(path):
             row = {k: int(v) for k, v in text.items()}
         except (TypeError, ValueError):
             break                               # the last line of a run that was stopped
-        mania, kind = row["profile"] == 2, row["kind"]
-        inward = (lambda v: v * 16) if mania else (lambda v: v >> 4)
-        outward = (lambda v: v >> 4) if mania else (lambda v: v * 16)
-        cls = ref.PROFILES[row["profile"]]
-        if not isinstance(sim, cls):
-            sim, water, rest = cls(), None, [0, 0]
+        kind = row["kind"]
+        sim = sim or ref.Mania()
         keys = ref.Keys(*(bool(row["keys"] >> i & 1) for i in range(4)))
         pressed = bool(row["push"])
         if water is not None and water != row["water"] and not row["taken"]:
             sim.surface(bool(row["water"]))
-            sim.shoes_lost = True
-        if not row["shoes"]:
-            sim.shoes_lost = False
         water = row["water"]
-        sim.configure(bool(row["super"]), bool(water), bool(row["shoes"]) and (mania or not getattr(sim, "shoes_lost", False)))
+        sim.configure(bool(row["super"]), bool(water), bool(row["shoes"]))
         ground = kind in (WALK, ROLL, SPIN, RELEASE) or (kind == JUMPS and row["had_ground"])
         angle = row["angle0"] >> 8
         out.odd_angles += bool(row["angle1"] & 0xFF) and bool(row["ground"])
@@ -84,20 +84,17 @@ def compare(path):
                 sim.angle, sim.air = angle, False
                 sim.vx, sim.vy = (sim.cos(angle) * sim.g) >> 8, (sim.sin(angle) * sim.g) >> 8
                 sim.roll = kind == ROLL
-                if mania:
-                    sim.side = ref.FLOOR
-                    sim.change_side()
+                sim.side = ref.FLOOR
+                sim.change_side()
             else:
                 sim.vx, sim.vy, sim.air = inward(row["x0"]), inward(row["y0"]), True
-                sim.jumping, sim.roll_jump, sim.roll = row["seq1"] == 17, False, False
-                if mania:
-                    sim.first_air = False
-                    sim.side = ref.FLOOR
+                sim.jumping, sim.roll, sim.first_air = row["seq1"] == 17, False, False
+                sim.side = ref.FLOOR
         last = row["step"]
         if kind == THROWN:                      # he steers; how high he goes is the game's
             sim.air, sim.vy = True, inward(row["y0"])
-            sim.jumping = sim.roll_jump = False
-            (sim.air_friction if mania else sim.change_direction)(keys)
+            sim.jumping = False
+            sim.air_friction(keys)
             sim.vx = 0 if row["wall"] else sim.vx
             want, have = (outward(sim.vx),), (row["vx"],)
             if row["ground"]:                   # its landing is a classic one; the fall came from the game
@@ -107,20 +104,17 @@ def compare(path):
             last = row["step"]
             out.note(NAMES[kind], row, abs(want[0] - have[0]), "speed %s, not %s" % (have, want))
             continue
-        if mania:                               # how long he takes to get up is an animation
-            sim.look_up = row["seq1"] in (3, 4)
-            sim.crouch = sim.crouch and (row["seq1"] in (6, 7, 8) or pressed)
+        sim.look_up = row["seq1"] in (3, 4)     # how long he takes to get up is an animation
+        sim.crouch = sim.crouch and (row["seq1"] in (6, 7, 8) or pressed)
         state = ("air" if sim.air else "roll" if sim.roll else "spin" if sim.spin >= 0 else "walk")
         charging = sim.spin >= 0
         expected = {WALK: "walk", ROLL: "roll", SPIN: "spin", AIR: "air", RELEASE: "spin"}.get(kind, state)
         dx, dy = sim.begin(keys, pressed and kind != AIR)
         if sim.spin >= 0 and not charging:
             state = "spin"                      # the press that begins the charge
-        if mania:
-            dx, dy = dx + rest[0], dy + rest[1]
-            rest = [dx & 15, dy & 15]
-        if kind != JUMPS or mania:
-            sim.end(ref.Contact(bool(row["ground"]), row["angle1"] >> 8, bool(row["wall"]), bool(row["ceiling"])))
+        dx, dy = dx + rest[0], dy + rest[1]
+        rest = [dx & 15, dy & 15]
+        sim.end(ref.Contact(bool(row["ground"]), row["angle1"] >> 8, bool(row["wall"]), bool(row["ceiling"])))
         want = [outward(dx), outward(dy)]
         have = [row["dx"] - row["carry_x"], row["dy"] - row["carry_y"]]     # without the platform or wind he is on
         if sim.air:
@@ -185,17 +179,16 @@ def wander(stage, seed, steps, first=100, bias=RIGHT):
 
 def runs():
     out = []
-    for p, name in PROFILE.items():
-        env = {"SONIC4_PHYSICS": name}
-        become = [(20, "emeralds"), (20, "rings", 900), (30, "hold", JUMP, 20), (45, "hold", TRIANGLE, 4)]
-        out.append(moves(name + ": level ground", 4, env, (560, 2098), flat()))
-        out.append(moves(name + ": super", 4, env, (560, 2098), become + [(m[0] + 260, *m[1:]) for m in flat()]))
-        out.append(moves(name + ": speed shoes", 4, env, (560, 2098), [(20, "shoes", 5000)] + flat()))
-        out.append(moves(name + ": slopes", 12, env, (800, 2640), wander(12, 3, 2000)))
-        out.append(moves(name + ": loop", 2, env, (1990, 3180), [(60, "hold", LEFT, 300), (420, "pos", 1990, 3180), (430, "hold", DOWN, 80), *[(445 + 8 * i, "hold", JUMP, 3) for i in range(6)],
-                                                                 (700, "pos", 1990, 3180), *[(m[0] + 700, *m[1:]) for m in wander(2, 5, 1300, 20, LEFT)]]))
-        for stage in (0, 1, 5, 8, 9, 10, 13):
-            out.append(moves("%s: act %d" % (name, stage), stage, env, (0, 0), [(5, "rings", 90)] + wander(stage, 40 + stage, 2300)))
+    env = {"SONIC4_PHYSICS": "mania"}
+    become = [(20, "emeralds"), (20, "rings", 900), (30, "hold", JUMP, 20), (45, "hold", TRIANGLE, 4)]
+    out.append(moves("level ground", 4, env, (560, 2098), flat()))
+    out.append(moves("super", 4, env, (560, 2098), become + [(m[0] + 260, *m[1:]) for m in flat()]))
+    out.append(moves("speed shoes", 4, env, (560, 2098), [(20, "shoes", 5000)] + flat()))
+    out.append(moves("slopes", 12, env, (800, 2640), wander(12, 3, 2000)))
+    out.append(moves("loop", 2, env, (1990, 3180), [(60, "hold", LEFT, 300), (420, "pos", 1990, 3180), (430, "hold", DOWN, 80), *[(445 + 8 * i, "hold", JUMP, 3) for i in range(6)],
+                                                             (700, "pos", 1990, 3180), *[(m[0] + 700, *m[1:]) for m in wander(2, 5, 1300, 20, LEFT)]]))
+    for stage in (0, 1, 5, 8, 9, 10, 13):
+        out.append(moves("act %d" % stage, stage, env, (0, 0), [(5, "rings", 90)] + wander(stage, 40 + stage, 2300)))
     return out
 
 
@@ -233,14 +226,14 @@ def main():
             if r.odd_angles:
                 print("      %d steps on an angle finer than the classics have" % r.odd_angles)
             for k, n in r.steps.items():
-                t = total.setdefault((run.name.split(":")[0], k), [0, 0, 0])
+                t = total.setdefault(k, [0, 0, 0])
                 t[0] += n
                 t[1] += r.wrong.get(k, 0)
                 t[2] = max(t[2], r.worst[k])
             sys.stdout.flush()
-    print("\n%-11s %-20s %8s %10s %s" % ("profile", "situation", "steps", "different", "largest difference (px/step)"))
-    for (profile, k), (n, w, worst) in sorted(total.items()):
-        print("%-11s %-20s %8d %10d %g" % (profile, k, n, w, worst / 4096))
+    print("\n%-20s %8s %10s %s" % ("situation", "steps", "different", "largest difference (px/step)"))
+    for k, (n, w, worst) in sorted(total.items()):
+        print("%-20s %8d %10d %g" % (k, n, w, worst / 4096))
     return bad != 0
 
 
