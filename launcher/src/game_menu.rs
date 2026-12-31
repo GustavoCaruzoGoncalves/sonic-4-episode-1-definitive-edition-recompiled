@@ -11,7 +11,7 @@
 #[cfg(not(switch))]
 use crate::auto_graphics::{self as auto, AutoMode, Param, Profile};
 use crate::config::*;
-use crate::gameplay::{DropDash, SuperMusic};
+use crate::gameplay::{DropDash, Physics, SuperMusic};
 use crate::glyphs::{self, Look};
 use crate::graphics_options::{self, Capabilities, Opt, MAX_WORKERS};
 use crate::hardware::HardwareReport;
@@ -587,7 +587,7 @@ fn game(b: &mut Builder) {
     b.category("game", t("recomp.game"));
     let env = |c: &LauncherConfig| {
         let on = c.global_input.gameplay.variables();
-        ["SONIC4_DROP_DASH", "SONIC4_PEEL_OUT", "SONIC4_SUPER_MUSIC"]
+        ["SONIC4_DROP_DASH", "SONIC4_PEEL_OUT", "SONIC4_SUPER_MUSIC", "SONIC4_PHYSICS"]
             .map(|k| on.iter().find(|v| v.0 == k).map_or(format!("-{k}"), |v| format!("{k}={}", v.1)))
     };
     // Only the variable of the option itself: the others may have changed in the game since.
@@ -607,6 +607,8 @@ fn game(b: &mut Builder) {
     let music = [(SuperMusic::SpecialTheme, "gameplay.music_special"), (SuperMusic::KeepStageMusic, "gameplay.music_stage")]
         .map(|(m, name)| change(t(name), move |c| c.global_input.gameplay.super_sonic_music = m));
     b.option("super_music", true, "list", "abilities", t("gameplay.music"), t("gameplay.music_hint"), &[], music.into(), only(2));
+    let physics = Physics::ALL.map(|p| change(p.name(), move |c| c.global_input.gameplay.physics = p));
+    b.option("physics", true, "list", "physics", t("gameplay.physics"), t("gameplay.physics_hint"), &[], physics.into(), only(3));
     let languages = i18n::supported_languages().iter().map(|(code, name)| {
         let c: Change = ((*name).to_string(), String::new(), Box::new(move |c: &mut LauncherConfig| c.language = Some((*code).to_string())));
         c
@@ -1041,6 +1043,7 @@ mod tests {
         assert_eq!(find("mute").values.iter().map(|v| v.env[0].as_str()).collect::<Vec<_>>(), ["-PS3_MUTE", "PS3_MUTE=1"]);
         assert_eq!(find("drop_dash").values[2].env, ["SONIC4_DROP_DASH=jump"]);
         assert_eq!(find("peel_out").values[0].env, ["-SONIC4_PEEL_OUT"]);
+        assert_eq!(find("physics").values.iter().map(|v| v.env[0].as_str()).collect::<Vec<_>>(), ["-SONIC4_PHYSICS", "SONIC4_PHYSICS=megadrive", "SONIC4_PHYSICS=mania"]);
     }
 
     /// The runtime puts these names in front of the player's eyes only if the launcher spells them so.

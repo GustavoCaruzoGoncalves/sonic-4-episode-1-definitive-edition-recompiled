@@ -1249,6 +1249,8 @@
   "gameplay.music_special": "Tema especial",
   "gameplay.music_stage": "Mantener la música de la fase",
   "gameplay.music_hint": "Solo cambia la música de la transformación. Los efectos de sonido y el resto de la música siguen igual.",
+  "gameplay.physics": "Física",
+  "gameplay.physics_hint": "Cómo Sonic gana velocidad, rueda, salta y cae: como en este juego, como en Sonic 3 & Knuckles o como en Sonic Mania. Los muelles, el ataque teledirigido y otras partes de los niveles no cambian. Los resultados con la física cambiada no se envían a las clasificaciones en línea.",
   "beta.title": "Niveles beta",
   "beta.toggle": "Jugar los segundos actos del prototipo",
   "beta.what": "Casino Street Acto 2 y Lost Labyrinth Acto 2 pasan a ser los del prototipo de febrero de 2010: el acto de pinball y el de la vagoneta. El prototipo no tiene un final a los 100 000 puntos, así que el acto de pinball termina en la meta. Los resultados de estos dos actos no se envían a las clasificaciones en línea.",

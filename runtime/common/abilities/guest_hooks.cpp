@@ -20,6 +20,9 @@
 #include "ps3emu/../../runtime/memory/vm.h"     /* vm_commit */
 #include "abilities.h"
 #include "ability_rules.h"
+#ifdef SONIC4_CLASSIC_PHYSICS
+#include "classic_guest.h"
+#endif
 
 #include <cstdint>
 #include <cstdio>
@@ -377,6 +380,8 @@ void abilities_step(ppu_context* ctx, player p)
 
 } // namespace
 
+extern "C" int sonic4_drop_dash_charging(void) { return g_now.drop_steps != 0; }
+
 #ifdef SONIC4_ABILITIES_LAB     /* tests/lab_hooks.cpp */
 extern "C" void sonic4_lab_created(void);
 extern "C" void sonic4_lab_step(ppu_context* ctx, uint32_t player);
@@ -390,6 +395,9 @@ SONIC4_UW_HOOK(0008E354)
         g_ready = install_tables();
         g_now = {};
         sonic4_abilities_reset_used();
+#ifdef SONIC4_CLASSIC_PHYSICS
+        sonic4_classic_created();
+#endif
     }
 #ifdef SONIC4_ABILITIES_LAB
     if (vm_read8((uint32_t)ctx->gpr[3] + P_PLAYER_ID) == 0) sonic4_lab_created();
@@ -415,6 +423,9 @@ SONIC4_UW_HOOK(0009D3BC)
 #endif
     const bool first = g_ready && vm_read8(p.at + P_PLAYER_ID) == 0;
     if (first) abilities_step(ctx, p);
+#ifdef SONIC4_CLASSIC_PHYSICS
+    if (first) sonic4_classic_before_decide(ctx, p.at);
+#endif
     finish(original, ctx);
     /* The game sets the rate of every animation in this function. */
     if (first && g_now.rate != 0.0f && (g_now.drop_steps || p.seq() == SEQ_PEEL_PREPARE)) set_rate(p, g_now.rate);

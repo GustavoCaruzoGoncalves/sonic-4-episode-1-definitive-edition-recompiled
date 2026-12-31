@@ -72,10 +72,14 @@ sonic4_glyphs(ps3recomp_runtime)
 # Drop Dash, Peel Out and the Super Sonic music option (PC only).
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/abilities/Abilities.cmake")
 sonic4_abilities(ps3recomp_runtime)
+# Mega Drive or Sonic Mania physics, likewise shared; the abilities call it.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/classic_physics/ClassicPhysics.cmake")
+sonic4_classic_physics(ps3recomp_runtime)
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/beta_levels/BetaLevels.cmake")
 sonic4_beta_levels(ps3recomp_runtime)
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/mods/Mods.cmake")
 sonic4_abilities_tests()
+sonic4_classic_physics_tests()
 # Results and rankings on the project's server, likewise shared.
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/online/Online.cmake")
 sonic4_online(ps3recomp_runtime)

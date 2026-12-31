@@ -13,6 +13,9 @@
 #ifdef SONIC4_ABILITIES
 #include "abilities.h"
 #endif
+#ifdef SONIC4_CLASSIC_PHYSICS
+#include "classic_physics.h"
+#endif
 
 typedef void (*guest_fn)(ppu_context*);
 #define SONIC4_UW_HOOK(address) \
@@ -79,6 +82,9 @@ SONIC4_UW_HOOK(000B3EB8)
     original(ctx);
 #ifdef SONIC4_BETA_LEVELS
     if (sonic4_beta_act(end.stage_id)) return;      /* another map: not the act of the rankings */
+#endif
+#ifdef SONIC4_CLASSIC_PHYSICS
+    if (sonic4_classic_physics_used()) return;      /* other rules of movement: not comparable */
 #endif
     online_ranking_act_end(&end);
 }

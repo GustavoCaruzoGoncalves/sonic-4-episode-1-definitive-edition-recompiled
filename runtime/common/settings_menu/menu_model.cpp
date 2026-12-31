@@ -10,6 +10,9 @@
 #ifdef SONIC4_ABILITIES
 extern "C" void sonic4_abilities_reload(void);
 #endif
+#ifdef SONIC4_CLASSIC_PHYSICS
+extern "C" void sonic4_classic_physics_reload(void);
+#endif
 #ifdef SONIC4_MENU_RUNTIME
 extern "C" void trophy_overlay_configure_from_env(void);
 extern "C" void gfx_live_reload(void);
@@ -444,6 +447,9 @@ void model::choose(int at, int index, game_values* game)
 #endif
 #ifdef SONIC4_ABILITIES
         if (o.group == "abilities") sonic4_abilities_reload();
+#endif
+#ifdef SONIC4_CLASSIC_PHYSICS
+        if (o.group == "physics") sonic4_classic_physics_reload();
 #endif
     }
 }

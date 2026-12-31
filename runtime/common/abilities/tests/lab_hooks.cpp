@@ -4,11 +4,12 @@
  *   SONIC4_LAB_SCRIPT=<file>   "<step> <command> [arguments]", one per line, in
  *                              order; steps count from the start of the act
  *   SONIC4_LAB_TRACE=<file>    one CSV line per simulation step
+ *   SONIC4_LAB_PLAY=1          in the act the keyboard and the pads work as always
  *   SONIC4_LAB_STAGE=<number>  act to enter from the menus
  *
  * Commands: hold <mask> <steps>, pos <x> <y>, speed <px/step>, fall <px/step>,
  * rings <n>, hurt, face <l|r>, objects <radius>, emeralds (all seven), on, off (both abilities, as
- * the settings menu does it), quit.
+ * the settings menu does it), shoes <steps>, physics <0 the game's, 1 Mega Drive, 2 Mania>, quit.
  * In the menus the input goes in where a pad's would. In the act it goes in where
  * the player reads it, step by step, so that two runs of a script are the same
  * however busy the computer is; everything else the game does by itself.
@@ -16,6 +17,7 @@
 #include "ppu_recomp.h"
 #include "guest_run.h"
 #include "abilities.h"
+#include "classic_physics.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -120,6 +122,11 @@ void run(ppu_context* ctx, uint32_t p, const command& c)
     else if (is("hurt")) hurt(ctx, p);
     else if (is("on")) { setenv("SONIC4_DROP_DASH", "square", 1); setenv("SONIC4_PEEL_OUT", "1", 1); sonic4_abilities_reload(); }
     else if (is("off")) { unsetenv("SONIC4_DROP_DASH"); unsetenv("SONIC4_PEEL_OUT"); sonic4_abilities_reload(); }
+    else if (is("shoes")) vm_write32(p + 0x1790, (uint32_t)(int32_t)(c.a * 4096));
+    else if (is("physics")) {
+        setenv("SONIC4_PHYSICS", c.a == 1 ? "megadrive" : c.a == 2 ? "mania" : "original", 1);
+        sonic4_classic_physics_reload();
+    }
     else if (is("quit")) { if (g_trace) fclose(g_trace); fflush(stderr); _exit(0); }
     ctx->gpr[1] = sp; ctx->lr = lr; ctx->gpr[3] = p;
 }
@@ -132,6 +139,8 @@ uint32_t player_hash(uint32_t p)
     for (uint32_t a = 0x16E4; a < 0x17C0; a += 4) h = (h ^ vm_read32(p + a)) * 16777619u;
     return h;
 }
+
+const bool g_play = getenv("SONIC4_LAB_PLAY") != nullptr;
 
 unsigned scripted()
 {
@@ -169,8 +178,8 @@ extern "C" void sonic4_lab_step(ppu_context* ctx, uint32_t p)
 }
 
 /* The two readings of the pad that the player takes on each step: directions, buttons. */
-SONIC4_UW_HOOK(001F4FB8) { finish(original, ctx); if (g_step >= 0) ctx->gpr[3] = scripted() & 0xF0; }
-SONIC4_UW_HOOK(001F50FC) { finish(original, ctx); if (g_step >= 0) ctx->gpr[3] = scripted() & 0xF0F0; }
+SONIC4_UW_HOOK(001F4FB8) { finish(original, ctx); if (g_step >= 0 && !g_play) ctx->gpr[3] = scripted() & 0xF0; }
+SONIC4_UW_HOOK(001F50FC) { finish(original, ctx); if (g_step >= 0 && !g_play) ctx->gpr[3] = scripted() & 0xF0F0; }
 
 /* Port 0, before the game and the abilities read it. */
 extern "C" void sonic4_lab_pad(uint16_t* buttons)
@@ -181,7 +190,7 @@ extern "C" void sonic4_lab_pad(uint16_t* buttons)
         *buttons = flip % 24 < 5 && flip > 300 ? (turn % 6 == 5 ? 0x0008 : 0x4000) : 0;
         return;
     }
-    *buttons = (uint16_t)scripted();
+    if (!g_play) *buttons = (uint16_t)scripted();
 }
 
 /* The act about to be loaded. */

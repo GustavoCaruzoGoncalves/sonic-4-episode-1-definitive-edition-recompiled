@@ -1249,6 +1249,8 @@
   "gameplay.music_special": "Tema speciale",
   "gameplay.music_stage": "Mantieni la musica del livello",
   "gameplay.music_hint": "Cambia solo la musica della trasformazione. Gli effetti sonori e le altre musiche restano uguali.",
+  "gameplay.physics": "Fisica",
+  "gameplay.physics_hint": "Come Sonic accelera, rotola, salta e cade: come in questo gioco, come in Sonic 3 & Knuckles o come in Sonic Mania. Le molle, l’attacco a ricerca e le altre parti dei livelli restano come sono. I risultati con la fisica modificata non vengono inviati alle classifiche online.",
   "beta.title": "Livelli beta",
   "beta.toggle": "Gioca i secondi atti del prototipo",
   "beta.what": "Casino Street Atto 2 e Lost Labyrinth Atto 2 diventano quelli del prototipo di febbraio 2010: l'atto del flipper e quello del carrello da miniera. Il prototipo non ha un finale a 100.000 punti, quindi l'atto del flipper termina al traguardo. I risultati di questi due atti non vengono inviati alle classifiche online.",

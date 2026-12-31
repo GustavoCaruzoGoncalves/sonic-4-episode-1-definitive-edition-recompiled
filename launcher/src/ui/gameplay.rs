@@ -1,7 +1,7 @@
 //! The gameplay page: the original game, the new features, or a choice of each.
 use super::{layout, theme};
 use crate::app::LauncherApp;
-use crate::gameplay::{BUTTONS_TEXT, DropDash, GameplayConfig, Mode, SuperMusic};
+use crate::gameplay::{BUTTONS_TEXT, DropDash, GameplayConfig, Mode, Physics, SuperMusic};
 use crate::beta_levels;
 use crate::i18n::t;
 use crate::platform::{self, PickKind};
@@ -26,6 +26,12 @@ pub fn render(app: &mut LauncherApp, ui: &mut Ui) {
         if g.drop_dash != DropDash::Off {
             note(ui, "gameplay.super_button");
         }
+    });
+    card(ui, "gameplay.physics", |ui| {
+        for p in Physics::ALL {
+            ui.radio_value(&mut g.physics, p, RichText::new(p.name()).size(14.0));
+        }
+        note(ui, "gameplay.physics_hint");
     });
     let changed = *g != before;
     card(ui, "beta.title", |ui| beta(app, ui));
