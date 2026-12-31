@@ -35,6 +35,15 @@ class ApplyGuestHooks(unittest.TestCase):
         self.assertIn("    func_00000010(ctx);\n", out)      # callers now reach the hook
         self.assertEqual(out.count("ctx->gpr[3] = 1;"), 1)
 
+    def test_functions_for_scripts(self):
+        text, done = tool.rewrite(lifted("00000010") + lifted("00000020"), ["00000010"], ["00000020", "00000010"])
+        self.assertEqual(done, ["00000010", "00000020"])
+        self.assertIn("sonic4_script_run(1, ctx, func_00000010_hooked); else func_00000010_hooked(ctx);", text)
+        self.assertIn("sonic4_script_run(0, ctx, func_00000020_original); else func_00000020_original(ctx);", text)
+        listed = tool.script_functions("# text\n00000010 one   # r3\n00000020 two\n")
+        self.assertEqual(listed, [("00000010", "one"), ("00000020", "two")])
+        self.assertIn('{ 0x00000010u, "one" }', tool.script_table(listed))
+
     def test_aot_is_untouched_and_only_hooked_files_are_copied(self):
         with tempfile.TemporaryDirectory() as tmp:
             aot, out = Path(tmp, "aot"), Path(tmp, "out")

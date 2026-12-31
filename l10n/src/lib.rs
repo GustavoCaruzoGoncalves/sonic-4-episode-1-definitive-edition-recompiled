@@ -12,6 +12,7 @@ pub mod glyphs;
 mod layla;
 pub mod mods;
 pub mod nn;
+pub mod sdk;
 pub mod overlay;
 pub mod raster;
 pub mod style;
@@ -61,7 +62,7 @@ fn runtime_font(lang: &str) -> &'static [u8] {
 
 /// Every variable `prepare` may set. A caller that reuses an environment must
 /// drop these first, so that nothing left over overrides the user's choice.
-pub const ENVIRONMENT: [&str; 7] = [
+pub const ENVIRONMENT: [&str; 8] = [
     "SONIC4_LANG",
     "PS3_LANG",
     "SONIC4_L10N_PATCH",
@@ -69,6 +70,7 @@ pub const ENVIRONMENT: [&str; 7] = [
     "SONIC4_FONT",
     LARGE_MEMORY[0].0,
     LARGE_MEMORY[1].0,
+    "SONIC4_MODS_RUN",
 ];
 
 /// Main and video memory for mods with larger textures, in MB. The game gives itself
@@ -131,6 +133,8 @@ pub fn prepare_with(cpk: &Path, lang: &str, cache: &Path, extras: overlay::Extra
 
 /// What `mods::build` said about the mods of the overlay in `cache`.
 pub const MODS_REPORT: &str = "mods.report";
+/// The scripts of the mods, for the runtime (`sdk::run_file`).
+pub const MODS_RUN: &str = "mods.run";
 
 /// The same with mods (`mods::build`), the one that counts most first.
 pub fn prepare_mods(cpk: &Path, lang: &str, cache: &Path, mut extras: overlay::Extras, mods: &[PathBuf]) -> Result<Prepared, String> {
@@ -138,6 +142,15 @@ pub fn prepare_mods(cpk: &Path, lang: &str, cache: &Path, mut extras: overlay::E
     fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
     let mut env = base_env(lang, cache)?;
     let mut note = format!("language {lang}: retail texts ({})", slot.suffix);
+    let run = cache.join(MODS_RUN);
+    let _ = fs::remove_file(cache.join(format!("{MODS_RUN}.log")));
+    match sdk::run_file(mods)? {
+        Some(text) => {
+            write_if_changed(&run, text.as_bytes())?;
+            env.push(("SONIC4_MODS_RUN", text_path(&run)));
+        }
+        None => drop(fs::remove_file(&run)),
+    }
     if slot.redraw || !extras.is_empty() || !mods.is_empty() {
         let patch = cache.join(format!("{lang}.s4lp"));
         let mark = cache.join(format!("{lang}.stamp"));

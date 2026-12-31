@@ -18,7 +18,7 @@ use crate::updater::UpdateController;
 use eframe::egui::{
     self, Color32, ColorImage, CornerRadius, Stroke, TextureHandle,
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -228,6 +228,12 @@ impl LauncherApp {
         self.config
             .installed_games
             .get(&self.config.selected_title_id)
+    }
+
+    /// The archive of the selected game.
+    pub fn selected_cpk(&self) -> Option<PathBuf> {
+        let r = self.selected_game_record()?;
+        Some(Path::new(&r.state_dir).join("dev_hdd0/game").join(&r.title_id).join("USRDIR/data.cpk"))
     }
 
     pub fn save_config(&self) {

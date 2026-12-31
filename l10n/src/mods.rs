@@ -50,7 +50,7 @@ fn ini_of(dir: &Path) -> Option<PathBuf> {
     })
 }
 
-fn describe(dir: &Path) -> Option<Mod> {
+pub(crate) fn describe(dir: &Path) -> Option<Mod> {
     let folder = dir.file_name()?.to_str()?.to_string();
     let raw = fs::read(ini_of(dir)?).ok()?;
     let text = String::from_utf8_lossy(&raw);
@@ -81,6 +81,8 @@ pub enum Why {
     Unknown,
     /// Damaged, or in a format the game cannot read.
     Format,
+    /// Corrects something that is not wrong in this version.
+    NotNeeded,
 }
 
 #[derive(Default)]
@@ -130,6 +132,7 @@ impl Report {
                 "PcOnly" => Why::PcOnly,
                 "Unknown" => Why::Unknown,
                 "Format" => Why::Format,
+                "NotNeeded" => Why::NotNeeded,
                 _ => continue,
             };
             r.skipped.entry(m.into()).or_default().push((rest.into(), why));
@@ -152,6 +155,13 @@ struct Change {
     place: Option<(usize, usize)>,
 }
 
+/// A folder of a mod whose files go into the game as they are, whatever they are.
+pub(crate) const AS_IS: &str = "CONSOLE/";
+
+fn as_is(path: &str) -> Option<&str> {
+    path.get(..AS_IS.len()).filter(|p| p.eq_ignore_ascii_case(AS_IS)).map(|_| &path[AS_IS.len()..])
+}
+
 impl Change {
     fn load(&self) -> Result<Vec<u8>, String> {
         match &self.source {
@@ -163,7 +173,7 @@ impl Change {
 
 /// The same for every way of writing a path: archives are folders, with or without
 /// their extension or the "_extracted" of the unpacking tools.
-fn key(path: &str) -> String {
+pub(crate) fn key(path: &str) -> String {
     let up = path.replace('\\', "/").to_ascii_uppercase();
     let parts = up.split('/').filter(|p| !p.is_empty() && *p != ".").map(|p| {
         let p = p.strip_suffix("_EXTRACTED").unwrap_or(p);
@@ -194,7 +204,7 @@ fn walk(dir: &Path, pre: &str, depth: u32, out: &mut Vec<(String, PathBuf)>) -> 
     Ok(())
 }
 
-fn files(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+pub(crate) fn files(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     let mut out = Vec::new();
     walk(dir, "", 0, &mut out)?;
     out.sort();
@@ -205,7 +215,7 @@ fn files(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
 pub fn stamp(mods: &[PathBuf]) -> Result<String, String> {
     let mut all = String::new();
     for m in mods {
-        all += &format!("{}\n", m.display());
+        all += &format!("{}\n{}", m.display(), crate::sdk::stamp(m));
         for (name, path) in files(m)? {
             let meta = fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             let t = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
@@ -215,13 +225,13 @@ pub fn stamp(mods: &[PathBuf]) -> Result<String, String> {
     Ok(if mods.is_empty() { all } else { format!(" mods:{:016x}", crate::overlay::fnv1a(all.as_bytes())) })
 }
 
-fn extension(name: &str) -> String {
+pub(crate) fn extension(name: &str) -> String {
     let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
     name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_uppercase())
 }
 
 /// What the archives of the PC version hold, as if they were folders.
-fn unpack(path: &Path, ext: &str) -> Option<Vec<(String, Vec<u8>)>> {
+pub(crate) fn unpack(path: &Path, ext: &str) -> Option<Vec<(String, Vec<u8>)>> {
     match ext {
         "AMB" => {
             let b = fs::read(path).ok()?;
@@ -372,8 +382,13 @@ impl Build<'_> {
         *self.report.used.entry(self.names[c.owner].clone()).or_default() += 1;
     }
 
-    fn archive(&mut self, i: usize, changes: Vec<(String, Change)>) -> Result<Option<Vec<u8>>, String> {
-        let old = self.cpk.read(i)?;
+    /// `whole`: the archive as a mod has it, for the console.
+    fn archive(&mut self, i: usize, whole: Option<Vec<u8>>, changes: Vec<(String, Change)>) -> Result<Option<Vec<u8>>, String> {
+        let mine = whole.is_some();
+        let old = whole.map_or_else(|| self.cpk.read(i), Ok)?;
+        if changes.is_empty() && mine {
+            return Ok(Some(old));
+        }
         let leaves = amb::walk(&old)?;
         let mut new = BTreeMap::new();
         let mut more: BTreeMap<String, amb::Files> = BTreeMap::new();
@@ -401,7 +416,13 @@ impl Build<'_> {
                 continue;
             };
             let before = &old[leaves[at].start..leaves[at].start + leaves[at].len];
-            let data = match converted(&ext, c.load()?, before) {
+            let data = match if as_is(&c.path).is_some() { Ok(c.load()?) } else { converted(&ext, c.load()?, before) } {
+                Ok(d) if as_is(&c.path).is_some() => {
+                    self.used(&c);
+                    self.report.larger |= d.len() > before.len() + before.len() / 8;
+                    new.insert(at, d);
+                    continue;
+                }
                 Ok(d) => d,
                 Err(why) => {
                     self.skip(&c, why);
@@ -421,7 +442,7 @@ impl Build<'_> {
         }
         new.extend(fit_all(large));
         if new.is_empty() && more.is_empty() {
-            return Ok(None);
+            return Ok(mine.then_some(old));
         }
         amb::extend(&old, &new, &more).map(Some)
     }
@@ -535,8 +556,9 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
     let mut b = Build { cpk: Cpk::open(path)?, names: &names, report: Report::default(), wanted: BTreeSet::new() };
     let mut pictures = Vec::new();
     for (owner, dir) in mods.iter().enumerate().rev() {
+        let (console, rest): (Vec<_>, Vec<_>) = crate::sdk::files(dir)?.into_iter().partition(|(n, _)| as_is(n).is_some());
         let (whole, loose): (Vec<_>, Vec<_>) =
-            files(dir)?.into_iter().partition(|(n, _)| matches!(extension(n).as_str(), "AMB" | "CSB" | "CPK"));
+            rest.into_iter().partition(|(n, _)| matches!(extension(n).as_str(), "AMB" | "CSB" | "CPK"));
         // A file on its own counts more than the same one inside an archive of the mod.
         for (name, file) in whole {
             let kind = extension(&name);
@@ -561,6 +583,15 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
         let mut shaders = false;
         let picture = |n: &str| matches!(extension(n).as_str(), "PNG" | "JPG" | "JPEG");
         for (name, file) in loose {
+            if crate::sdk::is_program(&name) {
+                let c = Change { owner, path: name, source: Source::Bytes(vec![]), place: None };
+                match crate::sdk::translated(&c.path, &file) {
+                    Ok(true) => b.used(&c),
+                    Ok(false) => b.skip(&c, Why::NotNeeded),
+                    Err(why) => b.skip(&c, why),
+                }
+                continue;
+            }
             // More than a thousand, and all for the same reason.
             if matches!(extension(&name).as_str(), "VSH" | "PSH") {
                 if !std::mem::replace(&mut shaders, true) {
@@ -578,6 +609,10 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
                 changes.insert(key(&name), Change { owner, path: name, source: Source::File(file), place: None });
             }
         }
+
+        changes.extend(console.into_iter().filter_map(|(name, file)| {
+            Some((key(as_is(&name)?), Change { owner, path: name, source: Source::File(file), place: None }))
+        }));
     }
 
     for (k, c) in &changes {
@@ -593,7 +628,13 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
         .map(|i| (key(&b.cpk.entries[i].path), i))
         .collect();
     let mut by_file: BTreeMap<usize, Vec<(String, Change)>> = BTreeMap::new();
+    let mut whole: BTreeMap<usize, Change> = BTreeMap::new();
     for (k, c) in changes {
+        if let (Some(_), Some(&e)) = (as_is(&c.path), entries.get(&k)) {
+            by_file.entry(e).or_default();
+            whole.insert(e, c);
+            continue;
+        }
         let home = k.match_indices('/').map(|(i, _)| i).rev().find_map(|i| entries.get(&k[..i]).map(|e| (*e, k[i + 1..].to_string())));
         match home {
             Some((e, inside)) => by_file.entry(e).or_default().push((inside, c)),
@@ -603,7 +644,18 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
     let mut out = Extras::default();
     for (i, list) in by_file {
         let name = b.cpk.entries[i].path.clone();
-        if extension(&name) == "CSB" {
+        let mine = match whole.remove(&i) {
+            Some(c) => {
+                b.used(&c);
+                Some(c.load()?)
+            }
+            None => None,
+        };
+        b.report.larger |= mine.as_ref().is_some_and(|m| m.len() as u64 > b.cpk.entries[i].extract * 9 / 8);
+        if let Some(m) = mine.as_ref().filter(|m| extension(&name) == "CSB" || !m.starts_with(b"#AMB")) {
+            list.iter().for_each(|(_, c)| b.skip(c, Why::Format));
+            out.files.push((name, Content::Bytes(m.clone())));
+        } else if extension(&name) == "CSB" {
             let songs = format!("{SONGS}.CPK");
             let mut inner = if key(&name) == SONGS { Some(Cpk::inside(path, &b.cpk, &songs)?) } else { None };
             if let Some(s) = b.bank(i, inner.as_mut(), list)? {
@@ -612,7 +664,7 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
                     out.inside = Some((songs, s.streamed));
                 }
             }
-        } else if let Some(new) = b.archive(i, list)? {
+        } else if let Some(new) = b.archive(i, mine, list)? {
             out.files.push((name, Content::Bytes(new)));
         }
     }

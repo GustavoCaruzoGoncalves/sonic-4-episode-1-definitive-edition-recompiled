@@ -1,0 +1,26 @@
+# Functions of the game that others call directly and that a script can hook.
+#
+# apply_guest_hooks.py puts a test in front of each: with no script it is one load and one
+# branch. The 3,784 functions that the game only reaches through pointers (what every enemy,
+# object and screen does on each step) need no line here.
+#
+# <address> <name>      what it does; r3...: its arguments
+0008B58C player_reset          # r3 player: back to a plain state
+0008B738 player_set_speeds     # r3 player, r4 not 0: under water
+0008B808 player_lose_rings     # r3 player, r4 how many
+0008C704 player_set_action     # r3 player, r4 action (animation)
+0008DD3C player_super_end      # r3 player: Super Sonic runs out of rings
+0008DED0 player_goal           # r3 player: passes the goal
+0008E354 player_created        # r3 player: a new act, a retry, a checkpoint
+0008ED44 player_hit            # r3, r4: contact boxes, the owner at +0x1C
+0008F824 player_timers         # r3 player, once per step: timers and the homing target
+00092E9C player_homing_effect  # r3 player
+0009302C player_reticle        # r3 player: the mark on the homing target
+000962D8 player_set_rules      # r3 player: rules of the sequences, by character
+00099B54 player_restart        # r3 player: starts the act again
+0009ADDC player_set_sequence   # r3 player, r4 sequence
+0009D3BC player_step           # r3 player, once per step, before the game decides what he does
+000B0038 act_load              # the act about to be loaded is in game.act
+000CBB98 sound_play            # r3 name of the sound, r4 handle or 0
+000CC2DC super_music           # Super Sonic's theme starts
+00149468 step                  # the main loop waits for the next step

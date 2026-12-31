@@ -30,6 +30,9 @@ sha2 = "0.10"
 hex = "0.4"
 chrono = { version = "0.4", features = ["serde"] }
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
+# Mods also come as RAR and 7-Zip.
+rar-reader = "=0.1.0"
+sevenz-rust2 = { version = "=0.30.0", default-features = false, features = ["ppmd"] }
 dirs = "5.0"
 libloading = "0.8"
 png = "0.18"

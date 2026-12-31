@@ -1,11 +1,11 @@
 # Mods
 
 Mods made for the PC version of the game (Steam) work here as they are: same folders, same `mod.ini`, same `mods.ini`. The option is the same on
-Windows, Linux, Android and Nintendo Switch: *Settings > Mods*.
+Windows, Linux, Android and Nintendo Switch: *Settings > Mods*. Mods made for this version can also have options and scripts: [MOD_SDK.md](MOD_SDK.md).
 
 ## For players
 
-- **Install from a ZIP** takes the file as it was downloaded. RAR and 7-Zip files have to be extracted and packed as a ZIP first.
+- **Install a mod** takes the ZIP, RAR or 7-Zip file as it was downloaded.
 - A mod is on after it is installed. Changes take effect the next time the game starts.
 - When two mods change the same file, the one higher in the list is used.
 - The folders are in `Mods`, in the launcher's data. A folder copied there by hand is listed too, but is off.
@@ -23,7 +23,7 @@ After a start, the page says how many files of each mod are in use and how many 
 | Pictures (`.PNG`, `.JPG`) that a model names, or with the name of a `.DDS` | converted and used |
 | Whole `.AMB`, `.CSB` and `.CPK` archives of the PC version | everything above that is in them is used |
 | Shaders (`.VSH`, `.PSH`) | left out: they are programs for Direct3D. The model shows with the game's own shaders |
-| `.dll`, `.exe` and patches of the PC program | left out |
+| `.dll`, `.exe` and patches (`.ips`) of the PC program | left out, except a few known ones that have a replacement here |
 | Files with a name that this version of the game does not have | left out |
 
 Textures can be up to twice as wide and high as the game's own. Larger ones are compressed or made smaller when the game starts, so a "4x" pack works
@@ -50,7 +50,7 @@ Only standard ADX is taken: 4 bits, one or two channels, up to 48000 Hz, not enc
 
 ## How it works
 
-1. `launcher/src/mods.rs` unpacks the ZIP, keeps the list and gives the folders that are on.
+1. `launcher/src/mods.rs` unpacks the file (`mod_archive.rs`), keeps the list and gives the folders that are on.
 2. `l10n/src/mods.rs` finds the file of the game that each file of a mod belongs to, and makes the new archives: `amb.rs` for textures and models, `utf.rs` for
    the sound banks. `nn.rs` converts models, animations and effects: both versions use Sega's NN library, with another byte order and, for materials
    and vertices, the constants of Direct3D on one side and of the RSX on the other. The number of samples, channels and the rate in the bank follow the new sound.

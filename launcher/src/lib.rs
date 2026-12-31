@@ -16,6 +16,7 @@ pub mod beta_levels;
 pub mod gameplay;
 pub mod game_format;
 pub mod game_menu;
+pub mod mod_archive;
 pub mod mods;
 pub mod glyphs;
 pub mod graphics_options;

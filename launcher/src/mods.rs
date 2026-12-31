@@ -1,19 +1,18 @@
-//! Mods of the PC version: installing them from a ZIP, the list, which are on and in
+//! Mods of the PC version: installing them from a ZIP, RAR or 7-Zip file, the list, which are on and in
 //! what order. What they change is in `sonic4_l10n::mods`. See docs/MODS.md.
 //!
 //! `Mods/<folder>/mod.ini` and `Mods/mods.ini` are those of the PC mod loader, so its
 //! folders can be copied as they are.
 
 use crate::logging::{AppLogger, LogCategory};
+use crate::mod_archive::Archive;
 use sonic4_l10n::mods::{self, Mod, Report};
-use std::collections::BTreeSet;
+use sonic4_l10n::sdk;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-
-const MOST_FILES: usize = 20_000;
-const MOST_BYTES: u64 = 2 << 30;
 
 pub fn folder(data_root: &Path) -> PathBuf {
     data_root.join("Mods")
@@ -82,6 +81,43 @@ pub fn active(data_root: &Path) -> Vec<PathBuf> {
     list(data_root).into_iter().filter(|i| i.on).map(|i| folder(data_root).join(i.info.folder)).collect()
 }
 
+/// The options of the mods, with what the player chose. A value that is the default is not
+/// written, so a new version of the mod can change it.
+pub fn choose(data_root: &Path, name: &str, option: &sdk::Choice, value: &str) -> Result<(), String> {
+    let dir = folder(data_root);
+    let mut all = sdk::choices(&dir);
+    let mine = all.entry(name.into()).or_default();
+    if option.valid(value) == option.default {
+        mine.remove(&option.key);
+    } else {
+        mine.insert(option.key.clone(), option.valid(value));
+    }
+    all.retain(|_, m| !m.is_empty());
+    sdk::save_choices(&dir, &all).map_err(|e| format!("{}: {e}", dir.display()))
+}
+
+/// A new mod with an example, off until it is turned on. Gives its folder.
+pub fn create(data_root: &Path) -> Result<PathBuf, String> {
+    let dir = folder(data_root);
+    let name = (1..).map(|n| if n == 1 { "My mod".to_string() } else { format!("My mod {n}") }).find(|n| !dir.join(n).exists());
+    let name = name.unwrap_or_default();
+    sdk::create(&dir.join(&name), &name, "")?;
+    // Not one that another launcher has put here.
+    let seen = dir.join("mods.seen");
+    let _ = fs::write(&seen, fs::read_to_string(&seen).unwrap_or_default() + &name + "\n");
+    Ok(dir.join(name))
+}
+
+/// Packs a mod as a ZIP to give to others, in `Mods packed` beside the folder of the mods.
+pub fn pack(data_root: &Path, name: &str) -> Result<PathBuf, String> {
+    let item = list(data_root).into_iter().find(|i| i.info.folder == name).ok_or("no such mod")?;
+    let to_dir = data_root.join("Mods packed");
+    fs::create_dir_all(&to_dir).map_err(|e| format!("{}: {e}", to_dir.display()))?;
+    let to = to_dir.join(format!("{}.zip", item.info.folder));
+    sdk::pack(&folder(data_root).join(&item.info.folder), &to)?;
+    Ok(to)
+}
+
 /// What the last start said about the mods.
 pub fn report(l10n_cache: &Path) -> Report {
     Report::parse(&fs::read_to_string(l10n_cache.join(sonic4_l10n::MODS_REPORT)).unwrap_or_default())
@@ -98,8 +134,6 @@ pub fn remove(data_root: &Path, name: &str) -> Result<(), String> {
 
 #[derive(Debug)]
 pub enum InstallError {
-    /// A RAR or 7-Zip file.
-    Packed,
     /// No mod of this game in it.
     NoMod,
     Other(String),
@@ -126,7 +160,7 @@ fn is_game_folder(name: &str) -> bool {
     ["DEMO", "MSG", "SOUND", "NNSTDSHADER"].contains(&n.as_str()) || n.starts_with("G_")
 }
 
-/// Where the mods are in a ZIP: the folders with a mod.ini, or else the one that has the
+/// Where the mods are in an archive: the folders with a mod.ini, or else the one that has the
 /// folders of the game.
 fn roots(names: &[String]) -> BTreeSet<String> {
     let of = |n: &str| n.rfind('/').map_or(String::new(), |i| n[..=i].to_string());
@@ -136,97 +170,45 @@ fn roots(names: &[String]) -> BTreeSet<String> {
         // One inside another is a copy that was packed by mistake: the outer one counts.
         return with_ini.iter().filter(|r| !with_ini.iter().any(|o| o != *r && r.starts_with(o.as_str()))).cloned().collect();
     }
-    names
+    let folders: BTreeSet<String> = names
         .iter()
         .filter_map(|n| {
             let parts: Vec<&str> = n.split('/').collect();
             let at = parts[..parts.len() - 1].iter().position(|p| is_game_folder(p))?;
             Some(parts[..at].iter().map(|p| format!("{p}/")).collect())
         })
-        .collect()
+        .collect();
+    if !folders.is_empty() {
+        return folders;
+    }
+    // Only a patch for the program of the PC version: what is known of those works.
+    names.iter().filter(|n| n.to_ascii_lowercase().ends_with(".ips")).map(|n| of(n)).collect()
 }
 
-/// Unpacks the mods of a ZIP and gives their folders. One of the same name is replaced.
+/// Unpacks the mods of a ZIP, RAR or 7-Zip file and gives their folders. One of the same
+/// name is replaced.
 pub fn install(source: impl Read + Seek, file_name: &str, data_root: &Path) -> Result<Vec<String>, InstallError> {
-    let mut source = source;
-    let mut magic = [0u8; 6];
-    let n = source.read(&mut magic).map_err(|e| e.to_string())?;
-    if magic[..n].starts_with(b"Rar!") || magic[..n].starts_with(b"7z\xbc\xaf") {
-        return Err(InstallError::Packed);
-    }
-    source.rewind().map_err(|e| e.to_string())?;
-    let mut zip = zip::ZipArchive::new(source).map_err(|_| InstallError::NoMod)?;
-    if zip.len() > MOST_FILES {
-        return Err(InstallError::Other("too many files".into()));
-    }
-    let mut names = Vec::new();
-    let mut index = Vec::new();
-    for i in 0..zip.len() {
-        let f = zip.by_index(i).map_err(|e| e.to_string())?;
-        if f.is_dir() || f.is_symlink() {
-            continue;
-        }
-        // Some tools for Windows store "\\".
-        let name = f.name().replace('\\', "/");
-        let safe = !name.starts_with('/') && !name.contains(':') && !name.split('/').any(|p| p.is_empty() || p == "." || p == "..");
-        if safe && !name.starts_with("__MACOSX/") {
-            names.push(name);
-            index.push(i);
-        }
-    }
-    let roots = roots(&names);
-    if roots.is_empty() {
-        return Err(InstallError::NoMod);
-    }
     let base = folder(data_root);
     let staging = base.join(".new");
-    let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
-    // Only ever holds what an installation that was interrupted left.
-    if staging.exists() {
-        fs::remove_dir_all(&staging).map_err(|e| at(&staging, e))?;
-    }
-    let stem = Path::new(file_name).file_stem().map_or(String::new(), |s| s.to_string_lossy().into_owned());
-    let mut unpack = || -> Result<Vec<String>, InstallError> {
-        let mut made = Vec::new();
-        let mut total = 0u64;
-        for root in &roots {
-            let own = root.trim_end_matches('/').rsplit('/').next().unwrap_or("");
-            let mut name = tidy(if own.is_empty() { &stem } else { own });
-            while made.iter().any(|m: &String| m.eq_ignore_ascii_case(&name)) {
-                name.push('_');
-            }
-            let dir = staging.join(&name);
-            fs::create_dir_all(&dir).map_err(|e| at(&dir, e))?;
-            for (n, i) in names.iter().zip(&index).filter(|(n, _)| n.starts_with(root.as_str())) {
-                let to = dir.join(&n[root.len()..]);
-                if let Some(p) = to.parent() {
-                    fs::create_dir_all(p).map_err(|e| at(p, e))?;
-                }
-                let f = zip.by_index(*i).map_err(|e| format!("{n}: {e}"))?;
-                let mut out = fs::File::create(&to).map_err(|e| at(&to, e))?;
-                total += std::io::copy(&mut f.take(MOST_BYTES - total + 1), &mut out).map_err(|e| at(&to, e))?;
-                if total > MOST_BYTES {
-                    return Err(InstallError::Other("too large".into()));
-                }
-            }
-            let has_ini = names.iter().any(|n| n.strip_prefix(root.as_str()).is_some_and(|r| r.eq_ignore_ascii_case("mod.ini")));
-            if !has_ini {
-                fs::write(dir.join("mod.ini"), format!("Name={}\n", stem.replace(['\r', '\n'], " "))).map_err(|e| at(&dir, e))?;
-            }
-            made.push(name);
-        }
+    let clear = || match staging.exists() {
+        // Only ever holds what an installation that was interrupted left.
+        true => fs::remove_dir_all(&staging).map_err(|e| format!("{}: {e}", staging.display())),
+        false => Ok(()),
+    };
+    clear()?;
+    let made = unpack(source, file_name, &staging, true).and_then(|made| {
         for name in &made {
             let to = base.join(name);
+            let at = |e: std::io::Error| format!("{}: {e}", to.display());
             if to.exists() {
-                fs::remove_dir_all(&to).map_err(|e| at(&to, e))?;
+                fs::remove_dir_all(&to).map_err(at)?;
             }
-            fs::rename(staging.join(name), &to).map_err(|e| at(&to, e))?;
+            fs::rename(staging.join(name), &to).map_err(at)?;
         }
         Ok(made)
-    };
-    let done = unpack();
-    let _ = fs::remove_dir_all(&staging);
-    let made = done?;
+    });
+    let _ = clear();
+    let made = made?;
     // Installing is asking for it, and the newest counts most.
     let mut items = list(data_root);
     let is_new = |i: &Item| made.contains(&i.info.folder);
@@ -234,6 +216,68 @@ pub fn install(source: impl Read + Seek, file_name: &str, data_root: &Path) -> R
     items.sort_by_key(|i| (!is_new(i), !i.on));
     save(data_root, &items)?;
     Ok(made)
+}
+
+/// The mods of an archive as folders of `staging`. With `inner`, those of the archives in it
+/// when it has none itself.
+fn unpack(source: impl Read + Seek, file_name: &str, staging: &Path, inner: bool) -> Result<Vec<String>, InstallError> {
+    let mut archive = Archive::open(source)?.ok_or(InstallError::NoMod)?;
+    let files = archive.files()?;
+    let names: Vec<String> = files.iter().map(|(_, n)| n.clone()).collect();
+    let roots = roots(&names);
+    let stem = Path::new(file_name).file_stem().map_or(String::new(), |s| s.to_string_lossy().into_owned());
+    let mut made: Vec<String> = Vec::new();
+    if roots.is_empty() {
+        let packed = |n: &str| [".zip", ".rar", ".7z"].iter().any(|e| n.to_ascii_lowercase().ends_with(e));
+        let to: BTreeMap<usize, PathBuf> =
+            files.iter().filter(|(_, n)| inner && packed(n)).map(|(i, _)| (*i, staging.join(format!(".{i}")))).collect();
+        archive.unpack(&to)?;
+        for (i, path) in &to {
+            let name = files.iter().find(|(j, _)| j == i).map_or("", |(_, n)| n.rsplit('/').next().unwrap_or(n));
+            let part = staging.join(format!(".{i}.d"));
+            let f = fs::File::open(path).map_err(|e| format!("{name}: {e}"))?;
+            match unpack(std::io::BufReader::new(f), name, &part, false) {
+                Ok(new) => {
+                    for own in new {
+                        let name = free_name(own.clone(), &made);
+                        fs::rename(part.join(own), staging.join(&name)).map_err(|e| format!("{name}: {e}"))?;
+                        made.push(name);
+                    }
+                }
+                Err(InstallError::NoMod) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        return if made.is_empty() { Err(InstallError::NoMod) } else { Ok(made) };
+    }
+    let mut to = BTreeMap::new();
+    for root in &roots {
+        let own = root.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        let name = free_name(tidy(if own.is_empty() { &stem } else { own }), &made);
+        let dir = staging.join(&name);
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let mut has_ini = false;
+        for (i, n) in &files {
+            if let Some(rest) = n.strip_prefix(root.as_str()) {
+                has_ini |= rest.eq_ignore_ascii_case("mod.ini");
+                to.insert(*i, dir.join(rest));
+            }
+        }
+        if !has_ini {
+            fs::write(dir.join("mod.ini"), format!("Name={}\n", stem.replace(['\r', '\n'], " ")))
+                .map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        made.push(name);
+    }
+    archive.unpack(&to)?;
+    Ok(made)
+}
+
+fn free_name(mut name: String, taken: &[String]) -> String {
+    while taken.iter().any(|m| m.eq_ignore_ascii_case(&name)) {
+        name.push('_');
+    }
+    name
 }
 
 // ---------------------------------------------------------------- from the page
@@ -264,10 +308,31 @@ pub fn finished() -> Option<Result<String, String>> {
     }
 }
 
-pub fn start_install(source: PathBuf, data_root: PathBuf, logger: AppLogger) {
+fn begin() -> bool {
     match JOB.lock() {
-        Ok(mut job) if !matches!(*job, Job::Running) => *job = Job::Running,
-        _ => return,
+        Ok(mut job) if !matches!(*job, Job::Running) => {
+            *job = Job::Running;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Packs or checks a mod; what it says comes from `finished`.
+pub fn start_task(work: impl FnOnce() -> Result<String, String> + Send + 'static) {
+    if begin() {
+        std::thread::spawn(move || {
+            let result = work();
+            if let Ok(mut job) = JOB.lock() {
+                *job = Job::Done(result);
+            }
+        });
+    }
+}
+
+pub fn start_install(source: PathBuf, data_root: PathBuf, logger: AppLogger) {
+    if !begin() {
+        return;
     }
     std::thread::spawn(move || {
         let name = source.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
@@ -282,7 +347,6 @@ pub fn start_install(source: PathBuf, data_root: PathBuf, logger: AppLogger) {
             Err(e) => {
                 logger.warn(LogCategory::Import, format!("mod {name}: {e:?}"));
                 Err(match e {
-                    InstallError::Packed => crate::i18n::t("mods.packed"),
                     InstallError::NoMod => crate::i18n::t("mods.no_mod"),
                     InstallError::Other(err) => crate::i18n::tf("mods.error", &[("err", &err)]),
                 })
@@ -346,16 +410,64 @@ mod tests {
     }
 
     #[test]
+    fn making_a_mod_and_its_options() {
+        let d = dir("make");
+        let made = create(&d).unwrap();
+        assert_eq!((made.file_name().unwrap().to_str().unwrap(), state(&d)), ("My mod", vec![("My mod".into(), false)]));
+        accept_new(&d);
+        assert_eq!(state(&d), [("My mod".into(), false)]);
+        assert!(create(&d).unwrap().ends_with("My mod 2"));
+        let rings = sdk::Sdk::read(&made).options.remove(0);
+        choose(&d, "My mod", &rings, "50").unwrap();
+        assert_eq!(sdk::choices(&folder(&d))["My mod"]["rings"], "50");
+        choose(&d, "My mod", &rings, &rings.default).unwrap();
+        assert!(sdk::choices(&folder(&d)).is_empty());
+        fs::create_dir_all(made.join("G_COM/A.AMB")).unwrap();
+        fs::write(made.join("G_COM/A.AMB/x.DDS"), b"1").unwrap();
+        let zip = pack(&d, "My mod").unwrap();
+        remove(&d, "My mod").unwrap();
+        assert_eq!(install(fs::File::open(zip).unwrap(), "My mod.zip", &d).unwrap(), ["My mod"]);
+        assert!(made.join("G_COM/A.AMB/x.DDS").is_file() && made.join("script.lua").is_file());
+        // A patch of the PC version on its own.
+        assert_eq!(install(zip_of(&[("begone/x.ips", b"PATCHEOF"), ("begone/readme.txt", b"")]), "No homing.zip", &d).unwrap(), ["begone"]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn what_is_not_a_mod_changes_nothing() {
         let d = dir("bad");
-        assert!(matches!(install(Cursor::new(b"Rar!\x1a\x07\x01".to_vec()), "a.rar", &d), Err(InstallError::Packed)));
-        assert!(matches!(install(Cursor::new(b"7z\xbc\xaf\x27\x1c".to_vec()), "a.7z", &d), Err(InstallError::Packed)));
+        // Cut short.
+        assert!(matches!(install(Cursor::new(b"Rar!\x1a\x07\x01".to_vec()), "a.rar", &d), Err(InstallError::Other(_))));
+        assert!(matches!(install(Cursor::new(b"7z\xbc\xaf\x27\x1c".to_vec()), "a.7z", &d), Err(InstallError::Other(_))));
         assert!(matches!(install(zip_of(&[("a/b.txt", b"")]), "a.zip", &d), Err(InstallError::NoMod)));
         assert!(matches!(install(zip_of(&[("../mod.ini", b""), ("/G_COM/x", b"")]), "a.zip", &d), Err(InstallError::NoMod)));
         assert!(!folder(&d).exists() || fs::read_dir(folder(&d)).unwrap().next().is_none());
         let twice = zip_of(&[("m/mod.ini", b"Name=Outer"), ("m/m/mod.ini", b"Name=Inner")]);
         assert_eq!(install(twice, "a.zip", &d).unwrap(), ["m"]);
         assert_eq!(state(&d), [("Outer".into(), true)]);
+        // Archives in an archive.
+        let one = zip_of(&[("Red/mod.ini", b"Name=Red")]).into_inner();
+        let two = zip_of(&[("SOUND/a.adx", b"")]).into_inner();
+        let both = zip_of(&[("a/one.zip", &one), ("a/two.ZIP", &two), ("a/readme.txt", b"")]);
+        assert_eq!(install(both, "pack.zip", &d).unwrap(), ["Red", "two"]);
+        assert!(!folder(&d).join(".new").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// `S4_MODS=<folder>`: installs every archive under it, as downloaded.
+    #[test]
+    #[ignore = "needs downloaded mods"]
+    fn archives_of_a_folder() {
+        let from = std::env::var("S4_MODS").unwrap();
+        let d = dir("real");
+        for e in fs::read_dir(from).unwrap().flatten().flat_map(|e| fs::read_dir(e.path()).into_iter().flatten().flatten()) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if [".zip", ".rar", ".7z"].iter().any(|x| name.ends_with(x)) {
+                let t = std::time::Instant::now();
+                let r = install(fs::File::open(e.path()).unwrap(), &name, &d);
+                println!("{} {name}: {r:?} {:.1}s", e.path().parent().unwrap().file_name().unwrap().to_string_lossy(), t.elapsed().as_secs_f32());
+            }
+        }
         fs::remove_dir_all(&d).unwrap();
     }
 

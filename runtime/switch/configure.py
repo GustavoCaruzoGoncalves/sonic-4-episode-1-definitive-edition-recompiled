@@ -55,8 +55,8 @@ def keep_times():
 run = lambda *c: subprocess.run([sys.executable, *map(str, c)], check=True, stdout=subprocess.PIPE, text=True).stdout.split("\n")
 
 # Constant game speed and wide screens: copies of the few files that hold a hooked function.
-hooks = [a.common / f"{n}.cpp" for n in ("settings_menu/guest_hooks", "abilities/guest_hooks", "beta_levels/guest_hooks", "mods/guest_memory", *(("online/guest_hooks", "online/title_hooks") if a.online else ()))]
-hooked = [Path(x) for x in run(a.common / "ultrawide/apply_guest_hooks.py", "--aot", a.ppu, "--out", gen / "hooks", *(x for h in hooks for x in ("--hooks", h))) if x]
+hooks = [a.common / f"{n}.cpp" for n in ("settings_menu/guest_hooks", "abilities/guest_hooks", "beta_levels/guest_hooks", "mods/guest_memory", "mods/script", *(("online/guest_hooks", "online/title_hooks") if a.online else ()))]
+hooked = [Path(x) for x in run(a.common / "ultrawide/apply_guest_hooks.py", "--aot", a.ppu, "--out", gen / "hooks", "--scripts", a.common / "mods/functions.txt", *(x for h in hooks for x in ("--hooks", h))) if x]
 lifted = [f for f in hooked if f.name.startswith("ppu_recomp") and f.suffix == ".cpp"]
 assert any(f.parent == gen / "hooks" for f in lifted)
 fast = [Path(x) for x in run(a.tree / "cmake/android_aot_fast.py", "--out", gen / "ppu", *lifted) if x]
@@ -150,7 +150,7 @@ for stage in ("vert", "frag"):
 native = [a.tree / "src" / f"{n}.cpp" for n in "native_guard module_hooks native_lle native_cri_probe native_stop native_storage native_system_manager native_usb native_scheduler native_rsxaudio native_config native_input native_gpu_memory".split()]
 native = [patch_sources.patched(f, patch_sources.LLE, gen / "patched") if f.name == "native_lle.cpp" else f for f in native]
 if a.scheduler: native = [patch_sources.patched(f, patch_sources.SCHEDULER, gen / "patched") if f.name == "native_scheduler.cpp" else f for f in native]
-common = [f for f in tree(a.common, "ultrawide/*.c", "ultrawide/guest_hooks.cpp", "frame_timing/*.c", "frame_timing/guest_hooks.cpp", "perf_overlay/*.c", "quick_menu/*.c", "graphics_settings/*.c", "settings_menu/*.cpp", "abilities/*.c", "abilities/*.cpp", "beta_levels/*.c", "beta_levels/*.cpp", "mods/*.cpp", *(["online/*.c", "online/*.cpp"] if a.online else [])) if f.name not in ("perf_overlay_vk.c", "perf_metrics.c")]
+common = [f for f in tree(a.common, "ultrawide/*.c", "ultrawide/guest_hooks.cpp", "frame_timing/*.c", "frame_timing/guest_hooks.cpp", "perf_overlay/*.c", "quick_menu/*.c", "graphics_settings/*.c", "settings_menu/*.cpp", "abilities/*.c", "abilities/*.cpp", "beta_levels/*.c", "beta_levels/*.cpp", "mods/*.cpp", "mods/lua/*.c", *(["online/*.c", "online/*.cpp"] if a.online else [])) if f.name not in ("perf_overlay_vk.c", "perf_metrics.c")]
 # A hook nobody calls builds without a word.
 unused = [f for f in common if f.suffix == ".cpp" and f.parent.name not in ("ultrawide", "frame_timing") and f not in hooks and "SONIC4_UW_HOOK(" in f.read_text()]
 assert not unused, f"hooks that are not applied: {unused}"
@@ -166,7 +166,7 @@ inc = [here / "include", here / "src", here / "dev", here / "touch", here / "con
        *(rt / "libs" / d for d in ("", "video", "system", "spurs", "filesystem", "font", "input", "audio", "network", "sync", "codec", "misc")),
        *spu_inc, a.common / "ultrawide", a.common / "frame_timing", a.common / "perf_overlay", a.common / "quick_menu", a.common / "glyphs", a.common / "motion", a.common / "graphics_settings", a.common / "settings_menu", a.common / "abilities", a.common / "beta_levels", a.common / "online", here.parents[1] / "online-client/game-bridge/include"]
 I = " ".join(f"-I{x}" for x in inc) + f" -isystem {a.dkp}/libnx/include -isystem {a.dkp}/portlibs/switch/include -isystem {a.dkp}/portlibs/switch/include/SDL2"
-D = ("-DNX_TRAIN " if a.train else "") + (f"-DNX_APP_ROOT='\"{a.app_root}\"' " if a.app_root else "") + "-D__SWITCH__ -D__ANDROID__ -D__ANDROID_API__=35 -D_GNU_SOURCE -DPS3_NATIVE_STRICT -DSONIC4_MENU_RUNTIME=1 -DSONIC4_ABILITIES=1 -DSONIC4_BETA_LEVELS=1 -DPS3RECOMP_FIBER_HOST_AARCH64=1 -DNDEBUG -DSPU_DIRECT_TAILCALLS=1"
+D = ("-DNX_TRAIN " if a.train else "") + (f"-DNX_APP_ROOT='\"{a.app_root}\"' " if a.app_root else "") + "-D__SWITCH__ -D__ANDROID__ -D__ANDROID_API__=35 -D_GNU_SOURCE -DPS3_NATIVE_STRICT -DSONIC4_MENU_RUNTIME=1 -DSONIC4_ABILITIES=1 -DSONIC4_BETA_LEVELS=1 -DSONIC4_MODS=1 -DPS3RECOMP_FIBER_HOST_AARCH64=1 -DNDEBUG -DSPU_DIRECT_TAILCALLS=1"
 base = f"-g1 -ffunction-sections -fdata-sections -fwrapv -fno-strict-aliasing -ffp-contract=off -fPIE -w {D} -include {here}/include/nx_compat.h"
 cxxv = next((a.dkp / "devkitA64/aarch64-none-elf/include/c++").iterdir())
 sysinc = f"-nostdinc++ -nostdlibinc -isystem {cxxv} -isystem {cxxv}/aarch64-none-elf -isystem {a.dkp}/devkitA64/aarch64-none-elf/include"
