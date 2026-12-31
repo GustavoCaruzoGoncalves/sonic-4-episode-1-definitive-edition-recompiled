@@ -1,6 +1,6 @@
 # Animations and effects
 
-Sonic 4 Episode I draws a 3D model, not sprites. The abilities add no animation, model, texture or sound: everything on screen is already in the player's own copy of the game. Nothing was taken from Sonic CD or Sonic Mania.
+Sonic 4 Episode I draws a 3D model, not sprites. The abilities add no animation file, model, texture or sound. The one pose that is not the game's, the [run with the arms back](RUN_ANIMATION.md), is worked out while the game runs. Everything else on screen is already in the player's own copy of the game. Nothing was taken from Sonic CD or Sonic Mania.
 
 An earlier version had poses made for this project. They were removed, with the tools that made them.
 

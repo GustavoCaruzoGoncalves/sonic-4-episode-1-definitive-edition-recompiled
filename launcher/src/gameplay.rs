@@ -1,4 +1,5 @@
-//! What the player adds to the original game: Drop Dash, Peel Out and the Super Sonic music.
+//! What the player adds to the original game: Drop Dash, Peel Out, the run with the
+//! arms behind and the Super Sonic music.
 //!
 //! The variables are read by `runtime/common/abilities/abilities.c`.
 //! See docs/NEW_SONIC_ABILITIES/CONTROL_MAPPING.md.
@@ -23,6 +24,25 @@ pub enum SuperMusic {
     KeepStageMusic,
 }
 
+/// How Sonic holds his arms when he runs. Only a look: nothing moves differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RunStyle {
+    Original,
+    /// Behind him at top speed, where his feet draw the figure eight.
+    #[default]
+    BackAtTopSpeed,
+    BackAlways,
+}
+
+impl RunStyle {
+    /// In the order they are offered, with their texts.
+    pub const ALL: [(Self, &'static str); 3] = [
+        (Self::Original, "gameplay.run_original"),
+        (Self::BackAtTopSpeed, "gameplay.run_top"),
+        (Self::BackAlways, "gameplay.run_always"),
+    ];
+}
+
 /// Ready-made choices. `Custom` is anything else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -32,18 +52,57 @@ pub enum Mode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "Saved")]
 pub struct GameplayConfig {
     pub drop_dash: DropDash,
     pub peel_out: bool,
+    pub run_style: RunStyle,
     pub super_sonic_music: SuperMusic,
     /// Two acts of the prototype instead of the final ones (`crate::beta_levels`). Not a part of the modes.
     pub beta_levels: bool,
 }
 
+/// The table as a file has it: any version may have written it.
+#[derive(Deserialize)]
+#[serde(default)]
+struct Saved {
+    drop_dash: DropDash,
+    peel_out: bool,
+    run_style: Option<RunStyle>,
+    super_sonic_music: SuperMusic,
+    beta_levels: bool,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        let c = GameplayConfig::default();
+        Self { drop_dash: c.drop_dash, peel_out: c.peel_out, run_style: None, super_sonic_music: c.super_sonic_music, beta_levels: c.beta_levels }
+    }
+}
+
+impl From<Saved> for GameplayConfig {
+    fn from(s: Saved) -> Self {
+        // Who had turned both moves off, before there was a choice, wants the original game.
+        let before = if s.drop_dash == DropDash::Off && !s.peel_out { RunStyle::Original } else { RunStyle::default() };
+        Self {
+            drop_dash: s.drop_dash,
+            peel_out: s.peel_out,
+            run_style: s.run_style.unwrap_or(before),
+            super_sonic_music: s.super_sonic_music,
+            beta_levels: s.beta_levels,
+        }
+    }
+}
+
 impl Default for GameplayConfig {
     fn default() -> Self {
-        Self { drop_dash: DropDash::OnSquare, peel_out: true, super_sonic_music: SuperMusic::SpecialTheme, beta_levels: false }
+        Self {
+            drop_dash: DropDash::OnSquare,
+            peel_out: true,
+            run_style: RunStyle::BackAtTopSpeed,
+            super_sonic_music: SuperMusic::SpecialTheme,
+            beta_levels: false,
+        }
     }
 }
 
@@ -53,7 +112,13 @@ pub const BUTTONS_TEXT: &str = if crate::platform::HANDHELD { "gameplay.buttons_
 impl GameplayConfig {
     /// The game exactly as it was.
     pub fn original() -> Self {
-        Self { drop_dash: DropDash::Off, peel_out: false, super_sonic_music: SuperMusic::SpecialTheme, beta_levels: false }
+        Self {
+            drop_dash: DropDash::Off,
+            peel_out: false,
+            run_style: RunStyle::Original,
+            super_sonic_music: SuperMusic::SpecialTheme,
+            beta_levels: false,
+        }
     }
 
     pub fn mode(&self) -> Mode {
@@ -88,6 +153,11 @@ impl GameplayConfig {
         if self.peel_out {
             list.push(("SONIC4_PEEL_OUT", "1"));
         }
+        match self.run_style {
+            RunStyle::Original => {}
+            RunStyle::BackAtTopSpeed => list.push(("SONIC4_RUN_STYLE", "top")),
+            RunStyle::BackAlways => list.push(("SONIC4_RUN_STYLE", "always")),
+        }
         if self.super_sonic_music == SuperMusic::KeepStageMusic {
             list.push(("SONIC4_SUPER_MUSIC", "stage"));
         }
@@ -106,7 +176,9 @@ mod tests {
         c.super_sonic_music = SuperMusic::KeepStageMusic;
         assert_eq!(c.variables(), [("SONIC4_SUPER_MUSIC", "stage")]);
         c = GameplayConfig::default();
-        assert_eq!(c.variables(), [("SONIC4_DROP_DASH", "square"), ("SONIC4_PEEL_OUT", "1")]);
+        assert_eq!(c.variables(), [("SONIC4_DROP_DASH", "square"), ("SONIC4_PEEL_OUT", "1"), ("SONIC4_RUN_STYLE", "top")]);
+        c.run_style = RunStyle::BackAlways;
+        assert_eq!(c.variables()[2], ("SONIC4_RUN_STYLE", "always"));
         c.drop_dash = DropDash::OnCross;
         assert_eq!(c.variables()[0], ("SONIC4_DROP_DASH", "jump"));
     }
@@ -134,7 +206,7 @@ mod tests {
     #[test]
     fn names_match_the_runtime() {
         let runtime = include_str!("../../runtime/common/abilities/abilities.c");
-        for (name, value) in [("SONIC4_DROP_DASH", "square"), ("SONIC4_DROP_DASH", "jump"), ("SONIC4_PEEL_OUT", "1"), ("SONIC4_SUPER_MUSIC", "stage")] {
+        for (name, value) in [("SONIC4_DROP_DASH", "square"), ("SONIC4_DROP_DASH", "jump"), ("SONIC4_PEEL_OUT", "1"), ("SONIC4_RUN_STYLE", "top"), ("SONIC4_RUN_STYLE", "always"), ("SONIC4_SUPER_MUSIC", "stage")] {
             assert!(runtime.contains(&format!("\"{name}\"")) && runtime.contains(&format!("\"{value}\"")), "{name}={value}");
         }
     }
@@ -145,6 +217,7 @@ mod tests {
         c.global_input.gameplay = GameplayConfig {
             drop_dash: DropDash::OnCross,
             peel_out: false,
+            run_style: RunStyle::BackAlways,
             super_sonic_music: SuperMusic::KeepStageMusic,
             beta_levels: true,
         };
@@ -161,5 +234,14 @@ mod tests {
         let old = "keyboard_enabled = false\nenter_button = \"Cross\"\n[abilities.drop_dash]\nenabled = true\nkey = \"C\"\n";
         let old: crate::config::InputConfig = toml::from_str(old).unwrap();
         assert_eq!(old.gameplay, GameplayConfig::default());
+    }
+
+    /// A file from before the arms could be chosen: the original game stays the original game.
+    #[test]
+    fn the_run_of_an_older_file_follows_its_mode() {
+        let read = |text: &str| toml::from_str::<GameplayConfig>(text).unwrap();
+        assert_eq!(read("drop_dash = \"Off\"\npeel_out = false\nsuper_sonic_music = \"SpecialTheme\"\n").mode(), Mode::Original);
+        assert_eq!(read("drop_dash = \"OnSquare\"\npeel_out = true\n").mode(), Mode::NewFeatures);
+        assert_eq!(read("drop_dash = \"Off\"\npeel_out = false\nrun_style = \"BackAlways\"\n").run_style, RunStyle::BackAlways);
     }
 }

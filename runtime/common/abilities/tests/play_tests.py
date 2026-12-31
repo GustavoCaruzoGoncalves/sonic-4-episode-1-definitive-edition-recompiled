@@ -407,6 +407,67 @@ def switched(env):
     return r
 
 
+def arms(env):
+    """The run with the arms behind, and the original one."""
+    r = Run("arms behind", 4, env, (420, 2098))
+    behind = lambda x: x["arms"] == 1 and x["left"] > 1.5 and x["right"] > 1.5
+
+    def smooth(t, tr, length):
+        rows = tr.span(t, t + length)
+        for a, b in zip(rows, rows[1:]):
+            check(abs(b["arms"] - a["arms"]) < 0.11 or (b["arms"] == 0 and b["act"] not in range(FEET_WALK, FEET_DASH + 1)),
+                  "a jump of the arms at step %d: %.1f to %.1f" % (b["step"], a["arms"], b["arms"]))
+
+    def top(t, tr):
+        smooth(t, tr, 88)
+        rows = tr.span(t, t + 88)
+        check(all(x["arms"] == 0 for x in rows if x["act"] < FEET_DASH), "before the figure eight")
+        check(all(behind(x) for x in tr.span(t + 55, t + 75)), "not behind at top speed")
+    r.case("peel out", 90, lambda t: [(t - 20, "arms", 1), *peel(t, 50)], top)
+    r.case("peel out: to the left", 90, lambda t: [turn_left(t), *peel(t, 50)], top, at=(900, 2098))
+
+    def slower(t, tr):
+        rows = [x for x in tr.span(t, t + 15) if x["act"] in (FEET_WALK, FEET_WALK + 1, FEET_RUN)]
+        check(rows and all(x["arms"] == 0 for x in rows), "behind below top speed")
+    r.case("a slower run is the original one", 60, lambda t: [(t, "speed", 5), (t, "hold", RIGHT, 20)], slower)
+
+    def leaps(t, tr):
+        smooth(t, tr, 100)
+        rows = tr.span(t + 52, t + 100)
+        ball = next(i for i, x in enumerate(rows) if x["act"] == BALL_JUMP)
+        check(all(x["arms"] == 0 for x in rows[ball + 6:ball + 25]), "still behind in the ball")
+    r.case("a jump out of it", 110, lambda t: [*peel(t, 40), (t + 55, "hold", JUMP, 12)], leaps)
+
+    def struck(t, tr):
+        smooth(t, tr, 100)
+        check(all(x["arms"] == 0 for x in tr.span(t + 72, t + 95)), "still behind when hurt")
+    r.case("hurt out of it", 200, lambda t: [(t, "rings", 10), *peel(t, 40), (t + 55, "hurt")], struck)
+
+    def every(t, tr):
+        smooth(t, tr, 60)
+        rows = tr.span(t, t + 60)
+        check(any(behind(x) and x["act"] == FEET_RUN for x in rows), "not behind in the run")
+    r.case("always: any run", 80, lambda t: [(t - 5, "arms", 2), (t, "speed", 5), (t, "hold", RIGHT, 50)], every)
+    r.case("turned off in the act: the original run", 90, lambda t: [(t - 5, "arms", 0), *peel(t, 50)],
+           lambda t, tr: check(all(x["arms"] == 0 for x in tr.span(t, t + 88)), "arms behind"))
+    return r
+
+
+def arms_super(env):
+    """Super Sonic keeps his own run."""
+    r = Run("arms, super sonic", 4, env, (330, 2098), first=250)
+    for c in ((70, "emeralds"), (70, "rings", 90), (80, "hold", JUMP, 20), (95, "hold", SUPER, 4)):
+        r.do(*c)
+
+    def own(t, tr):
+        rows = tr.span(t, t + 60)
+        check(rows[0]["flags"] & 0x4000, "not Super Sonic")
+        check(any(x["act"] == FEET_DASH for x in rows), "never at top speed")
+        check(all(x["arms"] == 0 for x in rows), "arms behind")
+    r.case("his own animation", 80, lambda t: [(t, "speed", 9), (t, "hold", RIGHT, 60)], own)
+    return r
+
+
 def music(name, env, kept):
     """Becoming Super Sonic and running out of rings, with the music flags of the game."""
     r = Run(name, 4, env, (560, 2098), first=420)
@@ -444,8 +505,9 @@ def runs():
     keep = dict(BOTH, SONIC4_SUPER_MUSIC="stage")
     return [casino("casino", BOTH), casino("casino, super sonic", keep, True), swapped(ON_JUMP), springs(BOTH), gear(BOTH), loop(BOTH), *hill(BOTH),
             music("music: special theme", BOTH, False), music("music: keep stage", {"SONIC4_SUPER_MUSIC": "stage"}, True),
-            switched({}),
-            untouched("original", {}), untouched("abilities on, unused", keep)]
+            switched({}), arms({"SONIC4_PEEL_OUT": "1"}), arms_super({"SONIC4_RUN_STYLE": "always"}),
+            untouched("original", {}), untouched("abilities on, unused", keep),
+            untouched("arms behind, always", {"SONIC4_RUN_STYLE": "always"})]
 
 
 def play(run, args):
@@ -509,12 +571,15 @@ def main():
                     failed += 1
                     print("   FAIL  %s, step %d: %s" % (name, t, e))
             sys.stdout.flush()
-    a, b = traces.get("original"), traces.get("abilities on, unused")
-    if a and b:
+    a = traces.get("original")
+    for name, what in (("abilities on, unused", "unused abilities change nothing"), ("arms behind, always", "the arms change nothing but the look")):
+        b = traces.get(name)
+        if not a or not b:
+            continue
         same = min(len(a.rows), len(b.rows))
         different = next((i for i in range(same) if a[i]["hash"] != b[i]["hash"]), None)
         failed += different is not None
-        print("== unused abilities change nothing: %s" % (
+        print("== %s: %s" % (what,
             "ok, %d steps identical" % same if different is None else "FAIL, first different step %d" % different))
     print("%s" % ("all passed" if not failed else "%d failed" % failed))
     return failed != 0

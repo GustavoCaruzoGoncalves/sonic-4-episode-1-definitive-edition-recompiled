@@ -12,6 +12,9 @@
 - **Tools to make mods**: a mod can have options that the launcher shows, needs and conflicts with other mods, changes of the game's data, any file of the
   console version, and scripts in Lua that follow and change what happens in the game. The launcher creates, checks and packs them. The same folder still
   works in the PC version. See [docs/MOD_SDK.md](docs/MOD_SDK.md).
+- **Run with Arms Back**, on every platform: at top speed Sonic throws his arms behind him, also after a Peel Out. In *Gameplay* and in the menu
+  inside the game you can have it on every run, or never, for the original animation. Only the look changes; Super Sonic keeps his own
+  animation. See [docs/NEW_SONIC_ABILITIES/RUN_ANIMATION.md](docs/NEW_SONIC_ABILITIES/RUN_ANIMATION.md).
 - **RecompLauncher**: a Mods tab, more settings (anti-aliasing, gameplay options), clear messages when the game cannot start, and reports of the
   game's trophies for Recomp Achievements. See [docs/RECOMPLAUNCHER.md](docs/RECOMPLAUNCHER.md).
 
