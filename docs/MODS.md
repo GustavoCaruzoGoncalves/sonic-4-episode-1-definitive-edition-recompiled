@@ -2,6 +2,7 @@
 
 Mods made for the PC version of the game (Steam) work here as they are: same folders, same `mod.ini`, same `mods.ini`. The option is the same on
 Windows, Linux, Android and Nintendo Switch: *Settings > Mods*. Mods made for this version can also have options and scripts: [MOD_SDK.md](MOD_SDK.md).
+To make your own, see [How to make a mod, step by step](MAKE_A_MOD.md).
 
 ## For players
 

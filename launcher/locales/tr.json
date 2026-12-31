@@ -1287,6 +1287,8 @@
   "mods.reduced": "Belleğe sığması için küçültülen dokular: {n}",
   "mods.making": "Mod yapıyorum",
   "mods.making_help": "Mod oluşturma, denetleme ve paketleme düğmelerini ve betiklerin son söylediklerini gösterir.",
+  "mods.guide": "Mod nasıl yapılır",
+  "mods.open": "Klasörü aç",
   "mods.create": "Mod oluştur",
   "mods.created": "Şurada oluşturuldu: {path}",
   "mods.check": "Denetle",

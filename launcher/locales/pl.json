@@ -1287,6 +1287,8 @@
   "mods.reduced": "Tekstury zmniejszone, aby zmieściły się w pamięci: {n}",
   "mods.making": "Tworzę mody",
   "mods.making_help": "Pokazuje przyciski do tworzenia, sprawdzania i pakowania moda oraz ostatnie komunikaty skryptów.",
+  "mods.guide": "Jak zrobić mod",
+  "mods.open": "Otwórz folder",
   "mods.create": "Utwórz mod",
   "mods.created": "Utworzono w {path}",
   "mods.check": "Sprawdź",

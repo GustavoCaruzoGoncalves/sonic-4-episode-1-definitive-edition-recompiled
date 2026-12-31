@@ -1287,6 +1287,8 @@
   "mods.reduced": "Textures made smaller to fit in memory: {n}",
   "mods.making": "I make mods",
   "mods.making_help": "Shows buttons to create, check and pack a mod, and what the scripts said the last time.",
+  "mods.guide": "How to make a mod",
+  "mods.open": "Open Folder",
   "mods.create": "Create a mod",
   "mods.created": "Created in {path}",
   "mods.check": "Check",

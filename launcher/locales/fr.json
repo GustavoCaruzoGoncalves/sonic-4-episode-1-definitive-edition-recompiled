@@ -1287,6 +1287,8 @@
   "mods.reduced": "Textures réduites pour tenir en mémoire : {n}",
   "mods.making": "Je crée des mods",
   "mods.making_help": "Affiche des boutons pour créer, vérifier et empaqueter un mod, et ce que les scripts ont dit la dernière fois.",
+  "mods.guide": "Comment créer un mod",
+  "mods.open": "Ouvrir le dossier",
   "mods.create": "Créer un mod",
   "mods.created": "Créé dans {path}",
   "mods.check": "Vérifier",

@@ -1287,6 +1287,8 @@
   "mods.reduced": "メモリに収まるよう縮小したテクスチャ: {n}",
   "mods.making": "MODを作る",
   "mods.making_help": "MODの作成、確認、パック用のボタンと、前回のスクリプトのメッセージを表示します。",
+  "mods.guide": "MODの作り方",
+  "mods.open": "フォルダーを開く",
   "mods.create": "MODを作成",
   "mods.created": "作成先: {path}",
   "mods.check": "確認",

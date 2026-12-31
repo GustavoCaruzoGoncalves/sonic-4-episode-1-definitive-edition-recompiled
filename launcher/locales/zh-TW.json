@@ -1287,6 +1287,8 @@
   "mods.reduced": "為配合記憶體而縮小的材質：{n}",
   "mods.making": "我製作模組",
   "mods.making_help": "顯示建立、檢查和打包模組的按鈕，以及腳本上次的訊息。",
+  "mods.guide": "如何製作模組",
+  "mods.open": "開啟資料夾",
   "mods.create": "建立模組",
   "mods.created": "已建立於 {path}",
   "mods.check": "檢查",

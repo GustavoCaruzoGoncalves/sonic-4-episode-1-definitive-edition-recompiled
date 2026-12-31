@@ -1287,6 +1287,8 @@
   "mods.reduced": "메모리에 맞게 축소한 텍스처: {n}",
   "mods.making": "모드를 만듭니다",
   "mods.making_help": "모드를 만들고 검사하고 묶는 버튼과 지난번 스크립트 메시지를 표시합니다.",
+  "mods.guide": "모드 만드는 방법",
+  "mods.open": "폴더 열기",
   "mods.create": "모드 만들기",
   "mods.created": "만든 위치: {path}",
   "mods.check": "검사",

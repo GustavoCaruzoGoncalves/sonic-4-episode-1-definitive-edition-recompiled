@@ -741,6 +741,9 @@ pub fn check(dir: &Path, cpk: Option<&Path>) -> Result<Vec<String>, String> {
     }
     if let Some(cpk) = cpk {
         let (_, report) = mods::build(cpk, &[dir.to_path_buf()])?;
+        if report.used.is_empty() && report.skipped.is_empty() && sdk.script.is_none() && sdk.patches.is_empty() {
+            out.push("nothing in it is used: the folders and files need the same names as in the game".into());
+        }
         for (file, why) in report.skipped.values().flatten() {
             out.push(match why {
                 Why::PcOnly => format!("{file}: only works in the PC version"),

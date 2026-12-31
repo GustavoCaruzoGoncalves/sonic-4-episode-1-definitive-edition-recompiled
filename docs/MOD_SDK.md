@@ -1,5 +1,7 @@
 # Making mods
 
+New to this? Start with [How to make a mod, step by step](MAKE_A_MOD.md) ([Português](MAKE_A_MOD.pt-BR.md)). This page is the reference.
+
 A mod is a folder. What the mod loader of the PC version reads works here as it is ([MODS.md](MODS.md)). A second file, `sdk.ini`, and a script
 add what only this version has: options for the player, dependencies, changes of data and code in Lua. The PC mod loader does not read them, so
 one folder can be a mod for both versions.
@@ -19,8 +21,10 @@ The same mod works on Windows, Linux, Android and Nintendo Switch.
 
 In the launcher, *Settings > Mods*, turn on **I make mods**:
 
+- **How to make a mod** opens the step by step guide.
 - **Create a mod** makes a folder with an example in `Mods`. Turn it on, start the game, change it, start again.
 - **Take out the game's files** writes your copy of the game to `Game files`, laid out as in a mod: about 6,600 files, 600 MB. Do not give them to others.
+- **Open Folder**, on a computer, shows the files of a mod.
 - **Check** says what is wrong with a mod: mistakes in `sdk.ini`, files that the game does not have, formats it cannot read.
 - **Pack as a ZIP** makes the file to give to others, in `Mods packed`.
 - Under each mod the page shows what its script printed the last time, and its errors.

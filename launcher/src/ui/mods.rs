@@ -3,7 +3,8 @@ use super::{layout, theme};
 use crate::app::LauncherApp;
 use crate::i18n::{t, tf};
 use crate::mods::{self, Item};
-use crate::platform::{self, PickKind};
+use crate::platform::{self, PickKind, HANDHELD};
+use crate::runtime::open_in_explorer;
 use eframe::egui::{Id, RichText, Ui, Vec2};
 use sonic4_l10n::mods::{Report, Why};
 use sonic4_l10n::sdk::{self, Choice, Choices, Kind, Problem, Sdk};
@@ -29,6 +30,7 @@ enum Act {
     Move(usize, usize),
     Remove(String),
     Choose(String, Choice, String),
+    Open(String),
     Check(String),
     Pack(String),
 }
@@ -76,9 +78,18 @@ pub fn render(app: &mut LauncherApp, ui: &mut Ui) {
         if layout::toggle(ui, &mut on, &t("mods.making"), Some(&t("mods.making_help"))) {
             ui.data_mut(|d| d.insert_temp(making, on));
         }
+        if on && layout::button(ui, t("mods.guide")).clicked() {
+            let url = mods::guide();
+            if !platform::open_url(&url) {
+                app.show_toast(&url, false);
+            }
+        }
         if on && layout::button(ui, t("mods.create")).clicked() {
             match mods::create(&root) {
-                Ok(dir) => app.show_toast(&tf("mods.created", &[("path", &dir.display().to_string())]), false),
+                Ok(dir) => {
+                    app.show_toast(&tf("mods.created", &[("path", &dir.display().to_string())]), false);
+                    open_in_explorer(&dir);
+                }
                 Err(e) => app.show_toast(&e, true),
             }
             app.mods_page.read = None;
@@ -161,6 +172,10 @@ pub fn render(app: &mut LauncherApp, ui: &mut Ui) {
             mods::start_task(move || {
                 mods::pack(&root, &folder).map(|to| tf("mods.packed_to", &[("path", &to.display().to_string())]))
             });
+            return;
+        }
+        Some(Act::Open(folder)) => {
+            open_in_explorer(&mods::folder(&root).join(folder));
             return;
         }
         Some(Act::Check(folder)) => {
@@ -256,6 +271,9 @@ fn one(ui: &mut Ui, i: usize, on: usize, item: &mut Item, report: &Report, makin
             }
         }
         if making {
+            if !HANDHELD && layout::button(ui, t("mods.open")).clicked() {
+                act = Some(Act::Open(info.folder.clone()));
+            }
             if layout::button(ui, t("mods.check")).clicked() {
                 act = Some(Act::Check(info.folder.clone()));
             }

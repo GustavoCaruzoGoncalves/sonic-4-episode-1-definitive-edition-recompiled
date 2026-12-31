@@ -205,3 +205,41 @@ fn a_mod_changes_the_game() {
     assert!(!sonic4_l10n::prepare(&path, "en", &cache).unwrap().env.iter().any(|(k, _)| *k == "SONIC4_L10N_PATCH"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_picture_stands_for_the_texture_with_its_name() {
+    let Some(path) = cpk() else { return };
+    let dir = std::env::temp_dir().join(format!("s4-pictures-{}", std::process::id()));
+    let (a, b, c) = (dir.join("A"), dir.join("B"), dir.join("C"));
+    let mut game = Cpk::open(&path).unwrap();
+    let i = game.find("G_COM/PLY/SON_TEX.AMB").unwrap();
+    let tex = game.read(i).unwrap();
+    let own = |b: &[u8]| { let l = &amb::walk(b).unwrap()[0]; b[l.start..l.start + l.len].to_vec() };
+    let first = amb::walk(&tex).unwrap()[0].name.clone();
+    let stem = first.rsplit_once('.').unwrap().0;
+    let mut png = Vec::new();
+    image::DynamicImage::new_rgba8(64, 64).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let mut dds = own(&tex);
+    *dds.last_mut().unwrap() ^= 1;
+    for m in [&a, &b, &c] {
+        put(m.join("mod.ini"), b"");
+    }
+    put(a.join("G_COM/PLY/SON_TEX.AMB").join(format!("{stem}.png")), &png);
+    put(a.join("preview.png"), &png);
+    put(b.join("G_COM/PLY/SON_TEX.AMB").join(&first), &dds);
+    put(b.join("G_COM/PLY/SON_TEX.AMB").join(format!("{stem}.png")), &png);
+    put(c.join("G_COM/PLY/WRONG.AMB").join(format!("{stem}.png")), &png);
+    let made = |order: &[PathBuf]| {
+        let (extras, report) = mods::build(&path, order).unwrap();
+        assert!(report.skipped.is_empty(), "{}", report.text());
+        extras.files.iter().find(|f| f.0 == "G_COM/PLY/SON_TEX.AMB").map(|f| match &f.1 { Content::Bytes(b) => own(b), _ => panic!() }).unwrap()
+    };
+    let picture = made(&[a.clone()]);
+    assert!(picture.starts_with(b"DDS ") && picture != own(&tex));
+    assert_eq!(made(&[b.clone()]), dds);
+    assert_eq!(made(&[a.clone(), b.clone()]), picture);
+    assert_eq!(made(&[b.clone(), a.clone()]), dds);
+    assert!(sonic4_l10n::sdk::check(&a, Some(&path)).unwrap().is_empty());
+    assert_eq!(sonic4_l10n::sdk::check(&c, Some(&path)).unwrap().len(), 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

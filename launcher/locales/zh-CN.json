@@ -1287,6 +1287,8 @@
   "mods.reduced": "为适应内存而缩小的纹理：{n}",
   "mods.making": "我制作模组",
   "mods.making_help": "显示创建、检查和打包模组的按钮，以及脚本上次的消息。",
+  "mods.guide": "如何制作模组",
+  "mods.open": "打开文件夹",
   "mods.create": "创建模组",
   "mods.created": "已创建于 {path}",
   "mods.check": "检查",

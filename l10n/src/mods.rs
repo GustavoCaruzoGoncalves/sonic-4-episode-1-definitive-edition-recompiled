@@ -19,7 +19,7 @@ use crate::wii::Use;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 const SONGS: &str = "SOUND/SONICDL_SNG01";
 
@@ -341,9 +341,41 @@ fn silence(mut b: Vec<u8>) -> Vec<u8> {
 static READY: AtomicUsize = AtomicUsize::new(0);
 static ALL: AtomicUsize = AtomicUsize::new(0);
 
-/// How much of `build` is done, from 0 to 1.
+/// Bytes of the file for the runtime that are written and how many there are. On a memory
+/// card a large mod takes longer here than in `build`.
+static WRITTEN: AtomicU64 = AtomicU64::new(0);
+static TO_WRITE: AtomicU64 = AtomicU64::new(0);
+
+/// How much of `build` and of the writing is done, from 0 to 1: half for each.
 pub fn progress() -> f32 {
-    READY.load(Relaxed) as f32 / ALL.load(Relaxed).max(1) as f32
+    let part = |done: f64, all: f64| (done / all.max(1.0)).min(1.0);
+    let built = part(READY.load(Relaxed) as f64, ALL.load(Relaxed) as f64);
+    let written = part(WRITTEN.load(Relaxed) as f64, TO_WRITE.load(Relaxed) as f64);
+    ((built + written) / 2.0) as f32
+}
+
+/// Counts what goes through it for `progress`.
+pub(crate) struct Counted<W>(W);
+
+impl<W> Counted<W> {
+    pub(crate) fn new(to: W, bytes: u64) -> Self {
+        WRITTEN.store(0, Relaxed);
+        TO_WRITE.store(bytes, Relaxed);
+        Self(to)
+    }
+}
+
+impl<W: std::io::Write> std::io::Write for Counted<W> {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        // In pieces: one picture can be many megabytes.
+        let n = self.0.write(&b[..b.len().min(1 << 20)])?;
+        WRITTEN.fetch_add(n as u64, Relaxed);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
 }
 
 /// `dds::fit` for each, on all processors: a mod with hundreds of large pictures would
@@ -671,12 +703,23 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
         }
     }
 
-    changes.extend(pictures.into_iter().filter(|(k, _)| b.wanted.contains(k.rsplit('/').next().unwrap_or(k))));
+    let (asked, others): (Vec<_>, Vec<_>) = pictures.into_iter().partition(|(k, _)| b.wanted.contains(k.rsplit('/').next().unwrap_or(k)));
+    changes.extend(asked);
 
     let entries: BTreeMap<String, usize> = (0..b.cpk.entries.len())
         .filter(|&i| key(&b.cpk.entries[i].path) != SONGS || extension(&b.cpk.entries[i].path) == "CSB")
         .map(|i| (key(&b.cpk.entries[i].path), i))
         .collect();
+    // The others stand for the texture with their name, if they are in an archive of the game.
+    // Beside a `.DDS` of the same mod they are what it was made from.
+    for (k, c) in others {
+        let inside = k.match_indices('/').any(|(i, _)| entries.contains_key(&k[..i]));
+        let texture = format!("{}.DDS", k.rsplit_once('.').map_or(k.as_str(), |(stem, _)| stem));
+        if inside && changes.get(&texture).is_none_or(|other| other.owner > c.owner) {
+            changes.insert(texture, c);
+        }
+    }
+
     let mut by_file: BTreeMap<usize, Vec<(String, Change)>> = BTreeMap::new();
     let mut whole: BTreeMap<usize, Change> = BTreeMap::new();
     let mut lost = Vec::new();
@@ -712,6 +755,8 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
         }
     }
     READY.store(0, Relaxed);
+    WRITTEN.store(0, Relaxed);
+    TO_WRITE.store(0, Relaxed);
     ALL.store(by_file.values().map(Vec::len).sum::<usize>(), Relaxed);
     let mut out = Extras::default();
     for (i, list) in by_file {

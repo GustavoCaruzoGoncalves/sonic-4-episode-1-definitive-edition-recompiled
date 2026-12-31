@@ -1287,6 +1287,8 @@
   "mods.reduced": "Texturen verkleind om in het geheugen te passen: {n}",
   "mods.making": "Ik maak mods",
   "mods.making_help": "Toont knoppen om een mod te maken, te controleren en in te pakken, en wat de scripts de laatste keer meldden.",
+  "mods.guide": "Zo maak je een mod",
+  "mods.open": "Map openen",
   "mods.create": "Een mod maken",
   "mods.created": "Gemaakt in {path}",
   "mods.check": "Controleren",

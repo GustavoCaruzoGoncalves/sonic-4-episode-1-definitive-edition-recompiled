@@ -4,6 +4,7 @@
 //! `Mods/<folder>/mod.ini` and `Mods/mods.ini` are those of the PC mod loader, so its
 //! folders can be copied as they are.
 
+use crate::updater::github::{GITHUB_OWNER, GITHUB_REPO};
 use crate::logging::{AppLogger, LogCategory};
 use crate::mod_archive::Archive;
 use sonic4_l10n::mods::{self, Mod, Report};
@@ -106,6 +107,12 @@ pub fn create(data_root: &Path) -> Result<PathBuf, String> {
     let seen = dir.join("mods.seen");
     let _ = fs::write(&seen, fs::read_to_string(&seen).unwrap_or_default() + &name + "\n");
     Ok(dir.join(name))
+}
+
+/// The page that teaches how to make a mod, in the player's language when there is one.
+pub fn guide() -> String {
+    let lang = if crate::i18n::current_language().starts_with("pt") { ".pt-BR" } else { "" };
+    format!("https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/blob/main/docs/MAKE_A_MOD{lang}.md")
 }
 
 /// Packs a mod as a ZIP to give to others, in `Mods packed` beside the folder of the mods.
