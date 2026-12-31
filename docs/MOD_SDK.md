@@ -43,6 +43,8 @@ cargo run --release --features tool --manifest-path l10n/Cargo.toml -- extract <
 Put a file where the game has it. An archive (`.AMB`, `.CSB`, `.CPK`) is a folder. Textures, models, animations, effects and sounds can be the PC
 version's or the console's; [MODS.md](MODS.md) has the list of formats.
 
+With a script, a patch or another level the results of the player are not sent to the online rankings; with only textures, models and sounds they are.
+
 `CONSOLE/` is for everything else: levels, collision, object placement, menus, texts. A file there replaces the game's without being looked at. It can be a file
 inside an archive or a whole archive. A wrong one can stop the game.
 

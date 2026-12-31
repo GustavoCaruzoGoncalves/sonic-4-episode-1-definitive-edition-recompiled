@@ -72,6 +72,13 @@ pub fn game_starts(record: &InstalledGameRecord, config: &LauncherConfig, user_d
     quiet(Duration::from_millis(1500))
 }
 
+/// Something that is only known once the game is prepared: its trophies are not ranked.
+pub fn casual(why: &'static str) {
+    if let Some(play) = PLAY.lock().ok().as_mut().and_then(|p| p.as_mut()) {
+        play.casual.get_or_insert(why);
+    }
+}
+
 /// Whether the launcher shows the messages. It says so right after the connection, so a
 /// program that starts the game at once gives it a moment.
 pub fn quiet(wait: Duration) -> bool {

@@ -109,7 +109,7 @@ fn what_else_a_mod_can_bring() {
     none.extend(b"(c)CRI\x80\x01\0\x0e");
     put(m.join("SOUND/SND_FX/Synth/S4FX/S4FX017a_S2_3441_44_aif/Intro.adx"), &none);
     let (extras, report) = mods::build(&path, &[m]).unwrap();
-    assert_eq!((report.used["Mod"], report.skipped.len()), (4, 0), "{}", report.text());
+    assert_eq!((report.used["Mod"], report.skipped.len(), report.plays), (4, 0, false), "{}", report.text());
     let new_file = |n: &str| extras.files.iter().find(|f| f.0 == n).map(|f| match &f.1 { Content::Bytes(b) => b.clone(), _ => panic!() }).unwrap();
     let b = new_file("G_COM/PLY/SON_TEX.AMB");
     let l = amb::walk(&b).unwrap();
@@ -241,5 +241,40 @@ fn a_picture_stands_for_the_texture_with_its_name() {
     assert_eq!(made(&[b.clone(), a.clone()]), dds);
     assert!(sonic4_l10n::sdk::check(&a, Some(&path)).unwrap().is_empty());
     assert_eq!(sonic4_l10n::sdk::check(&c, Some(&path)).unwrap().len(), 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Looks and sounds leave the results comparable; levels and scripts do not.
+#[test]
+fn only_mods_that_change_the_play_say_so() {
+    let Some(path) = cpk() else { return };
+    let dir = std::env::temp_dir().join(format!("s4-plays-{}", std::process::id()));
+    let looks = ["DDS", "CNO", "CNM", "CNV", "AMA", "AME", "TXB", "ADX", "AAX", "CSB", "VSH", "PSH"];
+    let other = |n: &str| !looks.iter().any(|x| n.to_ascii_uppercase().ends_with(&format!(".{x}")));
+    let mut game = Cpk::open(&path).unwrap();
+    let levels: Vec<usize> = (0..game.entries.len()).filter(|&i| game.entries[i].path.starts_with("G_ZONE1/MAP") && game.entries[i].path.ends_with(".AMB")).collect();
+    let (name, amb, at) = levels.into_iter().find_map(|i| {
+        let b = game.read(i).unwrap();
+        let at = amb::walk(&b).ok()?.iter().position(|l| other(&l.name) && l.len > 16)?;
+        Some((game.entries[i].path.clone(), b, at))
+    }).unwrap();
+    let leaf = &amb::walk(&amb).unwrap()[at];
+    let mut changed = amb.clone();
+    changed[leaf.start + leaf.len - 1] ^= 1;
+    let plays = |m: &std::path::Path| mods::build(&path, &[m.to_path_buf()]).unwrap().1.plays;
+    let (same, whole, part) = (dir.join("Same"), dir.join("Whole"), dir.join("Part"));
+    put(same.join("CONSOLE").join(&name), &amb);
+    put(whole.join("CONSOLE").join(&name), &changed);
+    put(part.join("CONSOLE").join(&name).join(leaf.name.replace('\\', "/")), &changed[leaf.start..leaf.start + leaf.len]);
+    assert_eq!((plays(&same), plays(&whole), plays(&part)), (false, true, true), "{name} {}", leaf.name);
+    let cache = dir.join("cache");
+    let told = |m: &std::path::Path| {
+        let ready = sonic4_l10n::prepare_mods(&path, "en", &cache, Default::default(), &[m.to_path_buf()]).unwrap();
+        ready.env.iter().any(|(k, _)| *k == sonic4_l10n::MODS_PLAY)
+    };
+    let script = dir.join("Script");
+    sonic4_l10n::sdk::create(&script, "Script", "").unwrap();
+    // The second time from what the first one left.
+    assert_eq!([told(&whole), told(&whole), told(&same), told(&script)], [true, true, false, true]);
     std::fs::remove_dir_all(&dir).unwrap();
 }

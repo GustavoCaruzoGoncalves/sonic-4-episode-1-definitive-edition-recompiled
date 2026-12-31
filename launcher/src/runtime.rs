@@ -127,6 +127,9 @@ pub(crate) fn game_language(
                 if beta.is_some() {
                     ready.env.push((crate::beta_levels::VARIABLE, "1".into()));
                 }
+                if ready.env.iter().any(|(k, _)| *k == sonic4_l10n::MODS_PLAY) {
+                    crate::recomp_channel::casual("mods");
+                }
                 return (ready.env, failed);
             }
             Err(err) => {

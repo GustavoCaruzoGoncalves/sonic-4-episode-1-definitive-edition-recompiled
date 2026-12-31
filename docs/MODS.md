@@ -61,6 +61,9 @@ Only standard ADX is taken: 4 bits, one or two channels, up to 48000 Hz, not enc
    only its table and the new songs are written, not the other 100 MB.
 4. The runtime lays the patch over `data.cpk` while the game reads it (`s4_l10n_overlay.h`).
 
+Results: mods that only change what is seen and heard leave the online rankings as they are. With scripts, patches of memory, or other files (levels,
+collision, objects), the launcher sets `SONIC4_MODS_PLAY`: no result of that session is sent, and RecompLauncher is told that its trophies are casual.
+
 Memory: a PlayStation 3 has no room for larger textures. The game loads its files into one heap of 128 MB and has 249 MB of video memory. When a mod has
 larger textures, and only then, the launcher sets `SONIC4_HEAP_MB=192` and `SONIC4_VIDEO_MB=480` (`LARGE_MEMORY` in `l10n/src/lib.rs`).
 `runtime/common/mods/guest_memory.cpp` asks for the larger heap, and `ps3_extra_memory` in `cellGcmSys.c` grows the video memory over the place of the

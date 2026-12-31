@@ -63,7 +63,7 @@ fn runtime_font(lang: &str) -> &'static [u8] {
 
 /// Every variable `prepare` may set. A caller that reuses an environment must
 /// drop these first, so that nothing left over overrides the user's choice.
-pub const ENVIRONMENT: [&str; 8] = [
+pub const ENVIRONMENT: [&str; 9] = [
     "SONIC4_LANG",
     "PS3_LANG",
     "SONIC4_L10N_PATCH",
@@ -72,6 +72,7 @@ pub const ENVIRONMENT: [&str; 8] = [
     LARGE_MEMORY[0].0,
     LARGE_MEMORY[1].0,
     "SONIC4_MODS_RUN",
+    MODS_PLAY,
 ];
 
 /// Main and video memory for mods with larger textures, in MB. The game gives itself
@@ -132,6 +133,8 @@ pub fn prepare_with(cpk: &Path, lang: &str, cache: &Path, extras: overlay::Extra
     prepare_mods(cpk, lang, cache, extras, &[])
 }
 
+/// Set when the mods change more than looks and sounds: no result goes to the rankings.
+pub const MODS_PLAY: &str = "SONIC4_MODS_PLAY";
 /// What `mods::build` said about the mods of the overlay in `cache`.
 pub const MODS_REPORT: &str = "mods.report";
 /// The scripts of the mods, for the runtime (`sdk::run_file`).
@@ -147,6 +150,7 @@ pub fn prepare_mods(cpk: &Path, lang: &str, cache: &Path, mut extras: overlay::E
     let _ = fs::remove_file(cache.join(format!("{MODS_RUN}.log")));
     match sdk::run_file(mods)? {
         Some(text) => {
+            env.push((MODS_PLAY, "1".into()));
             write_if_changed(&run, text.as_bytes())?;
             env.push(("SONIC4_MODS_RUN", text_path(&run)));
         }
@@ -187,8 +191,12 @@ pub fn prepare_mods(cpk: &Path, lang: &str, cache: &Path, mut extras: overlay::E
         }
         env.push(("SONIC4_L10N_PATCH", text_path(&patch)));
         let told = fs::read_to_string(cache.join(MODS_REPORT)).unwrap_or_default();
-        if !mods.is_empty() && mods::Report::parse(&told).larger {
+        let told = if mods.is_empty() { mods::Report::default() } else { mods::Report::parse(&told) };
+        if told.larger {
             env.extend(LARGE_MEMORY.map(|(k, v)| (k, v.to_string())));
+        }
+        if told.plays && !env.iter().any(|(k, _)| *k == MODS_PLAY) {
+            env.push((MODS_PLAY, "1".into()));
         }
     }
     Ok(Prepared { env, note })

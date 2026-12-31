@@ -98,6 +98,9 @@ pub struct Report {
     pub larger: bool,
     /// Textures made smaller to fit in that memory too, by mod folder.
     pub reduced: BTreeMap<String, usize>,
+    /// Whether something else than looks and sounds changes: levels, collision, objects.
+    /// The results are not comparable then.
+    pub plays: bool,
 }
 
 /// Room for a texture, as a multiple of the one it replaces: twice as wide and high.
@@ -110,7 +113,7 @@ impl Report {
         let used = self.used.iter().map(|(m, n)| format!("used\t{m}\t{n}\n"));
         let left = self.skipped.iter().flat_map(|(m, l)| l.iter().map(move |(p, w)| format!("{w:?}\t{m}\t{p}\n")));
         let less = self.reduced.iter().map(|(m, n)| format!("reduced\t{m}\t{n}\n"));
-        used.chain(left).chain(less).chain(self.larger.then(|| "larger\t\t\n".into())).collect()
+        used.chain(left).chain(less).chain(self.larger.then(|| "larger\t\t\n".into())).chain(self.plays.then(|| "plays\t\t\n".into())).collect()
     }
 
     pub fn parse(text: &str) -> Report {
@@ -125,6 +128,10 @@ impl Report {
                 }
                 "larger" => {
                     r.larger = true;
+                    continue;
+                }
+                "plays" => {
+                    r.plays = true;
                     continue;
                 }
                 "reduced" => {
@@ -161,6 +168,23 @@ struct Change {
 
 /// A folder of a mod whose files go into the game as they are, whatever they are.
 pub(crate) const AS_IS: &str = "CONSOLE/";
+
+/// Files that only change what is seen and heard.
+fn only_looks(ext: &str) -> bool {
+    matches!(ext, "DDS" | "PNG" | "JPG" | "JPEG" | "CNO" | "CNM" | "CNV" | "AMA" | "AME" | "TXB" | "ADX" | "AAX" | "CSB" | "VSH" | "PSH")
+}
+
+/// Whether `new` in the place of `old` changes more than that. Both can be archives.
+fn changes_play(name: &str, old: &[u8], new: &[u8]) -> bool {
+    if !old.starts_with(b"#AMB") {
+        return !only_looks(&extension(name)) && old != new;
+    }
+    let rest = |b: &[u8]| -> Option<BTreeMap<String, Vec<u8>>> {
+        let leaves = amb::walk(b).ok()?;
+        Some(leaves.iter().filter(|l| !only_looks(&extension(&l.name))).map(|l| (key(&l.name), b[l.start..l.start + l.len].to_vec())).collect())
+    };
+    rest(new).is_none_or(|n| rest(old) != Some(n))
+}
 
 fn as_is(path: &str) -> Option<&str> {
     path.get(..AS_IS.len()).filter(|p| p.eq_ignore_ascii_case(AS_IS)).map(|_| &path[AS_IS.len()..])
@@ -487,6 +511,7 @@ impl Build<'_> {
             };
             let data = match if let Some(new) = colours { new } else if as_is(&c.path).is_some() { Ok(c.load()?) } else { converted(&ext, c.load()?, before) } {
                 Ok(d) if as_is(&c.path).is_some() => {
+                    self.report.plays |= changes_play(&want, before, &d);
                     self.used(&c);
                     self.report.larger |= d.len() > before.len() + before.len() / 8;
                     new.insert(at, d);
@@ -508,6 +533,7 @@ impl Build<'_> {
                 READY.fetch_sub(1, Relaxed);
                 large.push((at, data, most));
             } else if data != before {
+                self.report.plays |= changes_play(&want, before, &data);
                 new.insert(at, data);
             }
         }
@@ -768,6 +794,9 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
             }
             None => None,
         };
+        if let Some(m) = &mine {
+            b.report.plays |= changes_play(&name, &b.cpk.read(i)?, m);
+        }
         b.report.larger |= mine.as_ref().is_some_and(|m| m.len() as u64 > b.cpk.entries[i].extract * 9 / 8);
         if let Some(m) = mine.as_ref().filter(|m| extension(&name) == "CSB" || !m.starts_with(b"#AMB")) {
             list.iter().for_each(|(_, c)| b.skip(c, Why::Format));
