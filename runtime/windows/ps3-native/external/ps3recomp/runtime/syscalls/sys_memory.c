@@ -105,6 +105,11 @@ static int memory_output_valid(uint64_t address, uint32_t size) {
     return 1;
 #endif
 }
+void sys_memory_add_user_total(uint32_t bytes)
+{
+    bump_lock(); s_root_budget.total_size += bytes; bump_unlock();
+}
+
 static void write_be32(uint32_t addr, uint32_t val)
 {
     uint8_t bytes[4] = {(uint8_t)(val >> 24), (uint8_t)(val >> 16), (uint8_t)(val >> 8), (uint8_t)val};

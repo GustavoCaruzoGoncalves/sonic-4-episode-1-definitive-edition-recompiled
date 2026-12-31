@@ -744,7 +744,7 @@ static void cellFsRead(ppu_context* ctx)
         size_t read = fread(chunk, 1, length, stream);
         if (sound_pos >= 0) {
             const size_t seen = s4_overlay_read(g_fd_path[descriptor], sound_pos + (int64_t)total, chunk, read, length);
-            if (seen > read) { read = seen; FS_SEEK64(stream, sound_pos + (int64_t)(total + read), SEEK_SET); }
+            if (seen > read) { read = seen; FS_SEEK64(stream, sound_pos + (int64_t)(total + read), SEEK_SET); clearerr(stream); }   /* past the end of the file is an error on the Switch, for the seek too */
         }
         if (read) ppu_write_coherent((uint32_t)(buffer + total), chunk, (uint32_t)read);
         total += read;
@@ -774,7 +774,7 @@ static void cellFsRead(ppu_context* ctx)
     size_t n = fread(vm_base + buf, 1, (size_t)nbytes, f);   /* raw bytes, no swap */
     if (fd >= 0 && fd < FS_MAX) {
         const size_t seen = s4_overlay_read(g_fd_path[fd], fpos_before, vm_base + buf, n, (size_t)nbytes);
-        if (seen > n) { n = seen; FS_SEEK64(f, (int64_t)fpos_before + (int64_t)n, SEEK_SET); }
+        if (seen > n) { n = seen; FS_SEEK64(f, (int64_t)fpos_before + (int64_t)n, SEEK_SET); clearerr(f); }
     }
     vm_note_write_check(n < (size_t)nbytes && ferror(f) && errno == EFAULT, "cellFsRead");
     /* PS3_FSLOG_EOF=<fd>,<bytes>: report end-of-file past <bytes> on one descriptor.

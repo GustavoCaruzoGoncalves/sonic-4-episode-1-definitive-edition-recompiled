@@ -564,7 +564,7 @@ static void cellFsRead(ppu_context* ctx)
     size_t n = fread(vm_base + buf, 1, (size_t)nbytes, f);   /* raw bytes, no swap */
     if (fd >= 0 && fd < FS_MAX) {
         const size_t seen = s4_overlay_read(g_fd_path[fd], fpos_before, vm_base + buf, n, (size_t)nbytes);
-        if (seen > n) { n = seen; FS_SEEK64(f, (int64_t)fpos_before + (int64_t)n, SEEK_SET); }
+        if (seen > n) { n = seen; FS_SEEK64(f, (int64_t)fpos_before + (int64_t)n, SEEK_SET); clearerr(f); }
     }
     vm_note_write_check(n < (size_t)nbytes && ferror(f) && errno == EFAULT, "cellFsRead");
     /* PS3_FSLOG_EOF=<fd>,<bytes>: report end-of-file past <bytes> on one descriptor.

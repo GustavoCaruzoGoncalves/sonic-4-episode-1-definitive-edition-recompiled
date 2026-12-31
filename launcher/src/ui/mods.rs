@@ -108,6 +108,9 @@ fn one(ui: &mut Ui, i: usize, on: usize, item: &mut Item, report: &Report) -> Op
         if let Some(n) = report.used.get(&info.folder) {
             ui.label(small(tf("mods.used", &[("n", &n.to_string())])));
         }
+        if let Some(n) = report.reduced.get(&info.folder) {
+            ui.label(small(tf("mods.reduced", &[("n", &n.to_string())])));
+        }
         let left = report.skipped.get(&info.folder).map_or(&[][..], |l| l);
         for (why, key) in [(Why::PcOnly, "mods.pc_only"), (Why::Unknown, "mods.unknown"), (Why::Format, "mods.format")] {
             let n = left.iter().filter(|(_, w)| *w == why).count();

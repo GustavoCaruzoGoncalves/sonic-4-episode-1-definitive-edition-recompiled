@@ -46,7 +46,14 @@ extern "C" {
 #define VM_RSX_SIZE         0x10000000u      /* 256 MB RSX */
 #define VM_SPU_BASE         0x30000000u
 #define VM_SPU_WINDOW_SIZE  0x00040000u      /* 256 KB per SPU LS */
-#define VM_STACK_BASE       0xD0000000u
+/* 0xD0000000, unless a title is given more video memory than the console has: that
+ * grows into there (ps3_extra_memory). Set before any guest memory is used. */
+#ifdef __cplusplus
+extern "C" uint32_t ppu_stack_base;
+#else
+extern uint32_t ppu_stack_base;
+#endif
+#define VM_STACK_BASE       ppu_stack_base
 #define VM_STACK_REGION     0x10000000u      /* 256 MB stack region */
 
 #define VM_PPU_STACK_SIZE   0x00100000u      /* 1 MB default PPU stack */

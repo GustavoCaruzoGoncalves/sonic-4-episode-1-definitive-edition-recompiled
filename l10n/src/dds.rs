@@ -93,6 +93,166 @@ pub fn decode(d: &[u8]) -> Result<Image, String> {
     Ok(out)
 }
 
+/// The same picture in at most `most` bytes: without its smaller copies, starting at
+/// one of them, compressed if it was not, or made smaller. For files that passed
+/// `playable`.
+pub fn fit(d: Vec<u8>, most: usize) -> Vec<u8> {
+    if d.len() <= most {
+        return d;
+    }
+    let (h, w, mips) = (le(&d, 12), le(&d, 16), le(&d, 28).max(1));
+    if le(&d, 80) & 4 != 0 {
+        let block = if &d[84..88] == b"DXT1" { 8 } else { 16 };
+        let size = |m: usize| (w >> m).max(1).div_ceil(4) * (h >> m).max(1).div_ceil(4) * block;
+        let mut at = 128;
+        for m in 0..mips {
+            let rest: usize = (m..mips).map(size).sum();
+            let keep = if 128 + rest <= most { mips - m } else { 1 };
+            if 128 + size(m) <= most {
+                let len = if keep == 1 { size(m) } else { rest };
+                let mut out = d[..128].to_vec();
+                for (o, v) in [(12, (h >> m).max(1)), (16, (w >> m).max(1)), (20, size(m)), (28, keep)] {
+                    out[o..o + 4].copy_from_slice(&(v as u32).to_le_bytes());
+                }
+                if keep == 1 {
+                    out[10] &= !2; // DDSD_MIPMAPCOUNT, DDSCAPS_MIPMAP and DDSCAPS_COMPLEX
+                    out[110] &= !0x40;
+                    out[108] &= !8;
+                }
+                out.extend_from_slice(&d[at..at + len]);
+                return out;
+            }
+            at += size(m);
+        }
+    }
+    let Some(mut img) = pixels(&d, w, h) else { return d };
+    drop(d);
+    let clear = img.px.iter().any(|p| p[3] < 255);
+    let size = |i: &Image| i.w.div_ceil(4) * i.h.div_ceil(4) * if clear { 16 } else { 8 };
+    while 128 + size(&img) > most && img.w.min(img.h) > 4 {
+        img = half(&img);
+    }
+    let all = compressed(&img, mips);
+    if all.len() <= most || mips == 1 { all } else { compressed(&img, 1) }
+}
+
+/// The largest picture of a file that passed `playable`, whatever its format.
+fn pixels(d: &[u8], w: usize, h: usize) -> Option<Image> {
+    let mut out = Image::new(w, h);
+    let p = &d[128..];
+    let code = &d[84..88];
+    if le(d, 80) & 4 == 0 {
+        let step = le(d, 88) / 8;
+        let masks = [92, 96, 100, 104].map(|o| le(d, o) as u32);
+        for (o, c) in out.px.iter_mut().zip(p.chunks_exact(step)) {
+            let v = c.iter().rev().fold(0u32, |v, &x| v << 8 | x as u32);
+            // Whole bytes only, as every tool writes them; no alpha mask means opaque.
+            *o = masks.map(|m| if m == 0 { 0 } else { ((v & m) >> m.trailing_zeros()) as u8 });
+            if masks[3] == 0 {
+                o[3] = 255;
+            }
+        }
+        return Some(out);
+    }
+    let (size, bw) = (if code == b"DXT1" { 8 } else { 16 }, w.div_ceil(4));
+    for (n, b) in p.chunks_exact(size).take(bw * h.div_ceil(4)).enumerate() {
+        let px = match code {
+            b"DXT1" => decode_dxt1(b),
+            b"DXT3" => {
+                let mut px = decode_block(b);
+                px.iter_mut().enumerate().for_each(|(i, v)| v[3] = (b[i / 2] >> (4 * (i % 2)) & 15) * 17);
+                px
+            }
+            b"DXT5" => decode_block(b),
+            _ => return None,
+        };
+        for (k, v) in px.iter().enumerate() {
+            let (x, y) = (n % bw * 4 + k % 4, n / bw * 4 + k / 4);
+            if x < w && y < h {
+                out.px[y * w + x] = *v;
+            }
+        }
+    }
+    Some(out)
+}
+
+fn decode_dxt1(b: &[u8]) -> [[u8; 4]; 16] {
+    let (c0, c1) = (u16::from_le_bytes([b[0], b[1]]), u16::from_le_bytes([b[2], b[3]]));
+    let mut c = colors(c0, c1).map(|c| [c[0] as u8, c[1] as u8, c[2] as u8, 255]);
+    if c0 <= c1 {
+        let (x, y) = (rgb(c0), rgb(c1));
+        c[2] = [0, 1, 2, 3].map(|i| if i < 3 { ((x[i] + y[i]) / 2) as u8 } else { 255 });
+        c[3] = [0; 4];
+    }
+    let idx = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+    std::array::from_fn(|i| c[(idx >> (2 * i) & 3) as usize])
+}
+
+/// Every pixel the mean of four, transparent ones without their colour.
+fn half(img: &Image) -> Image {
+    let mut out = Image::new((img.w / 2).max(1), (img.h / 2).max(1));
+    for y in 0..out.h {
+        for x in 0..out.w {
+            let four = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                .map(|(i, j)| img.get((2 * x + i).min(img.w - 1), (2 * y + j).min(img.h - 1)).map(|v| v as u32));
+            let alpha: u32 = four.iter().map(|p| p[3]).sum();
+            let mean = |c: usize| match alpha {
+                0 => four.iter().map(|p| p[c]).sum::<u32>() / 4,
+                _ => (four.iter().map(|p| p[c] * p[3]).sum::<u32>() + alpha / 2) / alpha,
+            };
+            out.px[y * out.w + x] = [mean(0) as u8, mean(1) as u8, mean(2) as u8, ((alpha + 2) / 4) as u8];
+        }
+    }
+    out
+}
+
+/// A DXT1 file, or DXT5 if anything in the picture is transparent.
+fn compressed(img: &Image, mips: usize) -> Vec<u8> {
+    let clear = img.px.iter().any(|p| p[3] < 255);
+    let size = if clear { 16 } else { 8 };
+    let levels = mips.min(img.w.max(img.h).ilog2() as usize + 1);
+    let mut d = vec![0u8; 128];
+    let mut put = |o: usize, v: usize| d[o..o + 4].copy_from_slice(&(v as u32).to_le_bytes());
+    put(4, 124);
+    put(8, 0x8_1007 | if levels > 1 { 0x2_0000 } else { 0 });
+    put(12, img.h);
+    put(16, img.w);
+    put(20, img.w.div_ceil(4) * img.h.div_ceil(4) * size);
+    put(28, levels);
+    put(76, 32);
+    put(80, 4);
+    put(108, 0x1000 | if levels > 1 { 0x40_0008 } else { 0 });
+    d[..4].copy_from_slice(b"DDS ");
+    d[84..88].copy_from_slice(if clear { b"DXT5" } else { b"DXT1" });
+    let mut level = None;
+    for m in 0..levels {
+        if m > 0 {
+            level = Some(half(level.as_ref().unwrap_or(img)));
+        }
+        let img = level.as_ref().unwrap_or(img);
+        for n in 0..img.w.div_ceil(4) * img.h.div_ceil(4) {
+            let bw = img.w.div_ceil(4);
+            let px = std::array::from_fn(|k| {
+                img.get((n % bw * 4 + k % 4).min(img.w - 1), (n / bw * 4 + k / 4).min(img.h - 1))
+            });
+            let mut b = encode_block(&px);
+            if !clear {
+                // The order of the two colours means something here: larger first is
+                // the mode with four of them.
+                let (c0, c1) = (u16::from_le_bytes([b[8], b[9]]), u16::from_le_bytes([b[10], b[11]]));
+                if c0 < c1 {
+                    b[8..12].rotate_left(2);
+                    b[12..16].iter_mut().for_each(|x| *x ^= 0x55);
+                } else if c0 == c1 {
+                    b[12..16].fill(0);
+                }
+            }
+            d.extend_from_slice(&b[16 - size..]);
+        }
+    }
+    d
+}
+
 /// Replaces the pixels, keeping the header and therefore size and format.
 pub fn encode_into(d: &mut [u8], img: &Image) -> Result<(), String> {
     let i = info(d)?;
@@ -263,5 +423,48 @@ mod tests {
                 (0..3).for_each(|c| assert!((a[c] as i32 - b[c] as i32).abs() < 40));
             }
         }
+    }
+
+    #[test]
+    fn a_texture_is_made_to_fit() {
+        let mut img = Image::new(64, 32);
+        for (i, p) in img.px.iter_mut().enumerate() {
+            *p = [(i % 64 * 4) as u8, (i / 64 * 8) as u8, 90, 255];
+        }
+        let near = |a: &Image, b: &Image| {
+            let far = |(p, q): (&[u8; 4], &[u8; 4])| (0..4).any(|c| p[c].abs_diff(q[c]) > 24);
+            assert_eq!((a.w, a.h), (b.w, b.h));
+            assert_eq!(a.px.iter().zip(&b.px).filter(|&v| far(v)).count(), 0);
+        };
+        // Uncompressed, the way image programs write it.
+        let mut raw = compressed(&img, 1);
+        raw.truncate(128);
+        raw[80..108].fill(0);
+        raw[80] = 0x41;
+        raw[88] = 32;
+        for (o, m) in [(92, 0xff_0000u32), (96, 0xff00), (100, 0xff), (104, 0xff00_0000)] {
+            raw[o..o + 4].copy_from_slice(&m.to_le_bytes());
+        }
+        img.px.iter().for_each(|p| raw.extend([p[2], p[1], p[0], p[3]]));
+        assert!(playable(&raw));
+        assert_eq!(fit(raw.clone(), raw.len()), raw);
+
+        let same = fit(raw.clone(), 128 + 64 * 32 / 2);
+        assert!(playable(&same) && &same[84..88] == b"DXT1");
+        near(&pixels(&same, 64, 32).unwrap(), &img);
+
+        let small = fit(raw.clone(), 128 + 64 * 32 / 2 - 1);
+        assert!(playable(&small) && small.len() == 128 + 32 * 16 / 2);
+        near(&pixels(&small, 32, 16).unwrap(), &half(&img));
+
+        // Transparency and smaller copies are kept.
+        img.px[..64 * 16].iter_mut().for_each(|p| p[3] = 0);
+        let clear = compressed(&img, 4);
+        assert!(playable(&clear) && &clear[84..88] == b"DXT5" && le(&clear, 28) == 4);
+        let less = fit(clear.clone(), clear.len() / 2);
+        assert!(playable(&less) && le(&less, 16) == 32 && le(&less, 28) == 3);
+        assert_eq!(pixels(&less, 32, 16).unwrap().px[0][3], 0);
+        let one = fit(clear.clone(), clear.len() - 1);
+        assert!(playable(&one) && le(&one, 16) == 64 && le(&one, 28) == 1 && one.len() == 128 + 64 * 32);
     }
 }

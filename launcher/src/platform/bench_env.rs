@@ -75,6 +75,8 @@ const MANAGED: &[&str] = &[
     "SONIC4_L10N_PATCH",
     "SONIC4_L10N_TEXT",
     "SONIC4_FONT",
+    "SONIC4_HEAP_MB",
+    "SONIC4_VIDEO_MB",
     "SONIC4_CONFIG_FILE",
     crate::game_menu::KEY,
 ];

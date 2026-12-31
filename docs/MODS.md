@@ -22,6 +22,12 @@ After a start, the page says how many files of each mod are in use and how many 
 | `.dll`, `.exe` and patches of the PC program | left out |
 | Files with a name that this version of the game does not have | left out |
 
+Textures can be up to twice as wide and high as the game's own. Larger ones are compressed or made smaller when the game starts, so a "4x" pack works
+but shows as 2x; the page says how many. The first start after a change takes longer with such a pack.
+
+Larger textures also need more RAM. On a phone with 4 GB it gets tight: Android closes other apps, and the picture can stutter for a moment while a
+stage loads. If the game is closed by the system, turn that mod off or use one with smaller textures.
+
 A mod that replaces a model together with its textures can look wrong, because the new textures are then on the old model.
 
 ## The format
@@ -45,6 +51,11 @@ Only standard ADX is taken: 4 bits, one or two channels, up to 48000 Hz, not enc
 3. `l10n/src/overlay.rs` writes them after the end of `data.cpk` in the patch file of the language. The songs are in an archive inside that one;
    only its table and the new songs are written, not the other 100 MB.
 4. The runtime lays the patch over `data.cpk` while the game reads it (`s4_l10n_overlay.h`).
+
+Memory: a PlayStation 3 has no room for larger textures. The game loads its files into one heap of 128 MB and has 249 MB of video memory. When a mod has
+larger textures, and only then, the launcher sets `SONIC4_HEAP_MB=192` and `SONIC4_VIDEO_MB=480` (`LARGE_MEMORY` in `l10n/src/lib.rs`).
+`runtime/common/mods/guest_memory.cpp` asks for the larger heap, and `ps3_extra_memory` in `cellGcmSys.c` grows the video memory over the place of the
+thread stacks, which move to 0x90000000. All textures of a zone at twice the size (4 times the bytes, `ROOM` in `l10n/src/mods.rs`) need about 440 MB.
 
 The patch is made again only when a mod, its order, the language or the game changes. Textures with translated words are drawn by the launcher in
 some languages; one that a mod replaces stays as the mod has it. If the patch cannot be made, the game starts without mods and the launcher says why.

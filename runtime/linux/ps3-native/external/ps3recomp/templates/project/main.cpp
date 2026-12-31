@@ -320,8 +320,11 @@ static LONG WINAPI vm_commit_veh(EXCEPTION_POINTERS* ep)
 }
 #endif
 
+extern "C" void ps3_extra_memory(uint32_t local_bytes);     /* cellGcmSys.c */
 static bool alloc_guest_vm(void)
 {
+    /* Room for the larger textures of mods (docs/MODS.md). */
+    if (const char* mb = getenv("SONIC4_VIDEO_MB")) ps3_extra_memory((uint32_t)atoi(mb) << 20);
 #ifdef _WIN32
     AddVectoredExceptionHandler(1, vm_commit_veh);
     vm_base = (uint8_t*)VirtualAlloc(NULL, VM_SIZE, MEM_RESERVE, PAGE_READWRITE);

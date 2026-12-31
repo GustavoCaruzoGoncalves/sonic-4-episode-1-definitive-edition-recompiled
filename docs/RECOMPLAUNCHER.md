@@ -139,7 +139,7 @@ folder, and only to RecompLauncher.
 
 - Only the EU edition is supported.
 - There is no verified Redump CRC list, so the JSON does not declare `dumps`.
-- Mods are not supported.
+- Models, animations and programs of PC mods are left out; see [MODS.md](MODS.md).
 - Store listing changes for filenames, Linux and the Easy Setup ticks
   depend on RecompLauncher review after the matching release is published.
 - Easy Setup, launcher settings and save backups appear for players only after

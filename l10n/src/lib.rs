@@ -60,8 +60,19 @@ fn runtime_font(lang: &str) -> &'static [u8] {
 
 /// Every variable `prepare` may set. A caller that reuses an environment must
 /// drop these first, so that nothing left over overrides the user's choice.
-pub const ENVIRONMENT: [&str; 5] =
-    ["SONIC4_LANG", "PS3_LANG", "SONIC4_L10N_PATCH", "SONIC4_L10N_TEXT", "SONIC4_FONT"];
+pub const ENVIRONMENT: [&str; 7] = [
+    "SONIC4_LANG",
+    "PS3_LANG",
+    "SONIC4_L10N_PATCH",
+    "SONIC4_L10N_TEXT",
+    "SONIC4_FONT",
+    LARGE_MEMORY[0].0,
+    LARGE_MEMORY[1].0,
+];
+
+/// Main and video memory for mods with larger textures, in MB. The game gives itself
+/// 128 of one and the console has 249 of the other.
+pub const LARGE_MEMORY: [(&str, &str); 2] = [("SONIC4_HEAP_MB", "192"), ("SONIC4_VIDEO_MB", "480")];
 
 pub struct Prepared {
     pub env: Vec<(&'static str, String)>,
@@ -160,6 +171,10 @@ pub fn prepare_mods(cpk: &Path, lang: &str, cache: &Path, mut extras: overlay::E
             }
         }
         env.push(("SONIC4_L10N_PATCH", text_path(&patch)));
+        let told = fs::read_to_string(cache.join(MODS_REPORT)).unwrap_or_default();
+        if !mods.is_empty() && mods::Report::parse(&told).larger {
+            env.extend(LARGE_MEMORY.map(|(k, v)| (k, v.to_string())));
+        }
     }
     Ok(Prepared { env, note })
 }

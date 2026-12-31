@@ -242,9 +242,14 @@ static inline u32 rsx_dsp_resolve_vertex_index(u32 index, u32 base_index)
  * Resistance: Fall of Man relies on the wrap: its world lighting stream sits
  * at base + offset = 0x1Fxxxxxx, which is local 0x0Fxxxxxx. The element
  * offset (index * stride) is added after the mask. */
+#ifdef __cplusplus
+extern "C" u32 rsx_vertex_offset_mask;
+#else
+extern u32 rsx_vertex_offset_mask;      /* one bit more with ps3_extra_memory */
+#endif
 static inline u32 rsx_dsp_resolve_vertex_offset(u32 base_offset, u32 array_offset)
 {
-    return (base_offset + array_offset) & 0x0FFFFFFFu;
+    return (base_offset + array_offset) & rsx_vertex_offset_mask;
 }
 
 /* Index array state (IDXBUF_OFFSET / IDXBUF_FORMAT) */

@@ -1279,6 +1279,7 @@
   "mods.pc_only": "Esclusi, solo per la versione PC: {n}",
   "mods.unknown": "Esclusi, non presenti in questa versione del gioco: {n}",
   "mods.format": "Esclusi, danneggiati o in un altro formato: {n}",
+  "mods.reduced": "Texture ridotte per entrare in memoria: {n}",
   "mods.failed": "Impossibile preparare le mod, quindi il gioco parte senza: {err}",
   "recomp.title": "Opzioni Recomp",
   "recomp.help": "Immagine, prestazioni, audio, comandi e tutto ciò che questa versione aggiunge al gioco.",

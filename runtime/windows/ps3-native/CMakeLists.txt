@@ -74,6 +74,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/abilities/Abilities.cmake")
 sonic4_abilities(ps3recomp_runtime)
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/beta_levels/BetaLevels.cmake")
 sonic4_beta_levels(ps3recomp_runtime)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/mods/Mods.cmake")
 sonic4_abilities_tests()
 # Results and rankings on the project's server, likewise shared.
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/online/Online.cmake")

@@ -67,6 +67,9 @@ pub fn hosted_by_recomplauncher() -> bool {
     }
 }
 
+#[cfg(target_os = "android")]
+pub use android::recomplauncher_session;
+
 /// What the user is being asked to choose. The answer comes back as a [`PickEvent`],
 /// immediately on the desktop and after the system picker closes on Android.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

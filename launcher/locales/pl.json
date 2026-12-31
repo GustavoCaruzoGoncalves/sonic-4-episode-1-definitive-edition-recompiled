@@ -1279,6 +1279,7 @@
   "mods.pc_only": "Pominięte, tylko do wersji PC: {n}",
   "mods.unknown": "Pominięte, nie ma ich w tej wersji gry: {n}",
   "mods.format": "Pominięte, uszkodzone lub w innym formacie: {n}",
+  "mods.reduced": "Tekstury zmniejszone, aby zmieściły się w pamięci: {n}",
   "mods.failed": "Nie udało się przygotować modów, więc gra uruchamia się bez nich: {err}",
   "recomp.title": "Opcje Recomp",
   "recomp.help": "Obraz, wydajność, dźwięk, sterowanie i wszystko, co ta wersja dodaje do gry.",

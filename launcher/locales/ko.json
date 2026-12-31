@@ -1279,6 +1279,7 @@
   "mods.pc_only": "제외됨, PC 버전 전용: {n}",
   "mods.unknown": "제외됨, 이 버전의 게임에 없음: {n}",
   "mods.format": "제외됨, 손상되었거나 다른 형식: {n}",
+  "mods.reduced": "메모리에 맞게 축소한 텍스처: {n}",
   "mods.failed": "모드를 준비하지 못해 모드 없이 게임을 시작합니다: {err}",
   "recomp.title": "Recomp 설정",
   "recomp.help": "화면, 성능, 소리, 조작 등 이 버전이 게임에 더한 모든 설정입니다.",

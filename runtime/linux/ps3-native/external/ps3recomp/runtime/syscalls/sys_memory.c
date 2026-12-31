@@ -19,7 +19,9 @@ sys_mmapper_shared_info  g_sys_mmapper_shared[SYS_MMAPPER_SHARED_MAX];
 uint32_t g_sys_mem_bump_ptr = 0;
 
 /* Total user memory size (default 213 MB, after kernel reservation) */
-#define SYS_MEM_USER_TOTAL  (213 * 1024 * 1024)
+#define SYS_MEM_RETAIL_TOTAL (213 * 1024 * 1024)
+static uint32_t s_user_total = SYS_MEM_RETAIL_TOTAL;
+#define SYS_MEM_USER_TOTAL  s_user_total
 #define SYS_MEMORY_CONTAINER_DEFAULT 0xFFFFFFFFu   /* SYS_MEMORY_CONTAINER_ID_INVALID: the default container */
 
 /* LV2 user memory and mapper reservations occupy separate address domains.
@@ -55,6 +57,11 @@ static pthread_mutex_t s_bump_mtx = PTHREAD_MUTEX_INITIALIZER;
 static void bump_lock(void)   { pthread_mutex_lock(&s_bump_mtx); }
 static void bump_unlock(void) { pthread_mutex_unlock(&s_bump_mtx); }
 #endif
+
+void sys_memory_add_user_total(uint32_t bytes)
+{
+    bump_lock(); s_user_total += bytes; bump_unlock();
+}
 
 static void write_be32(uint32_t addr, uint32_t val)
 {

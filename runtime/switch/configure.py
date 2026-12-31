@@ -55,7 +55,7 @@ def keep_times():
 run = lambda *c: subprocess.run([sys.executable, *map(str, c)], check=True, stdout=subprocess.PIPE, text=True).stdout.split("\n")
 
 # Constant game speed and wide screens: copies of the few files that hold a hooked function.
-hooks = [a.common / f"{n}.cpp" for n in ("settings_menu/guest_hooks", "abilities/guest_hooks", "beta_levels/guest_hooks", *(("online/guest_hooks", "online/title_hooks") if a.online else ()))]
+hooks = [a.common / f"{n}.cpp" for n in ("settings_menu/guest_hooks", "abilities/guest_hooks", "beta_levels/guest_hooks", "mods/guest_memory", *(("online/guest_hooks", "online/title_hooks") if a.online else ()))]
 hooked = [Path(x) for x in run(a.common / "ultrawide/apply_guest_hooks.py", "--aot", a.ppu, "--out", gen / "hooks", *(x for h in hooks for x in ("--hooks", h))) if x]
 lifted = [f for f in hooked if f.name.startswith("ppu_recomp") and f.suffix == ".cpp"]
 assert any(f.parent == gen / "hooks" for f in lifted)
@@ -150,7 +150,7 @@ for stage in ("vert", "frag"):
 native = [a.tree / "src" / f"{n}.cpp" for n in "native_guard module_hooks native_lle native_cri_probe native_stop native_storage native_system_manager native_usb native_scheduler native_rsxaudio native_config native_input native_gpu_memory".split()]
 native = [patch_sources.patched(f, patch_sources.LLE, gen / "patched") if f.name == "native_lle.cpp" else f for f in native]
 if a.scheduler: native = [patch_sources.patched(f, patch_sources.SCHEDULER, gen / "patched") if f.name == "native_scheduler.cpp" else f for f in native]
-common = [f for f in tree(a.common, "ultrawide/*.c", "ultrawide/guest_hooks.cpp", "frame_timing/*.c", "frame_timing/guest_hooks.cpp", "perf_overlay/*.c", "quick_menu/*.c", "graphics_settings/*.c", "settings_menu/*.cpp", "abilities/*.c", "abilities/*.cpp", "beta_levels/*.c", "beta_levels/*.cpp", *(["online/*.c", "online/*.cpp"] if a.online else [])) if f.name not in ("perf_overlay_vk.c", "perf_metrics.c")]
+common = [f for f in tree(a.common, "ultrawide/*.c", "ultrawide/guest_hooks.cpp", "frame_timing/*.c", "frame_timing/guest_hooks.cpp", "perf_overlay/*.c", "quick_menu/*.c", "graphics_settings/*.c", "settings_menu/*.cpp", "abilities/*.c", "abilities/*.cpp", "beta_levels/*.c", "beta_levels/*.cpp", "mods/*.cpp", *(["online/*.c", "online/*.cpp"] if a.online else [])) if f.name not in ("perf_overlay_vk.c", "perf_metrics.c")]
 # A hook nobody calls builds without a word.
 unused = [f for f in common if f.suffix == ".cpp" and f.parent.name not in ("ultrawide", "frame_timing") and f not in hooks and "SONIC4_UW_HOOK(" in f.read_text()]
 assert not unused, f"hooks that are not applied: {unused}"

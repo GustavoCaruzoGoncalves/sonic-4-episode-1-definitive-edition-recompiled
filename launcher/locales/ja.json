@@ -1279,6 +1279,7 @@
   "mods.pc_only": "除外 (PC版専用): {n}",
   "mods.unknown": "除外 (このバージョンのゲームにない): {n}",
   "mods.format": "除外 (破損または別の形式): {n}",
+  "mods.reduced": "メモリに収まるよう縮小したテクスチャ: {n}",
   "mods.failed": "Modを準備できなかったため、Modなしでゲームを開始します: {err}",
   "recomp.title": "Recomp 設定",
   "recomp.help": "映像、動作、音、操作など、このバージョンでゲームに加わったものすべての設定です。",

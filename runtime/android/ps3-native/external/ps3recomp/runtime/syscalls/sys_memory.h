@@ -71,6 +71,8 @@ extern sys_mmapper_shared_info  g_sys_mmapper_shared[SYS_MMAPPER_SHARED_MAX];
 extern uint32_t                 g_sys_mem_bump_ptr;  /* bump allocator pointer */
 
 /* Syscall handlers */
+/* More user memory than the console has, for the heap of a game with mods. */
+void sys_memory_add_user_total(uint32_t bytes);
 int64_t sys_memory_allocate(ppu_context* ctx);
 int64_t sys_memory_free(ppu_context* ctx);
 int64_t sys_memory_get_user_memory_size(ppu_context* ctx);

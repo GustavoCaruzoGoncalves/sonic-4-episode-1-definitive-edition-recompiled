@@ -87,14 +87,24 @@ pub struct Report {
     pub used: BTreeMap<String, usize>,
     /// Files left out, by mod folder.
     pub skipped: BTreeMap<String, Vec<(String, Why)>>,
+    /// Whether textures are larger than the game's own, which takes more memory than
+    /// the console has.
+    pub larger: bool,
+    /// Textures made smaller to fit in that memory too, by mod folder.
+    pub reduced: BTreeMap<String, usize>,
 }
+
+/// Room for a texture, as a multiple of the one it replaces: twice as wide and high.
+/// With all of them that large a zone still fits in `LARGE_MEMORY`.
+const ROOM: usize = 4;
 
 impl Report {
     /// One line per mod and per file left out; `parse` reads it back.
     pub fn text(&self) -> String {
         let used = self.used.iter().map(|(m, n)| format!("used\t{m}\t{n}\n"));
         let left = self.skipped.iter().flat_map(|(m, l)| l.iter().map(move |(p, w)| format!("{w:?}\t{m}\t{p}\n")));
-        used.chain(left).collect()
+        let less = self.reduced.iter().map(|(m, n)| format!("reduced\t{m}\t{n}\n"));
+        used.chain(left).chain(less).chain(self.larger.then(|| "larger\t\t\n".into())).collect()
     }
 
     pub fn parse(text: &str) -> Report {
@@ -105,6 +115,14 @@ impl Report {
             let why = match kind {
                 "used" => {
                     r.used.insert(m.into(), rest.parse().unwrap_or(0));
+                    continue;
+                }
+                "larger" => {
+                    r.larger = true;
+                    continue;
+                }
+                "reduced" => {
+                    r.reduced.insert(m.into(), rest.parse().unwrap_or(0));
                     continue;
                 }
                 "PcOnly" => Why::PcOnly,
@@ -278,6 +296,21 @@ fn adx(b: &[u8]) -> Option<Adx> {
     (good && real && b.get(audio - 6..audio)? == b"(c)CRI").then_some(a)
 }
 
+/// `dds::fit` for each, on all processors: a mod with hundreds of large pictures would
+/// otherwise take minutes on a phone.
+fn fit_all(list: Vec<(usize, Vec<u8>, usize)>) -> Vec<(usize, Vec<u8>)> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(list.len());
+    let list = std::sync::Mutex::new(list.into_iter());
+    let next = || list.lock().ok()?.next();
+    let work = || std::iter::from_fn(next).map(|(at, d, most)| (at, dds::fit(d, most))).collect::<Vec<_>>();
+    std::thread::scope(|s| {
+        let others: Vec<_> = (1..threads).filter_map(|_| std::thread::Builder::new().spawn_scoped(s, work).ok()).collect();
+        let mut out = work();
+        out.extend(others.into_iter().filter_map(|t| t.join().ok()).flatten());
+        out
+    })
+}
+
 struct Build<'a> {
     cpk: Cpk,
     names: &'a [String],
@@ -297,6 +330,7 @@ impl Build<'_> {
         let old = self.cpk.read(i)?;
         let leaves = amb::walk(&old)?;
         let mut new = BTreeMap::new();
+        let mut large = Vec::new();
         for (want, c) in changes {
             let Some(at) = leaves.iter().position(|e| key(&e.name) == want) else {
                 self.skip(&c, missing(&want));
@@ -314,8 +348,19 @@ impl Build<'_> {
                 continue;
             }
             self.used(&c);
+            if extension(&want) == "DDS" {
+                // Small ones may take what they like: no picture is worth less than 64 KB.
+                let most = (before.len() * ROOM).max(0x1_0000);
+                self.report.larger |= data.len() > before.len() + before.len() / 8;
+                if data.len() > most {
+                    *self.report.reduced.entry(self.names[c.owner].clone()).or_default() += 1;
+                    large.push((at, data, most));
+                    continue;
+                }
+            }
             new.insert(at, data);
         }
+        new.extend(fit_all(large));
         if new.is_empty() {
             return Ok(None);
         }

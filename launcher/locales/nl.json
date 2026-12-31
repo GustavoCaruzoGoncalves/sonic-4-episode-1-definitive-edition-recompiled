@@ -1279,6 +1279,7 @@
   "mods.pc_only": "Overgeslagen, alleen voor de pc-versie: {n}",
   "mods.unknown": "Overgeslagen, niet in deze versie van het spel: {n}",
   "mods.format": "Overgeslagen, beschadigd of in een ander formaat: {n}",
+  "mods.reduced": "Texturen verkleind om in het geheugen te passen: {n}",
   "mods.failed": "De mods konden niet worden voorbereid, dus het spel start zonder: {err}",
   "recomp.title": "Recomp-opties",
   "recomp.help": "Beeld, prestaties, geluid, besturing en alles wat deze versie aan het spel toevoegt.",

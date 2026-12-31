@@ -71,7 +71,7 @@ def call(ip, command, body=None, timeout=12):
 def put(ip, file, path):
     data = Path(file).read_bytes()
     t = time.monotonic()
-    call(ip, f"put {len(data)} {zlib.crc32(data):08x} {path}", data, timeout=60)
+    call(ip, f"put {len(data)} {zlib.crc32(data):08x} {path}", data, timeout=60 + len(data) // 300_000)
     dt = time.monotonic() - t
     print(f"{path}: {len(data)} bytes, checksum ok, {len(data) / dt / 1e6:.1f} MB/s")
 

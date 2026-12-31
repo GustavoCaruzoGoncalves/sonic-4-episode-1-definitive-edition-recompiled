@@ -230,6 +230,20 @@ static CellGcmControl s_control;
  * running guest code when its title claims this address range. */
 uint32_t ppu_hle_inject_base = 0x20000000u;
 
+/* A port may give a title more video memory than the 249 MB of the console, for larger
+ * textures. The thread stacks, which start at 0xD0000000, then live at 0x90000000.
+ * To be called before the guest memory is mapped. */
+uint32_t ppu_stack_base = 0xD0000000u;
+static u32 s_local_memory = 0x0F900000u;
+u32 rsx_vertex_offset_mask = 0x0FFFFFFFu;
+void ps3_extra_memory(uint32_t local_bytes)
+{
+    if (local_bytes <= s_local_memory || local_bytes > 0x1E000000u) return;
+    s_local_memory = local_bytes & ~0xFFFFFu;
+    ppu_stack_base = 0x90000000u;
+    rsx_vertex_offset_mask = 0x1FFFFFFFu;
+}
+
 static u16 s_io_address_table[65536];
 static u16 s_ea_address_table[65536];
 
@@ -623,7 +637,7 @@ s32 cellGcmInit(u32 cmdSize, u32 ioSize, u32 ioAddress)
      * In a real implementation these would reflect actual allocated memory.
      */
     s_config.localAddress    = 0xC0000000;  /* typical RSX local mem base */
-    s_config.localSize       = 0x0F900000u;  /* 249 MB: retail PS3 value; 256 MB overflows 28-bit heap size field */
+    s_config.localSize       = s_local_memory;  /* 249 MB: retail PS3 value; 256 MB overflows 28-bit heap size field */
     s_config.ioAddress       = ioAddress;
     s_config.ioSize          = ioSize;
     s_config.memoryFrequency = 650000000;   /* 650 MHz */

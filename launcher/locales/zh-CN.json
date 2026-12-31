@@ -1279,6 +1279,7 @@
   "mods.pc_only": "已略过，仅适用于 PC 版：{n}",
   "mods.unknown": "已略过，此版本游戏中没有：{n}",
   "mods.format": "已略过，已损坏或格式不同：{n}",
+  "mods.reduced": "为适应内存而缩小的纹理：{n}",
   "mods.failed": "无法准备模组，因此游戏将不带模组启动：{err}",
   "recomp.title": "Recomp 选项",
   "recomp.help": "画面、性能、声音、操作，以及此版本为游戏增加的所有内容。",

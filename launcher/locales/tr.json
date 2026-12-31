@@ -1279,6 +1279,7 @@
   "mods.pc_only": "Dışarıda, yalnızca PC sürümü için: {n}",
   "mods.unknown": "Dışarıda, oyunun bu sürümünde yok: {n}",
   "mods.format": "Dışarıda, bozuk veya başka biçimde: {n}",
+  "mods.reduced": "Belleğe sığması için küçültülen dokular: {n}",
   "mods.failed": "Modlar hazırlanamadı, bu yüzden oyun onlarsız başlıyor: {err}",
   "recomp.title": "Recomp Seçenekleri",
   "recomp.help": "Görüntü, performans, ses, kontroller ve bu sürümün oyuna kattığı her şey.",

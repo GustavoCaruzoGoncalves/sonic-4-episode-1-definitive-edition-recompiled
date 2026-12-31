@@ -54,6 +54,7 @@ void     ps3_load_prx_modules(void);               /* lifted system PRX */
 extern const char* ppu_vfs_root;                       /* PS3 mount -> host dir */
 void     ps3_host_quit(const char* why);            /* quit -> exit */
 
+extern "C" void ps3_extra_memory(uint32_t local_bytes);  /* cellGcmSys.c */
 uint8_t* vm_base = nullptr;                          /* flat guest VM base */
 extern uint32_t ppu_vm_size;                        /* OOB guard size */
 
@@ -184,6 +185,8 @@ extern int32_t g_sys_process_exit_code;
 
 static bool alloc_guest_vm(void)
 {
+    /* Room for the larger textures of mods (docs/MODS.md). */
+    if (const char* mb = getenv("SONIC4_VIDEO_MB")) ps3_extra_memory((uint32_t)atoi(mb) << 20);
     /* Map the full 4 GB guest address space. guest_arena_map handles lazy
      * page backing on Linux. It must be 4 GB aligned so the HLE's truncation
      * of host pointers to 32 bits gives valid guest addresses. */
