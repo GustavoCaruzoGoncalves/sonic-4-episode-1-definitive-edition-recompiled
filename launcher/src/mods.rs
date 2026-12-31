@@ -78,9 +78,9 @@ pub fn accept_new(data_root: &Path) {
 }
 
 /// The folders for the game, in the order that `sonic4_l10n::prepare_mods` takes. The
-/// textures of the iPhone version go last: a mod that changes the same ones counts more.
+/// textures of the phone version go last: a mod that changes the same ones counts more.
 pub fn active(data_root: &Path) -> Vec<PathBuf> {
-    let phone = crate::phone_textures::enabled(data_root).then(|| crate::phone_textures::folder(data_root));
+    let phone = crate::phone_textures::active(data_root);
     list(data_root).into_iter().filter(|i| i.on).map(|i| folder(data_root).join(i.info.folder)).chain(phone).collect()
 }
 

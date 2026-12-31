@@ -1,8 +1,8 @@
-//! Textures of the iPhone and iPad version, from the player's own copy of it. What is taken
+//! Textures of the phone version (iPhone, iPad and Android), from the player's own copy of it. What is taken
 //! and how is in `sonic4_l10n::mobile`. See docs/PHONE_TEXTURES.md.
 //!
-//! They are converted once, to a folder like that of a mod. `crate::mods::active` puts it
-//! after the player's mods, so those count more.
+//! They are converted once, to two folders like those of mods: what is better there, and the
+//! rest. `crate::mods::active` puts them after the player's mods, so those count more.
 
 use crate::logging::{AppLogger, LogCategory};
 use sonic4_l10n::mobile;
@@ -11,18 +11,42 @@ use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// The application's archive in the .ipa, and a limit well above its 78 MB.
+/// The application's archive in the .ipa, and a limit well above its 78 MB. The one for
+/// Android is 87 MB.
 const PACKAGE: &str = "resources.dz";
 const MOST_BYTES: u64 = 512 << 20;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// Everything as on the PlayStation 3.
+    Ps3,
+    /// What is better in the phone version, and the rest of the PlayStation 3.
+    #[default]
+    Mixed,
+    /// Everything that has a counterpart in the phone version.
+    Phone,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 3] = [Mode::Ps3, Mode::Mixed, Mode::Phone];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Ps3 => "ps3",
+            Mode::Mixed => "mixed",
+            Mode::Phone => "phone",
+        }
+    }
+}
 
 pub fn folder(data_root: &Path) -> PathBuf {
     data_root.join("PhoneTextures")
 }
 
-/// There while the player has them turned off. Beside the textures, so that every way of
-/// starting the game sees the same.
-fn off(data_root: &Path) -> PathBuf {
-    folder(data_root).join("off.ini")
+/// What the player chose. Beside the textures, so that every way of starting the game sees
+/// the same.
+fn choice(data_root: &Path) -> PathBuf {
+    folder(data_root).join("mode.ini")
 }
 
 /// Only a complete folder ever gets this name.
@@ -30,23 +54,34 @@ pub fn installed(data_root: &Path) -> bool {
     folder(data_root).is_dir()
 }
 
-pub fn enabled(data_root: &Path) -> bool {
-    installed(data_root) && !off(data_root).exists()
+pub fn mode(data_root: &Path) -> Mode {
+    if !installed(data_root) {
+        return Mode::Ps3;
+    }
+    let text = fs::read_to_string(choice(data_root)).unwrap_or_default();
+    Mode::ALL.into_iter().find(|m| m.name() == text.trim()).unwrap_or_default()
 }
 
-pub fn enable(data_root: &Path, on: bool) -> Result<(), String> {
-    let file = off(data_root);
-    let done = match (on, file.exists()) {
-        (true, true) => fs::remove_file(&file),
-        (false, false) => fs::write(&file, ""),
-        _ => Ok(()),
+pub fn set_mode(data_root: &Path, mode: Mode) -> Result<(), String> {
+    let file = choice(data_root);
+    fs::write(&file, mode.name()).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// The folders for the game, the first one counting most.
+pub fn active(data_root: &Path) -> Vec<PathBuf> {
+    let names: &[&str] = match mode(data_root) {
+        Mode::Ps3 => &[],
+        Mode::Mixed => &[mobile::BEST],
+        Mode::Phone => &[mobile::BEST, mobile::REST],
     };
-    done.map_err(|e| format!("{}: {e}", file.display()))
+    names.iter().map(|n| folder(data_root).join(n)).collect()
 }
 
 #[derive(Debug)]
 pub enum ImportError {
-    /// Not an .ipa of this game, or another version of it.
+    /// An application for Android without its .obb, where the textures are.
+    NoObb,
+    /// Not a file of this game, or another version of it.
     WrongFile(String),
     Other(String),
 }
@@ -57,7 +92,7 @@ impl From<String> for ImportError {
     }
 }
 
-pub fn import(source: impl Read + Seek, data_root: &Path) -> Result<(), ImportError> {
+pub fn import(source: impl Read + Seek + Send, data_root: &Path) -> Result<(), ImportError> {
     let staging = data_root.join("PhoneTextures.new");
     let at = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     // Only ever holds what an import that was interrupted left.
@@ -65,6 +100,7 @@ pub fn import(source: impl Read + Seek, data_root: &Path) -> Result<(), ImportEr
         fs::remove_dir_all(&staging).map_err(|e| at(&staging, e))?;
     }
     fs::create_dir_all(&staging).map_err(|e| at(&staging, e))?;
+    let before = installed(data_root).then(|| mode(data_root));
     let done = extract(source, &staging).and_then(|()| {
         remove(data_root)?;
         Ok(fs::rename(&staging, folder(data_root)).map_err(|e| at(&staging, e))?)
@@ -72,18 +108,37 @@ pub fn import(source: impl Read + Seek, data_root: &Path) -> Result<(), ImportEr
     if done.is_err() {
         let _ = fs::remove_dir_all(&staging);
     }
-    done
+    done?;
+    Ok(before.map_or(Ok(()), |m| set_mode(data_root, m))?)
 }
 
-fn extract(source: impl Read + Seek, staging: &Path) -> Result<(), ImportError> {
+/// `source` is an .ipa, the .obb of the application for Android, or a ZIP file with it.
+fn extract(mut source: impl Read + Seek + Send, staging: &Path) -> Result<(), ImportError> {
+    let convert = |from: &mut dyn Archive, to: &Path| {
+        mobile::convert(from, to).map_err(|e| match e {
+            mobile::Error::Wrong(why) => ImportError::WrongFile(why),
+            mobile::Error::Other(why) => ImportError::Other(why),
+        })
+    };
+    let io = |e: std::io::Error| ImportError::Other(e.to_string());
+    let mut magic = Vec::new();
+    source.by_ref().take(4).read_to_end(&mut magic).map_err(io)?;
+    source.rewind().map_err(io)?;
+    if magic == b"DTRZ" {
+        return convert(&mut source, staging);
+    }
     let wrong = |e: zip::result::ZipError| match e {
         zip::result::ZipError::Io(e) => ImportError::Other(e.to_string()),
         e => ImportError::WrongFile(e.to_string()),
     };
     let mut zip = zip::ZipArchive::new(source).map_err(wrong)?;
-    let inside = |n: &str| n.starts_with("Payload/") && n.ends_with(&format!(".app/{PACKAGE}"));
+    let inside = |n: &str| n.starts_with("Payload/") && n.ends_with(&format!(".app/{PACKAGE}")) || n.to_ascii_lowercase().ends_with(".obb");
     let name = zip.file_names().find(|n| inside(n)).map(str::to_string);
-    let name = name.ok_or_else(|| ImportError::WrongFile(format!("no {PACKAGE}")))?;
+    let android = |n: &str| n == "AndroidManifest.xml" || n.to_ascii_lowercase().ends_with(".apk");
+    let name = name.ok_or_else(|| match zip.file_names().any(android) {
+        true => ImportError::NoObb,
+        false => ImportError::WrongFile(format!("no {PACKAGE}")),
+    })?;
     let scratch = staging.join("package.tmp");
     let at = |e: std::io::Error| format!("{}: {e}", scratch.display());
     let mut to = fs::File::create(&scratch).map_err(at)?;
@@ -92,12 +147,12 @@ fn extract(source: impl Read + Seek, staging: &Path) -> Result<(), ImportError> 
         return Err(ImportError::WrongFile(format!("{PACKAGE} is too large")));
     }
     drop(to);
-    mobile::convert(fs::File::open(&scratch).map_err(at)?, staging).map_err(|e| match e {
-        mobile::Error::Wrong(why) => ImportError::WrongFile(why),
-        mobile::Error::Other(why) => ImportError::Other(why),
-    })?;
+    convert(&mut fs::File::open(&scratch).map_err(at)?, staging)?;
     Ok(fs::remove_file(&scratch).map_err(at)?)
 }
+
+trait Archive: Read + Seek + Send {}
+impl<T: Read + Seek + Send> Archive for T {}
 
 /// Deletes the converted textures. The player's own file is somewhere else and stays.
 pub fn remove(data_root: &Path) -> Result<(), String> {
@@ -144,6 +199,7 @@ pub fn start_import(source: PathBuf, data_root: PathBuf, logger: AppLogger) {
     std::thread::spawn(move || {
         let file = crate::platform::open_source(&source).map_err(|e| ImportError::Other(e.to_string()));
         let result = file.and_then(|f| import(f, &data_root)).map_err(|e| match e {
+            ImportError::NoObb => crate::i18n::t("phone.no_obb"),
             ImportError::WrongFile(why) => {
                 logger.warn(LogCategory::Import, format!("phone textures: {why}"));
                 crate::i18n::t("phone.wrong_file")
@@ -195,35 +251,57 @@ mod tests {
         fs::remove_dir_all(&d).unwrap();
     }
 
-    /// After the player's mods, which therefore win, and only while they are on.
     #[test]
-    fn on_off_and_remove() {
+    fn android_needs_its_obb() {
+        let d = dir("apk");
+        for name in ["AndroidManifest.xml", "base.apk"] {
+            assert!(matches!(import(ipa(name, b"x"), &d), Err(ImportError::NoObb)));
+        }
+        // Found, but not one of this game.
+        let bad = b"DTRZ\x01\0\x01\0\0A\0\0\0\xff\xff\0\0\0\0";
+        for source in [ipa("com.sega/main.1.com.sega.obb", bad), Cursor::new(bad.to_vec())] {
+            assert!(matches!(import(source, &d), Err(ImportError::WrongFile(_))));
+        }
+        assert!(!installed(&d) && !d.join("PhoneTextures.new").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// After the player's mods, which therefore win.
+    #[test]
+    fn three_modes_and_remove() {
         let d = dir("state");
-        assert!(!installed(&d) && !enabled(&d) && crate::mods::active(&d).is_empty());
-        fs::create_dir_all(folder(&d).join("G_COM")).unwrap();
+        assert!(!installed(&d) && mode(&d) == Mode::Ps3 && crate::mods::active(&d).is_empty());
+        fs::create_dir_all(folder(&d)).unwrap();
         fs::create_dir_all(d.join("Mods/One")).unwrap();
         fs::write(d.join("Mods/One/mod.ini"), "Name=One").unwrap();
         fs::write(d.join("Mods/mods.ini"), "One\n").unwrap();
-        assert_eq!(crate::mods::active(&d), [d.join("Mods/One"), folder(&d)]);
-        enable(&d, false).unwrap();
-        enable(&d, false).unwrap();
-        assert!(installed(&d) && !enabled(&d));
-        assert_eq!(crate::mods::active(&d), [d.join("Mods/One")]);
-        enable(&d, true).unwrap();
-        assert!(enabled(&d));
+        let (one, best, rest) = (d.join("Mods/One"), folder(&d).join("best"), folder(&d).join("rest"));
+        assert_eq!(mode(&d), Mode::Mixed, "what a new import starts with");
+        for (m, want) in [(Mode::Ps3, vec![&one]), (Mode::Phone, vec![&one, &best, &rest]), (Mode::Mixed, vec![&one, &best])] {
+            set_mode(&d, m).unwrap();
+            assert_eq!(mode(&d), m);
+            assert_eq!(crate::mods::active(&d).iter().collect::<Vec<_>>(), want);
+        }
         remove(&d).unwrap();
         remove(&d).unwrap();
         assert!(!installed(&d) && crate::mods::list(&d).len() == 1);
         fs::remove_dir_all(&d).unwrap();
     }
 
-    /// With the player's own copy: S4_IPA=<the .ipa of version 1.5.2>
+    /// With the player's own copies: S4_IPA=<the .ipa of version 1.5.2>, S4_OBB=<the .obb
+    /// for Android, or a ZIP file with it>
     #[test]
-    fn imports_the_real_one() {
-        let Some(source) = std::env::var_os("S4_IPA") else { return };
-        let d = dir("real");
-        import(fs::File::open(source).unwrap(), &d).unwrap();
-        assert!(enabled(&d) && fs::read_dir(folder(&d)).unwrap().count() == 6, "the game's folders and nothing else");
-        fs::remove_dir_all(&d).unwrap();
+    fn imports_the_real_ones() {
+        for source in ["S4_IPA", "S4_OBB"].into_iter().filter_map(std::env::var_os) {
+            let d = dir("real");
+            import(fs::File::open(&source).unwrap(), &d).unwrap();
+            set_mode(&d, Mode::Phone).unwrap();
+            import(fs::File::open(&source).unwrap(), &d).unwrap();
+            assert_eq!(mode(&d), Mode::Phone, "a new import keeps the choice");
+            let mut names: Vec<_> = fs::read_dir(folder(&d)).unwrap().map(|e| e.unwrap().file_name()).collect();
+            names.sort();
+            assert_eq!(names, ["best", "mode.ini", "rest"]);
+            fs::remove_dir_all(&d).unwrap();
+        }
     }
 }

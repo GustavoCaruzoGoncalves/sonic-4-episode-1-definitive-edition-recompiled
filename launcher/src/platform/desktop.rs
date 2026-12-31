@@ -27,7 +27,10 @@ pub fn pick(kind: PickKind) {
             .set_title(i18n::t("beta.choose"))
             .pick_file(),
         PickKind::Mod => dialog.add_filter("*.zip", &["zip"]).set_title(i18n::t("mods.choose")).pick_file(),
-        PickKind::PhoneApp => dialog.add_filter("*.ipa", &["ipa", "zip"]).set_title(i18n::t("phone.choose")).pick_file(),
+        PickKind::PhoneApp => dialog
+            .add_filter("*.ipa, *.obb, *.apk, *.zip", &["ipa", "obb", "apk", "xapk", "zip"])
+            .set_title(i18n::t("phone.choose"))
+            .pick_file(),
         PickKind::DiagnosticsZip => dialog
             .add_filter("Diagnostic Bundle (*.zip)", &["zip"])
             .set_file_name("sonic4_diagnostics.zip")

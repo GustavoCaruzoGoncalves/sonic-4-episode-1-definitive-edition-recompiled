@@ -1,8 +1,8 @@
-//! Textures of the iPhone and iPad version 1.5.2 for the console's files, from the
-//! player's own copy. See docs/PHONE_TEXTURES.md.
+//! Textures of the phone version 1.5 (iPhone, iPad and Android) for the console's files,
+//! from the player's own copy. See docs/PHONE_TEXTURES.md.
 //!
-//! `convert` writes them once as a folder in the form of a mod, which `mods::build` then
-//! takes like any other.
+//! `convert` writes them once as two folders in the form of mods, which `mods::build` then
+//! takes like any other: `BEST` with what is better there, `REST` with everything else.
 
 use crate::raster::Image;
 use crate::{amb, dds, lzma, pvr};
@@ -63,9 +63,73 @@ const CLEAR: &[&str] = &["GMK_ITEM", "BUBBLE1", "BUBBLE2"];
 /// Glass on the console and solid on the phone: keeps the console's transparency.
 const GLASS: &[&str] = &["HAROGEN"];
 
-/// How many textures `convert` writes.
-pub fn count() -> usize {
-    TAKEN.iter().map(|t| t.2.len()).sum()
+/// The two folders that `convert` writes.
+pub const BEST: &str = "best";
+pub const REST: &str = "rest";
+
+/// Everything else that has a place here: pictures of the same name and drawing, and the
+/// stages, whose pictures are parts of large sheets there. The places were found by
+/// comparing the pictures; what was not found for certain is not in the list.
+///
+///   /<archive>
+///   NAME <how>                      the same archive and name there
+///   NAME SHEET x y w h W H <how>    a part of a sheet, and the size it has here
+///
+/// y counts in the file as it is, where the pictures are the other way up.
+/// How: `v` other way up, `m` mirrored, `o` solid, `a` with the console's transparency.
+const LIST: &str = include_str!("mobile_rest.txt");
+
+struct Row<'a> {
+    name: &'a str,
+    from: &'a str,
+    /// x, y, width and height there, width and height here.
+    part: Option<[usize; 6]>,
+    turned: bool,
+    mirrored: bool,
+    solid: bool,
+    keep: bool,
+}
+
+/// What to take from one archive for one archive.
+struct Job<'a> {
+    from: &'a str,
+    to: &'a str,
+    folder: &'static str,
+    rows: Vec<Row<'a>>,
+}
+
+fn jobs() -> Vec<Job<'static>> {
+    let best = |(from, to, names): &(&'static str, &'static str, &'static [&'static str])| Job {
+        from,
+        to,
+        folder: BEST,
+        rows: names
+            .iter()
+            .map(|n| Row { name: n, from: n, part: None, turned: true, mirrored: false, solid: !CLEAR.contains(n), keep: GLASS.contains(n) })
+            .collect(),
+    };
+    let mut out: Vec<Job> = TAKEN.iter().map(best).collect();
+    for line in LIST.lines() {
+        if let Some(path) = line.strip_prefix('/') {
+            out.push(Job { from: path, to: path, folder: REST, rows: vec![] });
+            continue;
+        }
+        let f: Vec<&str> = line.split(' ').collect();
+        let (&[name, .., how], Some(job)) = (&f[..], out.last_mut()) else { continue };
+        let part = (f.len() == 9).then(|| [2, 3, 4, 5, 6, 7].map(|i| f[i].parse().unwrap_or(0)));
+        let has = |c| how.contains(c);
+        let from = if part.is_some() { f[1] } else { name };
+        job.rows.push(Row { name, from, part, turned: has('v'), mirrored: has('m'), solid: has('o'), keep: has('a') });
+    }
+    // A sheet is unpacked once for all its parts.
+    out.iter_mut().for_each(|j| j.rows.sort_by_key(|r| r.from));
+    out
+}
+
+/// How many textures `convert` writes to `BEST` and to `REST`.
+pub fn count() -> (usize, usize) {
+    let of = |folder| jobs().iter().filter(|j| j.folder == folder).map(|j| j.rows.len()).sum();
+    (of(BEST), of(REST))
 }
 
 #[derive(Debug, PartialEq)]
@@ -232,44 +296,90 @@ impl<R: Read + Seek> Package<R> {
     }
 }
 
-/// The picture as the console has it: the other way up, and solid where it has to be.
-fn picture(pvr: &[u8], name: &str) -> Option<Vec<u8>> {
-    let from = pvr::decode(pvr)?;
-    let mut to = Image::new(from.w, from.h);
-    for (o, i) in to.px.chunks_exact_mut(from.w).zip(from.px.chunks_exact(from.w).rev()) {
-        o.copy_from_slice(i);
+/// A part of a picture in another size, between the pixels where it gets larger.
+fn part(from: &Image, [x, y, w, h, tw, th]: [usize; 6]) -> Option<Image> {
+    if w == 0 || h == 0 || tw == 0 || th == 0 || tw > 4096 || th > 4096 || x + w > from.w || y + h > from.h {
+        return None;
     }
-    if !CLEAR.contains(&name) {
+    let mut to = Image::new(tw, th);
+    let place = |i: usize, n: usize, t: usize| {
+        let at = ((i as f32 + 0.5) * n as f32 / t as f32 - 0.5).clamp(0.0, (n - 1) as f32);
+        (at as usize, (at as usize + 1).min(n - 1), at.fract())
+    };
+    for j in 0..th {
+        let (y0, y1, v) = place(j, h, th);
+        for i in 0..tw {
+            let (x0, x1, u) = place(i, w, tw);
+            let four = [(x0, y0, (1. - u) * (1. - v)), (x1, y0, u * (1. - v)), (x0, y1, (1. - u) * v), (x1, y1, u * v)];
+            let mut sum = [0f32; 4];
+            for (a, b, k) in four {
+                let p = from.get(x + a, y + b);
+                (0..4).for_each(|c| sum[c] += k * p[c] as f32);
+            }
+            to.px[j * tw + i] = sum.map(|c| (c + 0.5) as u8);
+        }
+    }
+    Some(to)
+}
+
+/// The picture as the console has it.
+fn picture(sheet: &Image, row: &Row) -> Option<Vec<u8>> {
+    let mut to = match row.part {
+        None => sheet.crop(0, 0, sheet.w, sheet.h),
+        Some(p) if row.keep => {
+            // The edges are those of the console, so there has to be colour a bit further.
+            let mut own = sheet.crop(p[0], p[1], p[2].min(sheet.w.checked_sub(p[0])?), p[3].min(sheet.h.checked_sub(p[1])?));
+            own.bleed();
+            part(&own, [0, 0, p[2], p[3], p[4], p[5]])?
+        }
+        Some(p) => part(sheet, p)?,
+    };
+    if row.turned {
+        let w = to.w;
+        let lines: Vec<_> = to.px.chunks_exact(w).rev().flatten().copied().collect();
+        to.px = lines;
+    }
+    if row.mirrored {
+        let w = to.w;
+        to.px.chunks_exact_mut(w).for_each(|l| l.reverse());
+    }
+    if row.solid || row.keep {
         to.px.iter_mut().for_each(|p| p[3] = 255);
     }
     let mut d = dds::compressed(&to, 1);
-    if GLASS.contains(&name) {
+    if row.keep {
         dds::keep_alpha(&mut d);
     }
     Some(d)
 }
 
-/// Writes the textures to `out`. `package` is the `resources.dz` of the application.
+/// Writes the textures to the folders `BEST` and `REST` in `out`. `package` is the
+/// `resources.dz` of the application for iPhone and iPad, or the .obb of the one for Android.
 pub fn convert(package: impl Read + Seek + Send, out: &Path) -> Result<(), Error> {
     let wrong = |what: &str| Error::Wrong(what.to_string());
     let package = Mutex::new(Package::open(package).ok_or_else(|| wrong("not a DTRZ archive"))?);
-    let list = Mutex::new(TAKEN.iter());
+    let list = Mutex::new(jobs().into_iter());
     let next = || list.lock().ok()?.next();
-    let one = |(from, to, names): &(&str, &str, &[&str])| -> Result<(), Error> {
+    let one = |job: Job| -> Result<(), Error> {
+        let from = job.from;
         let cut = from.find(".AMB").map_or(from.len(), |i| i + 4);
         let packed = package.lock().map_err(|_| wrong("stopped"))?.packed(&from[..cut]).ok_or_else(|| wrong(&from[..cut]))?;
         let data = unpacked(packed).ok_or_else(|| wrong(&from[..cut]))?;
         let mut inside = Vec::new();
         files(&data, 0, data.len(), "", 0, &mut inside).ok_or_else(|| wrong(from))?;
         let folder = from[cut..].trim_start_matches('/');
-        for name in *names {
+        let dir = out.join(job.folder).join(job.to);
+        std::fs::create_dir_all(&dir).map_err(|e| Error::Other(format!("{}: {e}", dir.display())))?;
+        for rows in job.rows.chunk_by(|a, b| a.from == b.from) {
+            let name = rows[0].from;
             let want = key(&format!("{folder}/{name}.PVR"));
             let e = inside.iter().find(|e| key(&e.name) == want).ok_or_else(|| wrong(&format!("{from}: no {name}")))?;
-            let d = picture(&data[e.start..e.start + e.len], name).ok_or_else(|| wrong(&format!("{from}: {name}")))?;
-            let at = out.join(to).join(format!("{name}.DDS"));
-            std::fs::create_dir_all(at.parent().unwrap_or(out))
-                .and_then(|()| std::fs::write(&at, d))
-                .map_err(|e| Error::Other(format!("{}: {e}", at.display())))?;
+            let sheet = pvr::decode(&data[e.start..e.start + e.len]).ok_or_else(|| wrong(&format!("{from}: {name}")))?;
+            for row in rows {
+                let d = picture(&sheet, row).ok_or_else(|| wrong(&format!("{from}: {}", row.name)))?;
+                let at = dir.join(format!("{}.DDS", row.name));
+                std::fs::write(&at, d).map_err(|e| Error::Other(format!("{}: {e}", at.display())))?;
+            }
         }
         Ok(())
     };
@@ -280,10 +390,11 @@ pub fn convert(package: impl Read + Seek + Send, out: &Path) -> Result<(), Error
         let mine = work();
         others.into_iter().map(|t| t.join().unwrap_or_else(|_| Err(wrong("stopped")))).fold(mine, |a, b| a.and(b))
     })?;
-    let note = out.join(crate::mods::PAINTED);
-    std::fs::create_dir_all(out)
-        .and_then(|()| std::fs::write(&note, "; these textures have light and shadow painted in\n"))
-        .map_err(|e| Error::Other(format!("{}: {e}", note.display())))
+    for folder in [BEST, REST] {
+        let note = out.join(folder).join(crate::mods::PAINTED);
+        std::fs::write(&note, "; these textures have light and shadow painted in\n").map_err(|e| Error::Other(format!("{}: {e}", note.display())))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -293,11 +404,12 @@ mod tests {
 
     #[test]
     fn every_texture_is_taken_once() {
-        let mut all: Vec<String> = TAKEN.iter().flat_map(|(_, to, names)| names.iter().map(move |n| format!("{to}/{n}"))).collect();
-        assert_eq!(all.len(), count());
+        let mut all: Vec<String> = jobs().iter().flat_map(|j| j.rows.iter().map(|r| format!("{}/{}", j.to, r.name))).collect();
+        assert_eq!((all.len(), LIST.lines().filter(|l| !l.starts_with('/')).count()), (count().0 + count().1, count().1));
         all.sort();
         all.dedup();
-        assert_eq!(all.len(), count());
+        assert_eq!(all.len(), count().0 + count().1);
+        assert!(jobs().iter().flat_map(|j| &j.rows).all(|r| r.part.is_none_or(|p| p[2..].iter().all(|n| *n > 0))));
         assert!(CLEAR.iter().chain(GLASS).all(|n| all.iter().any(|a| a.ends_with(&format!("/{n}")))));
     }
 
@@ -408,15 +520,18 @@ mod tests {
     fn pictures_are_turned_and_solid() {
         let px: Vec<u8> = (0..64).flat_map(|i| if i < 32 { [255, 0, 0, 0] } else { [0, 0, 255, 255] }).collect();
         let p = pvr(8, 8, 0x12, &px);
+        let p = pvr::decode(&p).unwrap();
+        let row = |how: &str| Row { name: "X", from: "X", part: None, turned: how.contains('v'), mirrored: how.contains('m'), solid: how.contains('o'), keep: how.contains('a') };
+        let picture = |how: &str| super::picture(&p, &row(how)).unwrap();
         let read = |d: &[u8]| dds::pixels(d, 8, 8).unwrap();
-        let solid = picture(&p, "GABU_DEF").unwrap();
+        let solid = picture("vo");
         assert!(dds::playable(&solid) && &solid[84..88] == b"DXT1");
         assert_eq!((read(&solid).get(0, 0), read(&solid).get(0, 7)), ([0, 0, 255, 255], [255, 0, 0, 255]));
-        let clear = picture(&p, "BUBBLE1").unwrap();
+        let clear = picture("v");
         assert_eq!((&clear[84..88], read(&clear).get(3, 7)[3]), (&b"DXT5"[..], 0));
 
         // The console's own transparency on top of the phone's colours.
-        let glass = picture(&p, "HAROGEN").unwrap();
+        let glass = picture("va");
         assert_eq!(dds::take_alpha(solid.clone(), &clear), solid, "only where it was asked for");
         let both = dds::take_alpha(glass.clone(), &clear);
         assert!(dds::playable(&both));
@@ -424,16 +539,39 @@ mod tests {
         assert_eq!(dds::take_alpha(glass.clone(), &solid), glass, "nothing to take");
     }
 
-    /// With the player's own copy: S4_PHONE=<resources.dz>
+    #[test]
+    fn parts_of_a_sheet() {
+        let mut sheet = Image::new(16, 8);
+        for (i, p) in sheet.px.iter_mut().enumerate() {
+            *p = if i % 16 < 8 { [0, 255, 0, 255] } else if i % 16 < 12 { [255, 0, 0, 255] } else { [0, 0, 255, 255] };
+        }
+        let mut row = Row { name: "X", from: "S", part: Some([8, 0, 8, 8, 16, 16]), turned: false, mirrored: false, solid: true, keep: false };
+        let look = |r: &Row| dds::pixels(&picture(&sheet, r).unwrap(), 16, 16).map(|i| (i.get(0, 0), i.get(15, 15))).unwrap();
+        assert_eq!(look(&row), ([255, 0, 0, 255], [0, 0, 255, 255]));
+        row.mirrored = true;
+        assert_eq!(look(&row), ([0, 0, 255, 255], [255, 0, 0, 255]));
+        for bad in [[9, 0, 8, 8, 16, 16], [0, 0, 0, 8, 16, 16], [0, 1, 8, 8, 16, 16], [0, 0, 8, 8, 0, 16]] {
+            for keep in [false, true] {
+                row.part = Some(bad);
+                row.keep = keep;
+                assert!(picture(&sheet, &row).is_none());
+            }
+        }
+    }
+
+    /// With the player's own copy: S4_PHONE=<resources.dz or .obb>
     #[test]
     fn converts_the_real_one() {
         let Some(p) = std::env::var_os("S4_PHONE") else { return };
         let out = std::env::temp_dir().join(format!("s4-phone-{}", std::process::id()));
         convert(std::fs::File::open(p).unwrap(), &out).unwrap();
         let Some(cpk) = std::env::var_os("S4_CPK") else { return };
-        let (_, report) = crate::mods::build(Path::new(&cpk), &[out.clone()]).unwrap();
-        assert!(report.skipped.is_empty() && report.reduced.is_empty() && report.larger, "{}", report.text());
-        assert_eq!(report.used.values().sum::<usize>(), count());
+        for (folders, n) in [(&[BEST][..], count().0), (&[BEST, REST], count().0 + count().1)] {
+            let folders: Vec<_> = folders.iter().map(|f| out.join(f)).collect();
+            let (_, report) = crate::mods::build(Path::new(&cpk), &folders).unwrap();
+            assert!(report.skipped.is_empty() && report.reduced.is_empty() && report.larger, "{}", report.text());
+            assert_eq!(report.used.values().sum::<usize>(), n);
+        }
         std::fs::remove_dir_all(&out).unwrap();
     }
 }

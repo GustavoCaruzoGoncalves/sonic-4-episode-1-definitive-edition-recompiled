@@ -737,4 +737,57 @@ mod tests {
         }
         assert_eq!(strips(&In(&b), 0).unwrap(), [0, 1, 2, 2, 5, 5, 5, 6, 7, 8]);
     }
+
+    /// Two parts with a second texture each: `A` with steps of light, `B` with a reflection.
+    #[test]
+    fn painted_textures_lose_the_light_of_the_console() {
+        const NAMES: usize = 0x100;
+        const MODEL: usize = 0x200;
+        let mut d = vec![0u8; 0x600];
+        let mut put = |at: usize, v: &[u32]| v.iter().enumerate().for_each(|(i, v)| d[at + 4 * i..at + 4 * i + 4].copy_from_slice(&v.to_be_bytes()));
+        put(0, &[NAMES as u32]);
+        put(NAMES, &[4, 0x110]);
+        (0..4).for_each(|i| put(0x110 + 20 * i, &[0, 0x180 + 16 * i as u32]));
+        put(MODEL + 16, &[2, 0x240]);
+        for i in 0..2u32 {
+            let m = 0x280 + 0x40 * i as usize;
+            put(0x240 + 8 * i as usize, &[0, m as u32]);
+            put(m, &[0, 0, 0x300 + 0x80 * i, 0, 0, 2, 0x400 + 0x80 * i]);
+            put(0x300 + 0x80 * i as usize, &[0x3f00_0000; 16]);
+            (0..2).for_each(|t| put(0x400 + 0x80 * i as usize + 64 * t, &[0, 2 * i + t as u32]));
+        }
+        for (i, n) in ["a.dds", "a_toon.dds", "b.dds", "b_env.dds"].iter().enumerate() {
+            d[0x180 + 16 * i..][..n.len()].copy_from_slice(n.as_bytes());
+        }
+        // Positions count from the end of the header. The names come first, and the chunk of
+        // the model has nothing but where it is.
+        let mut b = b"NCIF\x18\0\0\0".to_vec();
+        b.resize(BASE, 0);
+        let first = b.len() + 8;
+        b.extend(b"NCOB\x04\0\0\0");
+        b.extend((MODEL as u32 + 0x14).to_be_bytes());
+        b.extend(b"NCTL");
+        b.extend((d.len() as u32).to_le_bytes());
+        let shift = b.len() - BASE;
+        assert_eq!((first, shift), (0x28, 0x14));
+        // Every position moves by the two chunk headers before it.
+        let moved = |d: &mut Vec<u8>, at: usize| {
+            let v = u32::from_be_bytes(d[at..at + 4].try_into().unwrap()) + shift as u32;
+            d[at..at + 4].copy_from_slice(&v.to_be_bytes());
+        };
+        for at in [0, NAMES + 4, 0x114, 0x128, 0x13c, 0x150, MODEL + 20, 0x244, 0x24c, 0x288, 0x2c8, 0x298, 0x2d8] {
+            moved(&mut d, at);
+        }
+        b.extend(&d);
+        b.extend(b"NEND\0\0\0\0");
+        let (new, steps) = painted(&b, |_| true).unwrap();
+        assert_eq!(steps.into_iter().collect::<Vec<_>>(), ["A_TOON.DDS"]);
+        let colour = |b: &[u8], i: usize| (0..16).map(|k| f32::from_be_bytes(b[BASE + shift + 0x300 + 0x80 * i + 4 * k..][..4].try_into().unwrap())).collect::<Vec<_>>();
+        assert_eq!(colour(&new, 0), [0.5, 0., 0., 0., 0.5, 0., 0., 0., 0.5, 0., 0., 0., 0.5, 1., 1., 1.]);
+        assert_eq!(colour(&new, 1), [0.5; 16]);
+        assert_eq!(new.iter().zip(&b).filter(|(a, b)| a != b).count() > 0, new.len() == b.len());
+        // Only for textures that are painted, and never outside of the file.
+        assert!(painted(&b, |n| n == "B.DDS").is_none());
+        (0..b.len()).for_each(|n| assert!(painted(&b[..n], |_| true).is_none()));
+    }
 }

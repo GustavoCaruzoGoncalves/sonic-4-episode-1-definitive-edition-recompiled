@@ -169,3 +169,32 @@ fn a_mod_changes_the_game() {
     assert!(!sonic4_l10n::prepare(&path, "en", &cache).unwrap().env.iter().any(|(k, _)| *k == "SONIC4_L10N_PATCH"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Textures with light and shadow painted in: the model goes with them, unless another mod
+/// changes the same character.
+#[test]
+fn painted_textures_and_a_mod() {
+    let Some(path) = cpk() else { return };
+    let dir = std::env::temp_dir().join(format!("s4-painted-{}", std::process::id()));
+    let (phone, other) = (dir.join("phone"), dir.join("other"));
+    let mut c = Cpk::open(&path).unwrap();
+    let i = c.find("G_COM/PLY/SON_TEX.AMB").unwrap();
+    let tex = c.read(i).unwrap();
+    let leaves = amb::walk(&tex).unwrap();
+    let leaf = |n: &str| leaves.iter().find(|l| l.name.eq_ignore_ascii_case(n)).map(|l| {
+        let mut b = tex[l.start..l.start + l.len].to_vec();
+        *b.last_mut().unwrap() ^= 1;
+        b
+    }).unwrap();
+    let body = "CHR_SONIC_BODY01_DIF.DDS";
+    put(phone.join(mods::PAINTED), b"");
+    put(phone.join("G_COM/PLY/SON_TEX.AMB").join(body), &leaf(body));
+    let changed = |folders: &[PathBuf]| mods::build(&path, folders).unwrap().0.files.into_iter().map(|f| f.0).collect::<Vec<_>>();
+    let both = ["G_COM/PLY/SON_MDL.AMB", "G_COM/PLY/SON_TEX.AMB"];
+    let mut files = changed(&[phone.clone()]);
+    files.sort();
+    assert_eq!(files, both);
+    put(other.join("G_COM/PLY/SON_TEX.AMB/CHR_SONIC_SHOES_DIF.DDS"), &leaf("CHR_SONIC_SHOES_DIF.DDS"));
+    assert_eq!(changed(&[other, phone]), both[1..]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

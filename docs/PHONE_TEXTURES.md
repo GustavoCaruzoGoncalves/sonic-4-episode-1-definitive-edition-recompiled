@@ -1,32 +1,44 @@
-# iPhone Textures
+# Phone Version Textures
 
-An option that gives Sonic, the enemies and the bosses the textures of the iPhone and iPad version. They are painted with light, shadow and
-detail where the PlayStation 3 version has flat colours.
+An option that gives the game the textures of its version for iPhone, iPad and Android. Sonic, the enemies and the bosses are painted with
+light, shadow and detail there, where the PlayStation 3 version has flat colours.
 
-It works the same on Windows, Linux, Android and Nintendo Switch.
+It is on the *Graphics* page of the launcher on Windows, Linux, Android and Nintendo Switch.
 
 ## What the player needs
 
-Their own copy of the iPhone and iPad version **1.5.2**, as an `.ipa` file. Nothing of that version comes with this project, and there are no
-links to it.
+Their own copy of one of these. Nothing of them comes with this project, and there are no links to them.
 
-*Graphics > iPhone Textures > Choose .ipa File* converts the textures once and keeps them in the `PhoneTextures` folder of the launcher's
-data. The `.ipa` itself is not kept or changed, and nothing in it is run. The switch turns them on and off for the next start of the game,
-and *Remove Textures* deletes the folder.
+| System | Version | File |
+| --- | --- | --- |
+| iPhone and iPad | 1.5.2 | the `.ipa` |
+| Android | 1.5.0 | the `.obb` (`main.6200011.com.sega.sonic4epi.obb`), or a ZIP file with it |
 
-## What changes
+The `.apk` alone does not have the textures. Both versions have the same models and the same paintings, compressed in different ways, so it
+does not matter which one it is.
 
-57 textures. Each was compared with the one of the console, and only the better ones are taken:
+*Choose .ipa or .obb File* converts the textures once and keeps them in the `PhoneTextures` folder of the launcher's data. The file itself is
+not kept or changed, and nothing in it is run. *Remove Textures* deletes the folder.
 
-- Sonic and Super Sonic, all enemies, Eggman and all bosses.
-- The item boxes and the rope of Splash Hill, at twice the width and height. The extra life shows another drawing of Sonic there.
-- Two pictures of bubbles in Lost Labyrinth, also at twice the size.
+## The three choices
 
-What stays as it is:
+They count from the next start of the game.
 
-- **The stages.** The phone has the same paintings in a smaller size, so they would be less sharp.
-- **Most effects.** Their compression on the phone leaves them blurred or blocky.
-- **The ball of the fourth boss**, which the phone draws in another way.
+- **All original (PlayStation 3).** Nothing changes.
+- **Mixed: the best of both.** 57 textures, each compared with the one of the console: Sonic and Super Sonic, all enemies, Eggman and all
+  bosses; the item boxes and the rope of Splash Hill, at twice the width and height (the extra life shows another drawing of Sonic there);
+  and two pictures of bubbles in Lost Labyrinth.
+- **All from the phone version.** 744 more, for stages, decoration, objects and effects.
+
+The stages have the same paintings on the phone, mostly at three quarters of the width and height, so they are less sharp than the console's.
+That is why the mixed choice leaves them out. It also leaves out most effects, whose compression on the phone leaves them blurred or blocky.
+
+What stays as it is even with *All from the phone version*:
+
+- Menus and the display during the game, which have touch buttons and texts of their own on the phone.
+- Textures without a match that is certain. The phone packs the stages in large sheets, and some pieces are not in them or are drawn in
+  another way, like the ball of the fourth boss. Since the paintings are the same, they fit beside the others.
+- The shape of transparent parts of the stages, so that edges stay where the console's models need them.
 
 The light changes with them. The console shades characters in steps (`..toon..` textures), and the phone does not, because its textures have the
 shading painted in. Models that get these textures show them without the console's light (`painted.ini`, `nn::painted`). If a mod changes
@@ -41,11 +53,13 @@ A mod that changes the same texture counts more ([MODS.md](MODS.md)).
 
 ## How it works
 
-1. `launcher/src/phone_textures.rs` takes `resources.dz` out of the `.ipa`.
-2. `l10n/src/mobile.rs` reads that archive (LZMA, `lzma.rs`), the archives in it and their PVR textures (PVRTC or plain pixels, `pvr.rs`),
-   turns the pictures over, since they are stored the other way up, and writes them as DDS files. The list of what is taken is there too.
-3. The folder has the form of a mod. `launcher/src/mods.rs` puts it after the player's mods, and `l10n/src/mods.rs` does the rest. The game
-   sees a longer `data.cpk`; the file on disk is never changed.
+1. `launcher/src/phone_textures.rs` takes `resources.dz` out of the `.ipa`, or the `.obb`, which is an archive of the same kind.
+2. `l10n/src/mobile.rs` reads that archive (LZMA, `lzma.rs`, or stored pieces), the archives in it and their PVR textures (PVRTC, ETC1 or
+   plain pixels, `pvr.rs`), and writes them as DDS files. The pictures are stored the other way up, so they are turned over.
+3. The list of the mixed choice is in `mobile.rs`; the other one, with the place of each piece in its sheet, in `mobile_rest.txt`. They
+   become the folders `best` and `rest`.
+4. The folders have the form of mods. `launcher/src/mods.rs` puts those of the choice after the player's mods, and `l10n/src/mods.rs` does
+   the rest. The game sees a longer `data.cpk`; the file on disk is never changed.
 
 ## Tests
 
@@ -54,4 +68,5 @@ cargo test --release --manifest-path l10n/Cargo.toml
 cargo test --manifest-path launcher/Cargo.toml --lib phone
 ```
 
-With the player's own files: `S4_IPA=<.ipa>` for the launcher, and `S4_PHONE=<resources.dz>` with `S4_CPK=<data.cpk>` for `l10n`.
+With the player's own files: `S4_IPA=<.ipa>` and `S4_OBB=<.obb or ZIP>` for the launcher, and `S4_PHONE=<resources.dz or .obb>` with
+`S4_CPK=<data.cpk>` for `l10n`.

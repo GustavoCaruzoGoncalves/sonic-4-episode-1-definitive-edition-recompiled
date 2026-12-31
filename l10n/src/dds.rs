@@ -280,7 +280,8 @@ pub(crate) fn keep_alpha(d: &mut [u8]) {
 /// Only the blocks are put together, so nothing is compressed twice.
 pub(crate) fn take_alpha(new: Vec<u8>, old: &[u8]) -> Vec<u8> {
     let plain = |d: &[u8], kind: &[u8]| playable(d) && d[84..88] == *kind && le(d, 28) <= 1;
-    let same = plain(&new, b"DXT1") && plain(old, b"DXT5") && new[12..20] == old[12..20];
+    // The blocks of both kinds are eight bytes of transparency and eight of colour.
+    let same = plain(&new, b"DXT1") && old.get(84..88).is_some_and(|k| (k == b"DXT5" || k == b"DXT3") && plain(old, k)) && new[12..20] == old[12..20];
     if new.get(KEEP_ALPHA.0) != Some(KEEP_ALPHA.1) || !same {
         return new;
     }

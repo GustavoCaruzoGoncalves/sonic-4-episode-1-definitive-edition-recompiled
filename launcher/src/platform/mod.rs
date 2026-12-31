@@ -84,7 +84,7 @@ pub enum PickKind {
     Prototype,
     /// A mod in a ZIP.
     Mod,
-    /// The iPhone version, for its textures. New ones go last: Android counts them.
+    /// The phone version, for its textures. New ones go last: Android counts them.
     PhoneApp,
 }
 

@@ -2,7 +2,7 @@
 //!
 //!   sonic4-l10n build   <data.cpk> <lang> <out.s4lp> [<path in the archive>=<file>...]
 //!   sonic4-l10n mods    <data.cpk> <lang> <folder for the result> <mod folder>...
-//!   sonic4-l10n phone   <resources.dz> <folder>  the iPhone textures as a mod folder
+//!   sonic4-l10n phone   <resources.dz or .obb> <folder>  its textures as two mod folders
 //!   sonic4-l10n preview <data.cpk> <lang> <folder>
 //!   sonic4-l10n fit     <data.cpk> <lang>        texts that had to be narrowed
 //!   sonic4-l10n matrix  <out.csv>
@@ -48,7 +48,7 @@ fn run(a: &[&str]) -> Result<(), String> {
         ["phone", package, out] => {
             let from = fs::File::open(package).map_err(io)?;
             sonic4_l10n::mobile::convert(from, Path::new(out)).map_err(|e| format!("{e:?}"))?;
-            println!("{} textures", sonic4_l10n::mobile::count());
+            println!("{:?} textures", sonic4_l10n::mobile::count());
         }
         ["preview", cpk, lang, dir] => {
             fs::create_dir_all(dir).map_err(io)?;
