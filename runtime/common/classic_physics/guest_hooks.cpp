@@ -211,7 +211,7 @@ void crouch(guest_call& call, player p)
 
 /* ---- what the trace of the tests reads ------------------------------------ */
 #ifdef SONIC4_ABILITIES_LAB
-struct { int kind, seq[3], angle, steps, wall, ceiling, had_ground; unsigned taken; int32_t start[3], carry[2]; bool open; } g_row;
+struct { int kind, seq[3], angle, steps, wall, ceiling, had_ground; unsigned taken; int32_t start[3], carry[2], before; bool open; } g_row;
 FILE* lab()
 {
     static FILE* f;
@@ -387,7 +387,8 @@ extern "C" void sonic4_classic_before_decide(ppu_context* ctx, uint32_t at)
     }
     read_speed(p, g_c.was);
     choose_numbers(p);
-    LAB(g_row.seq[0] = (int)p.u32(P_SEQ); g_row.angle = p.u16(P_ANGLE); g_row.had_ground = p.ground();)
+    LAB(g_row.seq[0] = (int)p.u32(P_SEQ); g_row.angle = p.u16(P_ANGLE); g_row.had_ground = p.ground();
+        g_row.before = p.s32(P_GROUND_SPEED);)
     if (g_c.was == SPIN && (m == MANIA || g_c.k.down))      /* the Mega Drive lets go before the charge fades */
         g_c.b.spin = (m == MANIA ? mania::spin_step : md::spin_step)(g_c.b.spin, (p.u16(P_KEY_PUSH) & KEY_JUMP) != 0);
     /* The Mega Drive looks at how he was drawn: a press as he lets go of down still charges. */
@@ -449,7 +450,7 @@ SONIC4_UW_HOOK(0009AE60)
     }
     if (!released) read_speed(p, k);
     LAB(g_row.kind = g_c.jumped ? 7 : released ? 6 : k; g_row.seq[1] = (int)p.u32(P_SEQ); g_row.taken = g_taken; g_row.open = true;
-        g_row.start[0] = p.s32(P_GROUND_SPEED); g_row.start[1] = p.s32(P_SPEED_X); g_row.start[2] = p.s32(P_SPEED_Y);
+        g_row.start[0] = g_c.jumped ? g_row.before : p.s32(P_GROUND_SPEED); g_row.start[1] = p.s32(P_SPEED_X); g_row.start[2] = p.s32(P_SPEED_Y);
         g_row.wall = g_row.ceiling = 0;)
     if (p.u32(P_PAUSE)) {
         const uint32_t x = p.u32(P_SPEED_X), y = p.u32(P_SPEED_Y);

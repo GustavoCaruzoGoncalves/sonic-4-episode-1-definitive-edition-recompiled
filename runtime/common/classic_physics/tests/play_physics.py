@@ -73,14 +73,14 @@ def compare(path):
             out.taken += 1
             known = last is not None and last == row["step"] - 1        # then only what the game changed
             if known and ground == (not sim.air):
-                if ground and kind not in (JUMPS, RELEASE):
+                if ground and kind != RELEASE:
                     sim.g = inward(row["g0"])
                     sim.vx, sim.vy = (sim.cos(sim.angle) * sim.g) >> 8, (sim.sin(sim.angle) * sim.g) >> 8
                 elif not ground:
                     sim.vx = inward(row["x0"]) if row["taken"] & 2 else sim.vx
                     sim.vy = inward(row["y0"]) if row["taken"] & 4 else sim.vy
             elif ground:
-                sim.g = inward(row["g0"]) if kind not in (JUMPS, RELEASE) else sim.g
+                sim.g = inward(row["g0"]) if kind != RELEASE else sim.g
                 sim.angle, sim.air = angle, False
                 sim.vx, sim.vy = (sim.cos(angle) * sim.g) >> 8, (sim.sin(angle) * sim.g) >> 8
                 sim.roll = kind == ROLL
