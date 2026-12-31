@@ -16,6 +16,7 @@ pub mod beta_levels;
 pub mod gameplay;
 pub mod game_format;
 pub mod game_menu;
+pub mod mods;
 pub mod glyphs;
 pub mod graphics_options;
 pub mod hardware;
@@ -31,6 +32,7 @@ pub mod platform;
 pub mod quick_menu;
 #[cfg(not(any(target_os = "android", switch)))]
 pub mod recomp_cli;
+pub mod recomp_channel;
 pub mod retroachievements;
 pub mod runtime;
 #[cfg(target_os = "android")]

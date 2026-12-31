@@ -194,6 +194,11 @@ pub fn os_locale() -> String {
     }
 }
 
+/// Where RecompLauncher listens for achievements (`crate::recomp_channel`).
+pub fn recomplauncher_session() -> Option<String> {
+    host_string("recompLauncherSession")
+}
+
 /// RecompLauncher starts the activity with this extra.
 pub fn hosted_by_recomplauncher() -> bool {
     host_string("recompLauncherExtra").as_deref() == Some("1")
@@ -284,6 +289,7 @@ fn kind_from(code: jint) -> Option<PickKind> {
         PickKind::DataDir,
         PickKind::DiagnosticsZip,
         PickKind::Prototype,
+        PickKind::Mod,
     ]
     .into_iter()
     .find(|k| *k as jint == code)

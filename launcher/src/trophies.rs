@@ -453,6 +453,13 @@ fn parse_unlocks(text: &str) -> Result<BTreeMap<u32, UnlockRecord>, String> {
     Ok(out)
 }
 
+/// The trophies earned, for a look while the game may be writing them: `None` if the file
+/// cannot be read right now. Changes nothing.
+pub fn peek(user_data: &Path) -> Option<std::collections::BTreeSet<u32>> {
+    let text = fs::read_to_string(unlock_json_path(user_data)).ok()?;
+    Some(parse_unlocks(&text).ok()?.into_keys().collect())
+}
+
 pub fn load_progress(user_data: &Path) -> TrophyProgress {
     let primary = unlock_json_path(user_data);
     let rich = rich_json_path(user_data);

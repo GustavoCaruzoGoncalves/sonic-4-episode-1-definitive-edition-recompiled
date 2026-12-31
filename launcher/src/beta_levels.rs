@@ -36,7 +36,7 @@ pub fn installed(data_root: &Path) -> bool {
 }
 
 pub fn extras(data_root: &Path) -> Extras {
-    Extras { files: files().map(|(_, to)| (to.clone(), Content::File(folder(data_root).join(to)))).collect() }
+    Extras { files: files().map(|(_, to)| (to.clone(), Content::File(folder(data_root).join(to)))).collect(), ..Extras::default() }
 }
 
 pub enum ImportError {

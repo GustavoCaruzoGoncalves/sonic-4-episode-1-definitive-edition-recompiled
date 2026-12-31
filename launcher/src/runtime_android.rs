@@ -109,7 +109,7 @@ impl RuntimeController {
             .map(|_| supplement);
         let l10n_cache = paths.game_cache_dir(&record.title_id).join("l10n");
         let beta = input.gameplay.beta_levels.then_some(paths.data_root.as_path());
-        let (localization, notice) = game_language(&cpk, &language, &l10n_cache, beta, logger);
+        let (localization, notice) = game_language(&cpk, &language, &l10n_cache, beta, &crate::mods::active(&paths.data_root), logger);
         if let Ok(mut slot) = self.notice.lock() {
             *slot = notice;
         }

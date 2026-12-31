@@ -67,34 +67,47 @@ fn apply_trophy_lang(cmd: &mut Command, trophy_lang: &str, run_dir: &Path) {
 
 /// Environment that makes the whole game follow the launcher language, and a warning
 /// for the user when the game texts could not be prepared. With `beta` (the launcher's
-/// data folder) the prototype's acts take part, if their maps are there.
+/// data folder) the prototype's acts take part, if their maps are there, and with `mods`
+/// (`crate::mods::active`) what those change.
 /// Contract: `docs/global-localization/CONTRACT.md`.
 pub(crate) fn game_language(
     cpk: &Path,
     lang: &str,
     cache: &Path,
     beta: Option<&Path>,
+    mods: &[PathBuf],
     logger: &AppLogger,
 ) -> (Vec<(&'static str, String)>, Option<String>) {
-    let mut beta_failed = None;
-    if let Some(root) = beta.filter(|root| crate::beta_levels::installed(root)) {
-        match sonic4_l10n::prepare_with(cpk, lang, cache, crate::beta_levels::extras(root)) {
+    let mut failed = None;
+    let beta = beta.filter(|root| crate::beta_levels::installed(root));
+    // Everything the player asked for, then without the mods, then the game as it is.
+    let mut tries = vec![(beta, mods)];
+    if !mods.is_empty() && beta.is_some() {
+        tries.push((beta, &[]));
+    }
+    for (beta, mods) in tries.into_iter().filter(|(b, m)| b.is_some() || !m.is_empty()) {
+        let extras = beta.map(crate::beta_levels::extras).unwrap_or_default();
+        match sonic4_l10n::prepare_mods(cpk, lang, cache, extras, mods) {
             Ok(mut ready) => {
-                logger.info(LogCategory::Runtime, format!("{}, with the beta levels", ready.note));
-                ready.env.push((crate::beta_levels::VARIABLE, "1".into()));
-                return (ready.env, None);
+                let with = if beta.is_some() { ", with the beta levels" } else { "" };
+                logger.info(LogCategory::Runtime, format!("{}{with}, {} mods", ready.note, mods.len()));
+                if beta.is_some() {
+                    ready.env.push((crate::beta_levels::VARIABLE, "1".into()));
+                }
+                return (ready.env, failed);
             }
             Err(err) => {
-                let warning = crate::i18n::tf("beta.failed", &[("err", &err)]);
+                let key = if mods.is_empty() { "beta.failed" } else { "mods.failed" };
+                let warning = crate::i18n::tf(key, &[("err", &err)]);
                 logger.warn(LogCategory::Runtime, warning.clone());
-                beta_failed = Some(warning);
+                failed = Some(warning);
             }
         }
     }
     match sonic4_l10n::prepare(cpk, lang, cache) {
         Ok(ready) => {
             logger.info(LogCategory::Runtime, ready.note);
-            (ready.env, beta_failed)
+            (ready.env, failed)
         }
         Err(err) => {
             let name = |code: &str| {
@@ -593,7 +606,7 @@ impl RuntimeController {
         let l10n_cache = paths.game_cache_dir(&record.title_id).join("l10n");
         cmd.env_remove(crate::beta_levels::VARIABLE);
         let beta = input.gameplay.beta_levels.then_some(paths.data_root.as_path());
-        let (l10n_env, notice) = game_language(&hdd_cpk, &language, &l10n_cache, beta, logger);
+        let (l10n_env, notice) = game_language(&hdd_cpk, &language, &l10n_cache, beta, &crate::mods::active(&paths.data_root), logger);
         cmd.envs(l10n_env);
         if let Ok(mut extra) = self.extra.lock() {
             cmd.envs(extra.drain(..));
@@ -1167,7 +1180,7 @@ mod tests {
         let logger = AppLogger::new(dir.clone());
         let absent = dir.join("absent.cpk");
         for (code, _) in crate::i18n::supported_languages() {
-            let (env, warning) = game_language(&absent, code, &dir.join("l10n"), None, &logger);
+            let (env, warning) = game_language(&absent, code, &dir.join("l10n"), None, &[], &logger);
             let get = |key| env.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str());
             assert_eq!(get("SONIC4_LANG"), Some(*code));
             assert_eq!(get("PS3_LANG"), Some(sonic4_l10n::fallback_language(code)));

@@ -128,6 +128,11 @@ public final class LauncherActivity extends NativeActivity {
                 + "@" + Math.round(mode.getRefreshRate());
     }
 
+    String recompLauncherSession() {
+        Intent intent = getIntent();
+        return intent == null ? null : intent.getStringExtra("RL_SESSION");
+    }
+
     String recompLauncherExtra() {
         Intent intent = getIntent();
         return intent == null ? null : intent.getStringExtra("RECOMPLAUNCHER");

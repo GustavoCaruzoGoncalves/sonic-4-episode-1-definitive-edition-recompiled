@@ -30,9 +30,20 @@ pub const MAGIC_LONG: &[u8; 8] = b"S4LP0002";
 #[derive(Default)]
 pub struct Extras {
     pub files: Vec<(String, Content)>,
+    /// An archive inside the game's one, and files of it with their new contents.
+    pub inside: Option<(String, Vec<(String, Content)>)>,
 }
 
 impl Extras {
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.inside.is_none()
+    }
+
+    pub(crate) fn add(&mut self, other: Extras) {
+        self.files.extend(other.files);
+        self.inside = other.inside.or(self.inside.take());
+    }
+
     /// Changes when the files do. Empty without files.
     pub(crate) fn stamp(&self) -> Result<String, String> {
         let mut all = String::new();
@@ -216,7 +227,20 @@ struct Outcome {
     glyphs: String,
 }
 
-fn paint(job: &Job, archive: &Archive, mut data: Vec<u8>) -> Result<Outcome, String> {
+struct Input {
+    data: Vec<u8>,
+    /// Textures that a mod has replaced. They stay as they are.
+    theirs: Vec<String>,
+}
+
+fn own_textures(old: &[u8], new: &[u8]) -> Vec<String> {
+    let (Ok(a), Ok(b)) = (amb::walk(old), amb::walk(new)) else { return vec![] };
+    let same = |x: &amb::Entry, y: &amb::Entry| old[x.start..x.start + x.len] == new[y.start..y.start + y.len];
+    a.iter().zip(&b).filter(|(x, y)| !same(x, y)).map(|(_, y)| y.name.clone()).collect()
+}
+
+fn paint(job: &Job, archive: &Archive, input: Input) -> Result<Outcome, String> {
+    let Input { mut data, theirs } = input;
     let files = amb::walk(&data).map_err(|e| format!("{}: {e}", archive.path))?;
     let mut report = Report::default();
     let mut textures = Vec::new();
@@ -238,6 +262,9 @@ fn paint(job: &Job, archive: &Archive, mut data: Vec<u8>) -> Result<Outcome, Str
         }
         let i = find_texture(&files, &tex.name, job.slot)
             .ok_or_else(|| at("texture not found in this game version".into()))?;
+        if theirs.contains(&files[i].name) {
+            continue;
+        }
         let range = files[i].start..files[i].start + files[i].len;
         let original = dds::decode(&data[range.clone()]).map_err(at)?;
         let mut img =
@@ -383,7 +410,7 @@ fn paint(job: &Job, archive: &Archive, mut data: Vec<u8>) -> Result<Outcome, Str
             let other = SLOTS.iter().any(|s| n.ends_with(&format!("_{s}.DDS")));
             let family = n.starts_with("G_RSLT_") || n.starts_with("G_START_TEX_") || n.starts_with("G_OVER_")
                 || n.starts_with("G_MSG_TEX_") || n.starts_with("D_LOAD_TEXT_") || n.starts_with("G_FIX_SP_TEX_");
-            if other && family && !own(&n) && e.len > 128 {
+            if other && family && !own(&n) && e.len > 128 && !theirs.contains(&e.name) {
                 data[e.start + 128..e.start + e.len].fill(0);
             }
         }
@@ -393,7 +420,7 @@ fn paint(job: &Job, archive: &Archive, mut data: Vec<u8>) -> Result<Outcome, Str
 }
 
 /// Splits the layout's archives between the available cores.
-fn paint_all(job: &Job, list: &[Archive], data: Vec<Vec<u8>>) -> Result<Vec<(Outcome, Vec<u8>)>, String> {
+fn paint_all(job: &Job, list: &[Archive], data: Vec<Input>) -> Result<Vec<(Outcome, Vec<u8>)>, String> {
     let n = list.len();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let input: Vec<_> = data.into_iter().map(|d| std::sync::Mutex::new(Some(d))).collect();
@@ -432,7 +459,7 @@ pub fn build(path: &Path, lang: &str) -> Result<Option<Built>, String> {
 pub fn build_with(path: &Path, lang: &str, extras: Extras) -> Result<Option<Built>, String> {
     let texts = catalog::texts(lang).ok_or_else(|| format!("unsupported language {lang}"))?;
     let slot = slot(lang).ok_or_else(|| format!("unsupported language {lang}"))?;
-    if !slot.redraw && extras.files.is_empty() {
+    if !slot.redraw && extras.is_empty() {
         return Ok(None);
     }
     let mut cpk = Cpk::open(path)?;
@@ -440,7 +467,7 @@ pub fn build_with(path: &Path, lang: &str, extras: Extras) -> Result<Option<Buil
     let step = cpk.alignment();
     let up = |v: u64| v.div_ceil(step) * step;
 
-    let long = !extras.files.is_empty();
+    let long = !extras.is_empty();
     let mut end = up(cpk.len);
     let mut segments: Vec<(u64, u64, Content)> = Vec::new();
     // Added files first: they renumber the others.
@@ -474,9 +501,10 @@ pub fn build_with(path: &Path, lang: &str, extras: Extras) -> Result<Option<Buil
             let i = cpk.find(&a.path).ok_or_else(|| format!("{} not found in data.cpk", a.path))?;
             index.push(i);
             // The language is drawn over what the other changes left.
+            let original = cpk.read(i)?;
             data.push(match pending.get(&i) {
-                Some(c) => c.load()?,
-                None => cpk.read(i)?,
+                Some(c) => Input { theirs: own_textures(&original, &c.load()?), data: c.load()? },
+                None => Input { theirs: vec![], data: original },
             });
         }
         let results = paint_all(&job, &list, data)?;
@@ -534,6 +562,23 @@ pub fn build_with(path: &Path, lang: &str, extras: Extras) -> Result<Option<Buil
             report.no_glyph.extend(o.report.no_glyph);
             textures.extend(o.textures);
         }
+    }
+    if let Some((name, files)) = extras.inside {
+        // The archive gets longer: its new files are after everything else, and what is
+        // in between is of no interest to it.
+        let mut inner = Cpk::inside(path, &cpk, &name)?;
+        let outer = cpk.find(&name).ok_or("archive lost while adding files")?;
+        let from = cpk.entries[outer].offset;
+        for (file, content) in files {
+            let i = inner.find(&file).ok_or_else(|| format!("{file} not found in {name}"))?;
+            let size = content.len()?;
+            inner.redirect(i, end - from, size, size)?;
+            segments.push((end, size, content));
+            end = up(end + size);
+        }
+        cpk.redirect(outer, from, end - from, end - from)?;
+        let toc = inner.stored_toc();
+        segments.push((from + inner.toc_at, toc.len() as u64, Content::Bytes(toc)));
     }
     for (i, content) in pending {
         let size = content.len()?;

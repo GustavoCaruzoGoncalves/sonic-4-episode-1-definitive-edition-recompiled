@@ -77,8 +77,10 @@ pub enum PickKind {
     ReplaceRap,
     DataDir,
     DiagnosticsZip,
-    /// The package of the prototype, or a ZIP with it. Kept last: Android counts them.
+    /// The package of the prototype, or a ZIP with it. 
     Prototype,
+    /// A mod in a ZIP. New ones go last: Android counts them.
+    Mod,
 }
 
 #[derive(Debug, Clone)]

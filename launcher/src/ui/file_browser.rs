@@ -28,7 +28,7 @@ static LAST: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 fn extensions(kind: PickKind) -> &'static [&'static str] {
     match kind {
-        PickKind::GameZip | PickKind::DiagnosticsZip => &["zip"],
+        PickKind::GameZip | PickKind::DiagnosticsZip | PickKind::Mod => &["zip"],
         PickKind::GamePkg => &["pkg"],
         PickKind::Prototype => &["pkg", "zip"],
         PickKind::RapLicense | PickKind::ReplaceRap => &["rap"],

@@ -7,9 +7,10 @@ use crate::ui::{icons, layout, theme};
 use eframe::egui::{self, Align2, FontId, Rect, Sense, Ui, Vec2};
 
 /// (page, icon, name, what is in it).
-const PAGES: [(NavTab, icons::Lines, &str, &str); 9] = [
+const PAGES: [(NavTab, icons::Lines, &str, &str); 10] = [
     (NavTab::Games, icons::PACKAGE, "settings.game", "settings.game_d"),
     (NavTab::Gameplay, icons::PLAY, "gameplay.title", "gameplay.about"),
+    (NavTab::Mods, icons::FOLDER, "mods.title", "mods.about"),
     (NavTab::Graphics, icons::MONITOR, "nav.graphics", "settings.graphics_d"),
     (NavTab::AudioInput, icons::GAMEPAD_2, "nav.audio", "settings.audio_d"),
     (NavTab::PerfOverlay, icons::ACTIVITY, "nav.perf_overlay", "settings.overlay_d"),
@@ -21,7 +22,7 @@ const PAGES: [(NavTab, icons::Lines, &str, &str); 9] = [
 
 /// The pages in the order of the list.
 #[cfg(switch)]
-pub fn pages() -> [NavTab; 9] {
+pub fn pages() -> [NavTab; 10] {
     PAGES.map(|(page, ..)| page)
 }
 

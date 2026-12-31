@@ -1,0 +1,58 @@
+# Mods
+
+Mods made for the PC version of the game (Steam) work here as they are: same folders, same `mod.ini`, same `mods.ini`. The option is the same on
+Windows, Linux, Android and Nintendo Switch: *Settings > Mods*.
+
+## For players
+
+- **Install from a ZIP** takes the file as it was downloaded. RAR and 7-Zip files have to be extracted and packed as a ZIP first.
+- A mod is on after it is installed. Changes take effect the next time the game starts.
+- When two mods change the same file, the one higher in the list is used.
+- The folders are in `Mods`, in the launcher's data. A folder copied there by hand is listed too, but is off.
+- The game itself is never changed. Without mods everything is as before.
+
+After a start, the page says how many files of each mod are in use and how many were left out, and why.
+
+| In a mod | Here |
+| --- | --- |
+| Textures (`.DDS`: DXT1, DXT3, DXT5, 24 and 32 bits, with or without mip levels, up to 4096 x 4096) | used |
+| Music and sound effects (`Intro.adx`, `Loop.adx`) | used |
+| Whole `.AMB`, `.CSB` and `.CPK` archives of the PC version | their textures and sounds are used |
+| Models and animations (`.ZNO`, `.ZNM`, `.ZNV`), their texture lists, effects, shaders | left out: the PlayStation 3 stores them differently |
+| `.dll`, `.exe` and patches of the PC program | left out |
+| Files with a name that this version of the game does not have | left out |
+
+A mod that replaces a model together with its textures can look wrong, because the new textures are then on the old model.
+
+## The format
+
+```
+<mod>/mod.ini                                       Name=, Author=, Version=, Description=
+<mod>/G_COM/PLY/SON_TEX.AMB/CHR_SONIC_BODY01_DIF.DDS
+<mod>/SOUND/SONICDL_SNG01/Synth/materials/S4EP1_12_Title_Mixed4816_wav.aax/Intro.adx
+mods.ini                                            the folders that are on, one per line, the first counts most
+```
+
+Archives are folders, with or without their extension or an `_extracted` at the end. Upper and lower case are the same.
+
+Only standard ADX is taken: 4 bits, one or two channels, up to 48000 Hz, not encrypted.
+
+## How it works
+
+1. `launcher/src/mods.rs` unpacks the ZIP, keeps the list and gives the folders that are on.
+2. `l10n/src/mods.rs` finds the file of the game that each file of a mod belongs to, and makes the new archives: `amb.rs` for textures, `utf.rs` for
+   the sound banks. The number of samples, channels and the rate in the bank follow the new sound.
+3. `l10n/src/overlay.rs` writes them after the end of `data.cpk` in the patch file of the language. The songs are in an archive inside that one;
+   only its table and the new songs are written, not the other 100 MB.
+4. The runtime lays the patch over `data.cpk` while the game reads it (`s4_l10n_overlay.h`).
+
+The patch is made again only when a mod, its order, the language or the game changes. Textures with translated words are drawn by the launcher in
+some languages; one that a mod replaces stays as the mod has it. If the patch cannot be made, the game starts without mods and the launcher says why.
+
+## Tests
+
+```bash
+S4_CPK=<data.cpk> cargo test --release --manifest-path l10n/Cargo.toml
+cargo test --manifest-path launcher/Cargo.toml --lib mods
+cargo run --release --features tool --manifest-path l10n/Cargo.toml -- mods <data.cpk> <language> <folder for the result> <mod folder>...
+```

@@ -6,6 +6,10 @@
 
 - **Beta Levels**, off by default: Casino Street Act 2 as a pinball act and Lost Labyrinth Act 2 as a mine cart act, as in the prototype of
   February 2010 ([#8](https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/issues/8)). You need your own copy of the prototype; see [docs/BETA_LEVELS.md](docs/BETA_LEVELS.md).
+- **Mods of the PC version**, on every platform: install them from a ZIP in *Settings > Mods*, as they are. Textures, music and sound effects are used;
+  models, animations and programs of the PC version are left out. See [docs/MODS.md](docs/MODS.md).
+- **RecompLauncher**: a Mods tab, more settings (anti-aliasing, gameplay options), clear messages when the game cannot start, and reports of the
+  game's trophies for Recomp Achievements. See [docs/RECOMPLAUNCHER.md](docs/RECOMPLAUNCHER.md).
 
 ## 1.1.2
 

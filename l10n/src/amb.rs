@@ -1,7 +1,13 @@
 //! `#AMB` archives: nested containers of textures (DDS) and sprite data (AMA).
 
+use std::collections::BTreeMap;
+
 fn be(b: &[u8], o: usize) -> Option<usize> {
     Some(u32::from_be_bytes(b.get(o..o + 4)?.try_into().ok()?) as usize)
+}
+
+fn le(b: &[u8], o: usize) -> Option<usize> {
+    Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?) as usize)
 }
 
 pub struct Entry {
@@ -19,13 +25,19 @@ pub fn walk(b: &[u8]) -> Result<Vec<Entry>, String> {
 }
 
 fn level(b: &[u8], at: usize, len: usize, pre: &str, depth: u32, out: &mut Vec<Entry>) -> Option<()> {
+    level_as(b, at, len, pre, depth, out, be)
+}
+
+type Word = fn(&[u8], usize) -> Option<usize>;
+
+fn level_as(b: &[u8], at: usize, len: usize, pre: &str, depth: u32, out: &mut Vec<Entry>, word: Word) -> Option<()> {
     let a = b.get(at..at.checked_add(len)?)?;
     if a.get(..4)? != b"#AMB" || depth > 6 {
         return None;
     }
-    let (n, table, names) = (be(a, 0x10)?, be(a, 0x14)?, be(a, 0x1c)?);
+    let (n, table, names) = (word(a, 0x10)?, word(a, 0x14)?, word(a, 0x1c)?);
     for i in 0..n {
-        let (o, l) = (be(a, table + 16 * i)?, be(a, table + 16 * i + 4)?);
+        let (o, l) = (word(a, table + 16 * i)?, word(a, table + 16 * i + 4)?);
         let name = if names == 0 {
             i.to_string()
         } else {
@@ -36,12 +48,63 @@ fn level(b: &[u8], at: usize, len: usize, pre: &str, depth: u32, out: &mut Vec<E
         let body = a.get(o..o.checked_add(l)?)?;
         let name = format!("{pre}{name}");
         if body.starts_with(b"#AMB") {
-            level(b, at + o, l, &format!("{name}/"), depth + 1, out)?;
+            level_as(b, at + o, l, &format!("{name}/"), depth + 1, out, word)?;
         } else {
             out.push(Entry { name, start: at + o, len: l });
         }
     }
     Some(())
+}
+
+/// The archive with other data in some of its leaves, numbered as `walk` gives them.
+pub fn replace(b: &[u8], new: &BTreeMap<usize, Vec<u8>>) -> Result<Vec<u8>, String> {
+    rebuild(b, new, &mut 0).ok_or_else(|| "damaged AMB archive".into())
+}
+
+fn rebuild(a: &[u8], new: &BTreeMap<usize, Vec<u8>>, next: &mut usize) -> Option<Vec<u8>> {
+    let (n, table, names) = (be(a, 0x10)?, be(a, 0x14)?, be(a, 0x1c)?);
+    let items = (0..n).map(|i| {
+        let (o, l) = (be(a, table + 16 * i)?, be(a, table + 16 * i + 4)?);
+        let body = a.get(o..o.checked_add(l)?)?;
+        if body.starts_with(b"#AMB") {
+            return Some((o, rebuild(body, new, next)?));
+        }
+        *next += 1;
+        Some((o, new.get(&(*next - 1)).cloned().unwrap_or_else(|| body.to_vec())))
+    });
+    let items: Vec<(usize, Vec<u8>)> = items.collect::<Option<_>>()?;
+    // Files in the order they are stored in, each on a multiple of 32.
+    // Empty ones may have no place at all and keep what the table says.
+    let mut order: Vec<usize> = (0..n).filter(|&i| !items[i].1.is_empty()).collect();
+    order.sort_by_key(|&i| items[i].0);
+    let first = order.first().map_or(a.len(), |&i| items[i].0).max(table + 16 * n);
+    let mut out = a.get(..first)?.to_vec();
+    let put = |out: &mut Vec<u8>, at: usize, v: usize| out.get_mut(at..at + 4).map(|s| s.copy_from_slice(&(v as u32).to_be_bytes()));
+    for i in order {
+        out.resize(out.len().div_ceil(32) * 32, 0);
+        let at = out.len();
+        out.extend_from_slice(&items[i].1);
+        put(&mut out, table + 16 * i, at)?;
+        put(&mut out, table + 16 * i + 4, items[i].1.len())?;
+    }
+    out.resize(out.len().div_ceil(32) * 32, 0);
+    if names >= first {
+        let at = out.len();
+        put(&mut out, 0x1c, at)?;
+        out.extend_from_slice(a.get(names..)?);
+    }
+    Some(out)
+}
+
+/// The same as `walk` for an archive of either byte order: the PC version's are
+/// little endian.
+pub fn walk_any(b: &[u8]) -> Option<Vec<Entry>> {
+    if let Ok(list) = walk(b) {
+        return Some(list);
+    }
+    let mut out = Vec::new();
+    level_as(b, 0, b.len(), "", 0, &mut out, le)?;
+    Some(out)
 }
 
 /// A sprite action in an `#AMA`: where it is drawn and which part of a texture it shows.

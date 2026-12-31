@@ -9,10 +9,27 @@
       "label": "Your Sonic the Hedgehog 4: Episode I EU copy (NPEB00153): the PSN .pkg, or a ZIP with the .pkg and its .rap.",
       "help": "The first setup needs a network connection. No .keys file is requested.",
       "formats": [
-        { "type": "file", "extensions": ["pkg"], "requires": ["rap"] },
-        { "type": "file", "extensions": ["zip"] }
+        {
+          "type": "file",
+          "extensions": [
+            "pkg"
+          ],
+          "requires": [
+            "rap"
+          ]
+        },
+        {
+          "type": "file",
+          "extensions": [
+            "zip"
+          ]
+        }
       ],
-      "check": { "ids": ["NPEB00153"] }
+      "check": {
+        "ids": [
+          "NPEB00153"
+        ]
+      }
     },
     {
       "id": "rap",
@@ -20,7 +37,14 @@
       "help": "Asked only when you pick a .pkg. A ZIP that already contains the matching .rap does not need this file.",
       "role": "other",
       "optional": true,
-      "formats": [{ "type": "file", "extensions": ["rap"] }]
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "rap"
+          ]
+        }
+      ]
     }
   ],
   "start": {
@@ -29,7 +53,10 @@
       "Sonic4-Recompiled-Linux-x86_64.AppImage",
       "Sonic4RecompLauncher"
     ],
-    "args": ["--recomplauncher-play", "--data={data}"],
+    "args": [
+      "--recomplauncher-play",
+      "--data={data}"
+    ],
     "opens": "game"
   },
   "prepare": {
@@ -45,7 +72,9 @@
       "--data={data}"
     ],
     "label": "Decrypt and prepare your PKG and RAP",
-    "done": ["{data}/Games/NPEB00153/Prepared/self/EU_Retail.ELF"],
+    "done": [
+      "{data}/Games/NPEB00153/Prepared/self/EU_Retail.ELF"
+    ],
     "keeps_copy": true
   },
   "saves": [
@@ -56,7 +85,11 @@
     {
       "id": "main",
       "format": "toml",
-      "file": [{ "path": "{data}/Config/launcher_config.toml" }],
+      "file": [
+        {
+          "path": "{data}/Config/launcher_config.toml"
+        }
+      ],
       "new": {
         "schema_version": "1",
         "first_launch_completed": "true",
@@ -71,10 +104,22 @@
       "help": "Windowed or borderless fullscreen.",
       "group": "Graphics",
       "choices": [
-        { "label": "Windowed", "set": { "global_graphics/display_mode": "\"Windowed\"" } },
-        { "label": "Borderless", "set": { "global_graphics/display_mode": "\"BorderlessFullscreen\"" } }
+        {
+          "label": "Windowed",
+          "set": {
+            "global_graphics/display_mode": "\"Windowed\""
+          }
+        },
+        {
+          "label": "Borderless",
+          "set": {
+            "global_graphics/display_mode": "\"BorderlessFullscreen\""
+          }
+        }
       ],
-      "defaults": { "global_graphics/display_mode": "\"Windowed\"" }
+      "defaults": {
+        "global_graphics/display_mode": "\"Windowed\""
+      }
     },
     {
       "id": "backend",
@@ -82,10 +127,22 @@
       "help": "Vulkan is the default. OpenGL is available when Vulkan is not usable.",
       "group": "Graphics",
       "choices": [
-        { "label": "Vulkan", "set": { "global_graphics/backend": "\"Vulkan\"" } },
-        { "label": "OpenGL", "set": { "global_graphics/backend": "\"OpenGL\"" } }
+        {
+          "label": "Vulkan",
+          "set": {
+            "global_graphics/backend": "\"Vulkan\""
+          }
+        },
+        {
+          "label": "OpenGL",
+          "set": {
+            "global_graphics/backend": "\"OpenGL\""
+          }
+        }
       ],
-      "defaults": { "global_graphics/backend": "\"Vulkan\"" }
+      "defaults": {
+        "global_graphics/backend": "\"Vulkan\""
+      }
     },
     {
       "id": "resolution",
@@ -93,11 +150,32 @@
       "help": "Internal window size used by the runtime.",
       "group": "Graphics",
       "choices": [
-        { "label": "1280x720", "set": { "global_graphics/width": "1280", "global_graphics/height": "720" } },
-        { "label": "1920x1080", "set": { "global_graphics/width": "1920", "global_graphics/height": "1080" } },
-        { "label": "2560x1440", "set": { "global_graphics/width": "2560", "global_graphics/height": "1440" } }
+        {
+          "label": "1280x720",
+          "set": {
+            "global_graphics/width": "1280",
+            "global_graphics/height": "720"
+          }
+        },
+        {
+          "label": "1920x1080",
+          "set": {
+            "global_graphics/width": "1920",
+            "global_graphics/height": "1080"
+          }
+        },
+        {
+          "label": "2560x1440",
+          "set": {
+            "global_graphics/width": "2560",
+            "global_graphics/height": "1440"
+          }
+        }
       ],
-      "defaults": { "global_graphics/width": "1920", "global_graphics/height": "1080" }
+      "defaults": {
+        "global_graphics/width": "1920",
+        "global_graphics/height": "1080"
+      }
     },
     {
       "id": "present",
@@ -105,11 +183,69 @@
       "help": "FIFO waits for the display. Mailbox keeps the newest frame. Immediate does not wait.",
       "group": "Graphics",
       "choices": [
-        { "label": "On (FIFO)", "set": { "global_graphics/present_mode": "\"Fifo\"" } },
-        { "label": "Mailbox", "set": { "global_graphics/present_mode": "\"Mailbox\"" } },
-        { "label": "Off", "set": { "global_graphics/present_mode": "\"Immediate\"" } }
+        {
+          "label": "On (FIFO)",
+          "set": {
+            "global_graphics/present_mode": "\"Fifo\""
+          }
+        },
+        {
+          "label": "Mailbox",
+          "set": {
+            "global_graphics/present_mode": "\"Mailbox\""
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "global_graphics/present_mode": "\"Immediate\""
+          }
+        }
       ],
-      "defaults": { "global_graphics/present_mode": "\"Mailbox\"" }
+      "defaults": {
+        "global_graphics/present_mode": "\"Mailbox\""
+      }
+    },
+    {
+      "id": "aa",
+      "label": "Anti-aliasing",
+      "help": "Smooths the edges of the picture.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "global_graphics/anti_aliasing": "\"Disabled\""
+          }
+        },
+        {
+          "label": "FXAA",
+          "set": {
+            "global_graphics/anti_aliasing": "\"Fxaa\""
+          }
+        },
+        {
+          "label": "MSAA 2x",
+          "set": {
+            "global_graphics/anti_aliasing": "\"Msaa2x\""
+          }
+        },
+        {
+          "label": "MSAA 4x",
+          "set": {
+            "global_graphics/anti_aliasing": "\"Msaa4x\""
+          }
+        },
+        {
+          "label": "MSAA 8x",
+          "set": {
+            "global_graphics/anti_aliasing": "\"Msaa8x\""
+          }
+        }
+      ],
+      "defaults": {
+        "global_graphics/anti_aliasing": "\"Disabled\""
+      }
     },
     {
       "id": "audio",
@@ -117,28 +253,196 @@
       "help": "Turns game audio on or off.",
       "group": "Audio",
       "choices": [
-        { "label": "On", "set": { "global_audio/enabled": "true" } },
-        { "label": "Off", "set": { "global_audio/enabled": "false" } }
+        {
+          "label": "On",
+          "set": {
+            "global_audio/enabled": "true"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "global_audio/enabled": "false"
+          }
+        }
       ],
-      "defaults": { "global_audio/enabled": "true" }
+      "defaults": {
+        "global_audio/enabled": "true"
+      }
+    },
+    {
+      "id": "dropdash",
+      "label": "Drop Dash",
+      "help": "The button for the Drop Dash in the air.",
+      "group": "Gameplay",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "global_input.gameplay/drop_dash": "\"Off\""
+          }
+        },
+        {
+          "label": "Square",
+          "set": {
+            "global_input.gameplay/drop_dash": "\"OnSquare\""
+          }
+        },
+        {
+          "label": "Cross again",
+          "set": {
+            "global_input.gameplay/drop_dash": "\"OnCross\""
+          }
+        }
+      ],
+      "defaults": {
+        "global_input.gameplay/drop_dash": "\"OnSquare\""
+      }
+    },
+    {
+      "id": "peelout",
+      "label": "Super Peel Out",
+      "help": "Hold up and press jump while standing.",
+      "group": "Gameplay",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "global_input.gameplay/peel_out": "true"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "global_input.gameplay/peel_out": "false"
+          }
+        }
+      ],
+      "defaults": {
+        "global_input.gameplay/peel_out": "true"
+      }
+    },
+    {
+      "id": "supermusic",
+      "label": "Super Sonic music",
+      "help": "What plays while Sonic is Super Sonic.",
+      "group": "Gameplay",
+      "choices": [
+        {
+          "label": "Special theme",
+          "set": {
+            "global_input.gameplay/super_sonic_music": "\"SpecialTheme\""
+          }
+        },
+        {
+          "label": "Keep the stage music",
+          "set": {
+            "global_input.gameplay/super_sonic_music": "\"KeepStageMusic\""
+          }
+        }
+      ],
+      "defaults": {
+        "global_input.gameplay/super_sonic_music": "\"SpecialTheme\""
+      }
+    },
+    {
+      "id": "beta",
+      "label": "Beta Levels",
+      "help": "Two acts as in the 2010 prototype. First choose your prototype file in the Sonic 4 launcher.",
+      "group": "Gameplay",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "global_input.gameplay/beta_levels": "false"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "global_input.gameplay/beta_levels": "true"
+          }
+        }
+      ],
+      "defaults": {
+        "global_input.gameplay/beta_levels": "false"
+      }
     }
   ],
   "folders": {
-    "game": [{ "path": "{data}/Games/NPEB00153/Prepared" }],
-    "logs": [
-      { "path": "{data}/Launcher/Logs" },
-      { "path": "{data}/Games/NPEB00153/Logs" }
+    "game": [
+      {
+        "path": "{data}/Games/NPEB00153/Prepared"
+      }
     ],
-    "cache": [{ "path": "{data}/cache" }]
+    "logs": [
+      {
+        "path": "{data}/Launcher/Logs"
+      },
+      {
+        "path": "{data}/Games/NPEB00153/Logs"
+      }
+    ],
+    "cache": [
+      {
+        "path": "{data}/cache"
+      }
+    ],
+    "mods": [
+      {
+        "path": "{data}/Mods"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "open": "mods"
+    }
+  ],
+  "exit_codes": {
+    "20": "The game is not set up yet. Run the setup again and pick your copy on the game's page.",
+    "21": "The game could not be started. The newest file in the logs folder says why."
   },
   "looks": {
     "graphics_key": "global_graphics/backend",
     "in": "main"
   },
-  "mods": false,
+  "mods": {
+    "stores": {
+      "gamebanana": 6595
+    },
+    "loader": "folder",
+    "starts_with": [
+      "mod.ini",
+      "DEMO",
+      "G_COM",
+      "G_SS",
+      "G_ZONE1",
+      "G_ZONE2",
+      "G_ZONE3",
+      "G_ZONE4",
+      "G_ZONEF",
+      "MSG",
+      "NNSTDSHADER",
+      "SOUND"
+    ]
+  },
   "system": {
-    "windows": { "version": "10", "graphics": { "vulkan": "1.0", "opengl": "3.3" } },
-    "linux": { "graphics": { "vulkan": "1.0", "opengl": "3.3" } },
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "vulkan": "1.0",
+        "opengl": "3.3"
+      }
+    },
+    "linux": {
+      "graphics": {
+        "vulkan": "1.0",
+        "opengl": "3.3"
+      }
+    },
     "minimum": {
       "os": "Windows 10/11 x64, or Linux x86-64",
       "gpu": "A GPU with Vulkan or OpenGL 3.3"

@@ -15,6 +15,7 @@ mod icon_data;
 pub mod icons;
 pub mod import_wizard;
 pub mod layout;
+pub mod mods;
 pub mod online;
 #[cfg(switch)]
 pub mod pad_nav;

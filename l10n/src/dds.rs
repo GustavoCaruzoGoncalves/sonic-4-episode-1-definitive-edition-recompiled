@@ -44,6 +44,29 @@ pub fn info(d: &[u8]) -> Result<Info, String> {
     Ok(Info { w, h, format })
 }
 
+/// Whether the game's own loader and the console's texture unit take this file.
+pub fn playable(d: &[u8]) -> bool {
+    if d.len() < 128 || &d[..4] != b"DDS " {
+        return false;
+    }
+    let (h, w, mips, kind, bits) = (le(d, 12), le(d, 16), le(d, 28).max(1), le(d, 80), le(d, 88));
+    if !(1..=4096).contains(&w) || !(1..=4096).contains(&h) || mips > 13 || le(d, 112) & 0x20_0200 != 0 {
+        return false;
+    }
+    let block = match &d[84..88] {
+        b"DXT1" => 8,
+        b"DXT3" | b"DXT5" => 16,
+        _ if kind & 4 != 0 => return false,
+        _ if matches!(bits, 24 | 32) => 0,
+        _ => return false,
+    };
+    let need: usize = (0..mips)
+        .map(|m| ((w >> m).max(1), (h >> m).max(1)))
+        .map(|(w, h)| if block > 0 { w.div_ceil(4) * h.div_ceil(4) * block } else { w * h * bits / 8 })
+        .sum();
+    d.len() >= 128 + need
+}
+
 pub fn decode(d: &[u8]) -> Result<Image, String> {
     let i = info(d)?;
     let mut out = Image::new(i.w, i.h);

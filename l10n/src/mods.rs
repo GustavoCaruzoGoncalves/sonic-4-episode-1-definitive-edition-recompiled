@@ -1,0 +1,484 @@
+//! Mods in the format of the PC version (docs/MODS.md): folders whose files have the
+//! paths of the game's archives, with the archives themselves as folders.
+//!
+//!   <mod>/mod.ini
+//!   <mod>/G_COM/PLY/SON_TEX.AMB/CHR_SONIC.DDS
+//!   <mod>/SOUND/SONICDL_SNG01/Synth/materials/<song>.aax/Intro.adx
+//!
+//! The PlayStation 3 files hold the same textures and sounds. Models, animations and
+//! shaders are stored differently there; those are left out and reported.
+
+use crate::amb;
+use crate::cpk::Cpk;
+use crate::dds;
+use crate::overlay::{Content, Extras};
+use crate::utf::{Table, Value};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const SONGS: &str = "SOUND/SONICDL_SNG01";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mod {
+    /// Name of the folder, which is what identifies the mod.
+    pub folder: String,
+    pub name: String,
+    pub author: String,
+    pub version: String,
+    pub description: String,
+}
+
+/// The mods in `dir`, by folder name.
+pub fn list(dir: &Path) -> Vec<Mod> {
+    let mut out: Vec<Mod> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| describe(&e.path()))
+        .collect();
+    out.sort_by_key(|m| m.folder.to_lowercase());
+    out
+}
+
+fn ini_of(dir: &Path) -> Option<PathBuf> {
+    fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+        p.is_file() && p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("mod.ini"))
+    })
+}
+
+fn describe(dir: &Path) -> Option<Mod> {
+    let folder = dir.file_name()?.to_str()?.to_string();
+    let raw = fs::read(ini_of(dir)?).ok()?;
+    let text = String::from_utf8_lossy(&raw);
+    let mut m = Mod { name: folder.clone(), folder, ..Mod::default() };
+    for line in text.lines() {
+        let Some((key, value)) = line.trim().trim_start_matches('\u{feff}').split_once('=') else { continue };
+        let value = value.trim().trim_matches('"').trim();
+        let to = match key.trim().to_ascii_lowercase().as_str() {
+            "name" => &mut m.name,
+            "author" | "authors" => &mut m.author,
+            "version" => &mut m.version,
+            "description" => &mut m.description,
+            _ => continue,
+        };
+        if !value.is_empty() {
+            *to = value.chars().filter(|c| !c.is_control()).take(400).collect();
+        }
+    }
+    Some(m)
+}
+
+/// Why a file of a mod takes no part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Why {
+    /// Models, animations, shaders, programs: made for the PC version only.
+    PcOnly,
+    /// This version of the game has no file of that name.
+    Unknown,
+    /// Damaged, or in a format the game cannot read.
+    Format,
+}
+
+#[derive(Default)]
+pub struct Report {
+    /// Files used, by mod folder.
+    pub used: BTreeMap<String, usize>,
+    /// Files left out, by mod folder.
+    pub skipped: BTreeMap<String, Vec<(String, Why)>>,
+}
+
+impl Report {
+    /// One line per mod and per file left out; `parse` reads it back.
+    pub fn text(&self) -> String {
+        let used = self.used.iter().map(|(m, n)| format!("used\t{m}\t{n}\n"));
+        let left = self.skipped.iter().flat_map(|(m, l)| l.iter().map(move |(p, w)| format!("{w:?}\t{m}\t{p}\n")));
+        used.chain(left).collect()
+    }
+
+    pub fn parse(text: &str) -> Report {
+        let mut r = Report::default();
+        for line in text.lines() {
+            let mut f = line.splitn(3, '\t');
+            let (Some(kind), Some(m), Some(rest)) = (f.next(), f.next(), f.next()) else { continue };
+            let why = match kind {
+                "used" => {
+                    r.used.insert(m.into(), rest.parse().unwrap_or(0));
+                    continue;
+                }
+                "PcOnly" => Why::PcOnly,
+                "Unknown" => Why::Unknown,
+                "Format" => Why::Format,
+                _ => continue,
+            };
+            r.skipped.entry(m.into()).or_default().push((rest.into(), why));
+        }
+        r
+    }
+}
+
+enum Source {
+    File(PathBuf),
+    Bytes(Vec<u8>),
+}
+
+struct Change {
+    owner: usize,
+    /// As in the mod, for messages.
+    path: String,
+    source: Source,
+}
+
+impl Change {
+    fn load(&self) -> Result<Vec<u8>, String> {
+        match &self.source {
+            Source::File(p) => fs::read(p).map_err(|e| format!("{}: {e}", p.display())),
+            Source::Bytes(b) => Ok(b.clone()),
+        }
+    }
+}
+
+/// The same for every way of writing a path: archives are folders, with or without
+/// their extension or the "_extracted" of the unpacking tools.
+fn key(path: &str) -> String {
+    let up = path.replace('\\', "/").to_ascii_uppercase();
+    let parts = up.split('/').filter(|p| !p.is_empty() && *p != ".").map(|p| {
+        let p = p.strip_suffix("_EXTRACTED").unwrap_or(p);
+        [".AMB", ".CSB", ".CPK"].iter().find_map(|x| p.strip_suffix(x)).unwrap_or(p)
+    });
+    parts.collect::<Vec<_>>().join("/")
+}
+
+fn walk(dir: &Path, pre: &str, depth: u32, out: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
+    let at = |e: std::io::Error| format!("{}: {e}", dir.display());
+    for e in fs::read_dir(dir).map_err(at)? {
+        let e = e.map_err(at)?;
+        let Ok(name) = e.file_name().into_string() else { continue };
+        let kind = e.file_type().map_err(at)?;
+        if kind.is_dir() && depth < 16 {
+            walk(&e.path(), &format!("{pre}{name}/"), depth + 1, out)?;
+        } else if kind.is_file() {
+            out.push((format!("{pre}{name}"), e.path()));
+        }
+    }
+    Ok(())
+}
+
+fn files(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    let mut out = Vec::new();
+    walk(dir, "", 0, &mut out)?;
+    out.sort();
+    Ok(out)
+}
+
+/// Changes when any file of the mods does.
+pub fn stamp(mods: &[PathBuf]) -> Result<String, String> {
+    let mut all = String::new();
+    for m in mods {
+        all += &format!("{}\n", m.display());
+        for (name, path) in files(m)? {
+            let meta = fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let t = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+            all += &format!("{name} {} {}\n", meta.len(), t.map_or(0, |t| t.as_nanos()));
+        }
+    }
+    Ok(if mods.is_empty() { all } else { format!(" mods:{:016x}", crate::overlay::fnv1a(all.as_bytes())) })
+}
+
+fn extension(name: &str) -> String {
+    let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_uppercase())
+}
+
+/// What the archives of the PC version hold, as if they were folders.
+fn unpack(path: &Path, ext: &str) -> Option<Vec<(String, Vec<u8>)>> {
+    match ext {
+        "AMB" => {
+            let b = fs::read(path).ok()?;
+            let list = amb::walk_any(&b)?;
+            // Everything else in there is the PC version of what the game already has.
+            Some(list.into_iter().filter(|e| extension(&e.name) == "DDS").map(|e| (e.name, b[e.start..e.start + e.len].to_vec())).collect())
+        }
+        "CSB" => {
+            let bank = Table::read(&fs::read(path).ok()?)?;
+            let sounds = elements(&bank)?.1;
+            let (name, data) = (sounds.column("name")?, sounds.column("data")?);
+            let mut out = Vec::new();
+            for r in &sounds.rows {
+                if let (Value::Text(n), Value::Data(d)) = (&r[name], &r[data]) {
+                    if !d.is_empty() {
+                        out.extend(parts(&String::from_utf8_lossy(n), d)?);
+                    }
+                }
+            }
+            Some(out)
+        }
+        "CPK" => {
+            let mut cpk = Cpk::open(path).ok()?;
+            let mut out = Vec::new();
+            for i in 0..cpk.entries.len() {
+                let name = cpk.entries[i].path.clone();
+                out.extend(parts(&name, &cpk.read(i).ok()?)?);
+            }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
+/// The sounds of an `AAX`: what is played once and what repeats.
+fn parts(name: &str, aax: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
+    let t = Table::read(aax)?;
+    let (data, flag) = (t.column("data")?, t.column("lpflg")?);
+    t.rows
+        .iter()
+        .map(|r| {
+            let Value::Data(d) = &r[data] else { return None };
+            Some((format!("{name}/{}", if number(&r[flag])? == 0 { "INTRO.ADX" } else { "LOOP.ADX" }), d.clone()))
+        })
+        .collect()
+}
+
+fn number(v: &Value) -> Option<u64> {
+    let Value::Num(b) = v else { return None };
+    Some(b.iter().fold(0, |a, b| a << 8 | *b as u64))
+}
+
+fn set_number(v: &mut Value, n: u64) {
+    if let Value::Num(b) = v {
+        let w = b.len();
+        b.copy_from_slice(&n.to_be_bytes()[8 - w..]);
+    }
+}
+
+/// The table of sounds in a bank, and the row of the bank that holds it.
+fn elements(bank: &Table) -> Option<(usize, Table)> {
+    let (name, utf) = (bank.column("name")?, bank.column("utf")?);
+    let i = bank.rows.iter().position(|r| r[name] == Value::Text(b"SOUND_ELEMENT".to_vec()))?;
+    let Value::Data(d) = &bank.rows[i][utf] else { return None };
+    Some((i, Table::read(d)?))
+}
+
+struct Adx {
+    channels: u64,
+    rate: u64,
+    samples: u64,
+}
+
+fn adx(b: &[u8]) -> Option<Adx> {
+    let u = |o: usize| Some(u32::from_be_bytes(b.get(o..o + 4)?.try_into().ok()?) as u64);
+    let head = b.get(..20)?;
+    let audio = u16::from_be_bytes([head[2], head[3]]) as usize + 4;
+    // Standard ADX, 4 bits in blocks of 18 bytes, not encrypted: what the game has.
+    let good = head[..2] == [0x80, 0] && head[4..7] == [3, 18, 4] && (1..=2).contains(&head[7]) && head[19] == 0;
+    let a = Adx { channels: head[7] as u64, rate: u(8)?, samples: u(12)? };
+    let need = a.samples.div_ceil(32) * 18 * a.channels;
+    let real = (4000..=48000).contains(&a.rate) && a.samples > 0 && (b.len() as u64) >= audio as u64 + need;
+    (good && real && b.get(audio - 6..audio)? == b"(c)CRI").then_some(a)
+}
+
+struct Build<'a> {
+    cpk: Cpk,
+    names: &'a [String],
+    report: Report,
+}
+
+impl Build<'_> {
+    fn skip(&mut self, c: &Change, why: Why) {
+        self.report.skipped.entry(self.names[c.owner].clone()).or_default().push((c.path.clone(), why));
+    }
+
+    fn used(&mut self, c: &Change) {
+        *self.report.used.entry(self.names[c.owner].clone()).or_default() += 1;
+    }
+
+    fn archive(&mut self, i: usize, changes: Vec<(String, Change)>) -> Result<Option<Vec<u8>>, String> {
+        let old = self.cpk.read(i)?;
+        let leaves = amb::walk(&old)?;
+        let mut new = BTreeMap::new();
+        for (want, c) in changes {
+            let Some(at) = leaves.iter().position(|e| key(&e.name) == want) else {
+                self.skip(&c, missing(&want));
+                continue;
+            };
+            let (data, before) = (c.load()?, &old[leaves[at].start..leaves[at].start + leaves[at].len]);
+            let good = if extension(&want) == "DDS" {
+                dds::playable(&data)
+            } else {
+                // The console's own files only: same kind, same byte order.
+                before.len() >= 8 && data.len() >= 16 && data[..8] == before[..8]
+            };
+            if !good {
+                self.skip(&c, if extension(&want) == "DDS" { Why::Format } else { Why::PcOnly });
+                continue;
+            }
+            self.used(&c);
+            new.insert(at, data);
+        }
+        if new.is_empty() {
+            return Ok(None);
+        }
+        amb::replace(&old, &new).map(Some)
+    }
+
+    /// Puts sounds in a bank. Gives the bank, and the `AAX` files of the sounds that
+    /// are streamed from `songs`.
+    fn bank(&mut self, i: usize, mut songs: Option<&mut Cpk>, changes: Vec<(String, Change)>) -> Result<Option<Sounds>, String> {
+        let at = self.cpk.entries[i].path.clone();
+        let bad = || format!("{at}: unexpected sound bank");
+        let mut bank = Table::read(&self.cpk.read(i)?).ok_or_else(bad)?;
+        let (row, mut sounds) = elements(&bank).ok_or_else(bad)?;
+        let col = |n: &str| sounds.column(n).ok_or_else(bad);
+        let (name, data, nch, rate, count) = (col("name")?, col("data")?, col("nch")?, col("sfreq")?, col("nsmpl")?);
+        let mut by_sound: BTreeMap<usize, Vec<(u64, Change)>> = BTreeMap::new();
+        for (want, c) in changes {
+            let (sound, part) = want.rsplit_once('/').unwrap_or(("", &want));
+            let flag = match part {
+                "INTRO.ADX" => 0,
+                "LOOP.ADX" => 1,
+                _ => {
+                    self.skip(&c, missing(&want));
+                    continue;
+                }
+            };
+            let found = sounds.rows.iter().position(|r| matches!(&r[name], Value::Text(t) if key(&String::from_utf8_lossy(t)) == sound));
+            match found {
+                Some(r) => by_sound.entry(r).or_default().push((flag, c)),
+                None => self.skip(&c, Why::Unknown),
+            }
+        }
+        let mut streamed = Vec::new();
+        let mut changed = false;
+        for (r, list) in by_sound {
+            let Value::Text(n) = &sounds.rows[r][name] else { return Err(bad()) };
+            let n = String::from_utf8_lossy(n).into_owned();
+            let Value::Data(inside) = &sounds.rows[r][data] else { return Err(bad()) };
+            let stream = inside.is_empty();
+            let old = match songs.as_deref_mut().filter(|_| stream) {
+                Some(s) => {
+                    let k = s.find(&n).ok_or_else(bad)?;
+                    s.read(k)?
+                }
+                None => inside.clone(),
+            };
+            let mut aax = Table::read(&old).ok_or_else(bad)?;
+            let (d, f) = (aax.column("data").ok_or_else(bad)?, aax.column("lpflg").ok_or_else(bad)?);
+            let mut mine = false;
+            for (flag, c) in list {
+                let new = c.load()?;
+                if adx(&new).is_none() {
+                    self.skip(&c, Why::Format);
+                    continue;
+                }
+                self.used(&c);
+                mine = true;
+                match aax.rows.iter_mut().find(|r| number(&r[f]) == Some(flag)) {
+                    Some(r) => r[d] = Value::Data(new),
+                    None => {
+                        let mut r = aax.rows.first().ok_or_else(bad)?.clone();
+                        r[d] = Value::Data(new);
+                        set_number(&mut r[f], flag);
+                        aax.rows.push(r);
+                        aax.rows.sort_by_key(|r| number(&r[f]));
+                    }
+                }
+            }
+            if !mine {
+                continue;
+            }
+            changed = true;
+            let all: Vec<Adx> = aax.rows.iter().filter_map(|r| if let Value::Data(b) = &r[d] { adx(b) } else { None }).collect();
+            if let Some(first) = all.first() {
+                set_number(&mut sounds.rows[r][nch], first.channels);
+                set_number(&mut sounds.rows[r][rate], first.rate);
+                set_number(&mut sounds.rows[r][count], all.iter().map(|a| a.samples).sum());
+            }
+            if stream {
+                streamed.push((n, Content::Bytes(aax.write())));
+            } else {
+                sounds.rows[r][data] = Value::Data(aax.write());
+            }
+        }
+        if !changed {
+            return Ok(None);
+        }
+        let utf = bank.column("utf").ok_or_else(bad)?;
+        bank.rows[row][utf] = Value::Data(sounds.write());
+        Ok(Some(Sounds { bank: bank.write(), streamed }))
+    }
+}
+
+struct Sounds {
+    bank: Vec<u8>,
+    streamed: Vec<(String, Content)>,
+}
+
+/// A file that is not in the game: of another kind, or just of another name.
+fn missing(path: &str) -> Why {
+    match extension(path).as_str() {
+        "DDS" | "ADX" => Why::Unknown,
+        _ => Why::PcOnly,
+    }
+}
+
+/// What the mods change in the game's archive. The first of `mods` wins where two of
+/// them change the same file.
+pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> {
+    let names: Vec<String> =
+        mods.iter().map(|m| m.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())).collect();
+    let mut changes: BTreeMap<String, Change> = BTreeMap::new();
+    let mut b = Build { cpk: Cpk::open(path)?, names: &names, report: Report::default() };
+    for (owner, dir) in mods.iter().enumerate().rev() {
+        let (whole, loose): (Vec<_>, Vec<_>) =
+            files(dir)?.into_iter().partition(|(n, _)| matches!(extension(n).as_str(), "AMB" | "CSB" | "CPK"));
+        // A file on its own counts more than the same one inside an archive of the mod.
+        for (name, file) in whole {
+            let kind = extension(&name);
+            match unpack(&file, &kind) {
+                Some(inside) => changes.extend(inside.into_iter().map(|(n, data)| {
+                    let path = format!("{name}/{n}");
+                    (key(&path), Change { owner, path, source: Source::Bytes(data) })
+                })),
+                None => b.skip(&Change { owner, path: name, source: Source::Bytes(vec![]) }, Why::Format),
+            }
+        }
+        for (name, file) in loose {
+            // Notes and pictures for the reader, and what the unpacking tools leave.
+            let leave = matches!(extension(&name).as_str(), "INI" | "TXT" | "MD" | "PNG" | "JPG" | "JPEG" | "GIF" | "URL" | "DB" | "SHA" | "XML" | "HTML");
+            if !leave && !name.rsplit('/').next().unwrap_or("").starts_with('.') {
+                changes.insert(key(&name), Change { owner, path: name, source: Source::File(file) });
+            }
+        }
+    }
+
+    let entries: BTreeMap<String, usize> = (0..b.cpk.entries.len())
+        .filter(|&i| key(&b.cpk.entries[i].path) != SONGS || extension(&b.cpk.entries[i].path) == "CSB")
+        .map(|i| (key(&b.cpk.entries[i].path), i))
+        .collect();
+    let mut by_file: BTreeMap<usize, Vec<(String, Change)>> = BTreeMap::new();
+    for (k, c) in changes {
+        let home = k.match_indices('/').map(|(i, _)| i).rev().find_map(|i| entries.get(&k[..i]).map(|e| (*e, k[i + 1..].to_string())));
+        match home {
+            Some((e, inside)) => by_file.entry(e).or_default().push((inside, c)),
+            None => b.skip(&c, missing(&k)),
+        }
+    }
+    let mut out = Extras::default();
+    for (i, list) in by_file {
+        let name = b.cpk.entries[i].path.clone();
+        if extension(&name) == "CSB" {
+            let songs = format!("{SONGS}.CPK");
+            let mut inner = if key(&name) == SONGS { Some(Cpk::inside(path, &b.cpk, &songs)?) } else { None };
+            if let Some(s) = b.bank(i, inner.as_mut(), list)? {
+                out.files.push((name, Content::Bytes(s.bank)));
+                if !s.streamed.is_empty() {
+                    out.inside = Some((songs, s.streamed));
+                }
+            }
+        } else if let Some(new) = b.archive(i, list)? {
+            out.files.push((name, Content::Bytes(new)));
+        }
+    }
+    Ok((out, b.report))
+}

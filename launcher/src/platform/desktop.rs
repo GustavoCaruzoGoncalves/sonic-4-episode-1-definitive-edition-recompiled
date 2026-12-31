@@ -26,6 +26,7 @@ pub fn pick(kind: PickKind) {
             .add_filter("*.pkg, *.zip", &["pkg", "zip"])
             .set_title(i18n::t("beta.choose"))
             .pick_file(),
+        PickKind::Mod => dialog.add_filter("*.zip", &["zip"]).set_title(i18n::t("mods.choose")).pick_file(),
         PickKind::DiagnosticsZip => dialog
             .add_filter("Diagnostic Bundle (*.zip)", &["zip"])
             .set_file_name("sonic4_diagnostics.zip")

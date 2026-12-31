@@ -124,7 +124,7 @@ fn files_are_added_and_replaced() {
                 ("G_ZONE3/MAP/ZONE3_M.AMB".to_string(), Content::Bytes(b"changed".to_vec())),
             ]
         };
-        let built = overlay::build_with(&path, lang, Extras { files: files() }).unwrap().unwrap();
+        let built = overlay::build_with(&path, lang, Extras { files: files(), ..Default::default() }).unwrap().unwrap();
         let patch = built.patch.bytes().unwrap();
         let file = tmp.join("patch");
         std::fs::write(&file, &patch).unwrap();
@@ -221,7 +221,7 @@ fn prepare_keeps_and_refreshes_the_cache() {
     assert!(prepare(&cpk, "uk", &tmp).unwrap().note.contains("built"));
     // A retail language needs no patch, and says so by leaving the variable out.
     // Other files count too, and leaving them out goes back to the plain overlay.
-    let extras = |b: &[u8]| Extras { files: vec![("NEW/A.AMB".into(), Content::Bytes(b.to_vec()))] };
+    let extras = |b: &[u8]| Extras { files: vec![("NEW/A.AMB".into(), Content::Bytes(b.to_vec()))], ..Default::default() };
     for (data, note) in [(b"1", "built"), (b"1", "up to date"), (b"2", "built")] {
         let with = sonic4_l10n::prepare_with(&cpk, "uk", &tmp, extras(data)).unwrap();
         assert!(with.note.contains(note), "{}", with.note);

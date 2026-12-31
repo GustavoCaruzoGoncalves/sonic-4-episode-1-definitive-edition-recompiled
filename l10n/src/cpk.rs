@@ -19,6 +19,35 @@ pub struct Entry {
 pub trait Source: Read + Seek + Send {}
 impl<T: Read + Seek + Send> Source for T {}
 
+struct Part {
+    file: File,
+    from: u64,
+    len: u64,
+    at: u64,
+}
+
+impl Read for Part {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        let n = (b.len() as u64).min(self.len.saturating_sub(self.at)) as usize;
+        self.file.seek(SeekFrom::Start(self.from + self.at))?;
+        let n = self.file.read(&mut b[..n])?;
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for Part {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let at = match to {
+            SeekFrom::Start(v) => Some(v),
+            SeekFrom::End(v) => self.len.checked_add_signed(v),
+            SeekFrom::Current(v) => self.at.checked_add_signed(v),
+        };
+        self.at = at.ok_or(std::io::ErrorKind::InvalidInput)?;
+        Ok(self.at)
+    }
+}
+
 pub struct Cpk {
     file: Box<dyn Source>,
     pub len: u64,
@@ -153,6 +182,13 @@ fn chunk(f: &mut dyn Source, at: u64) -> Result<(Vec<u8>, bool), String> {
 impl Cpk {
     pub fn open(path: &std::path::Path) -> Result<Cpk, String> {
         Cpk::read_from(Box::new(File::open(path).map_err(|e| format!("{}: {e}", path.display()))?))
+    }
+
+    /// An archive stored in another one, `outer`, read from the same file.
+    pub fn inside(file: &std::path::Path, outer: &Cpk, name: &str) -> Result<Cpk, String> {
+        let e = &outer.entries[outer.find(name).ok_or_else(|| format!("{name} not found in data.cpk"))?];
+        let f = File::open(file).map_err(|x| format!("{}: {x}", file.display()))?;
+        Cpk::read_from(Box::new(Part { file: f, from: e.offset, len: e.size, at: 0 })).map_err(|x| format!("{name}: {x}"))
     }
 
     pub fn read_from(mut file: Box<dyn Source>) -> Result<Cpk, String> {

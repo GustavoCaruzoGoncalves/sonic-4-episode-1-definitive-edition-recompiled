@@ -29,6 +29,7 @@ pub enum NavTab {
     PerfOverlay,
     AudioInput,
     Gameplay,
+    Mods,
     Games,
     Achievements,
     Online,
@@ -55,6 +56,7 @@ pub struct LauncherApp {
     pub runtime: RuntimeController,
     pub xinput: XInputPoller,
     pub icons: crate::ui::button_look::Icons,
+    pub mods_page: crate::ui::mods::Page,
 
     pub active_tab: NavTab,
     pub wizard: ImportWizardState,
@@ -107,6 +109,10 @@ impl LauncherApp {
         }
         let paths = config.effective_paths();
         let _ = paths.ensure_base_dirs();
+        crate::recomp_channel::start();
+        if platform::hosted_by_recomplauncher() {
+            crate::mods::accept_new(&paths.data_root);
+        }
         // The game writes what its options screen changes into the folder it runs from.
         let changed = |p: &AppPaths| std::fs::metadata(p.config_file()).and_then(|m| m.modified()).ok();
         if changed(&paths) > changed(&default_paths) {
@@ -191,6 +197,7 @@ impl LauncherApp {
             runtime: RuntimeController::new(),
             xinput: XInputPoller::new(),
             icons: Default::default(),
+            mods_page: Default::default(),
             active_tab: NavTab::Home,
             wizard: ImportWizardState::default(),
             diag_log_tab: DiagLogTab::All,
@@ -332,13 +339,16 @@ impl LauncherApp {
             variables.extend(self.online.game_variables(self.toolchain.promoted_runtime_exe.as_deref()));
             self.runtime.set_extra(variables);
         }
+        let mut achievements = self.config.achievements.clone();
+        let user_data = self.online.game.as_ref().map(|g| g.user_data.clone());
+        achievements.notifications &= !crate::recomp_channel::game_starts(&rec, &self.config, user_data);
         match self.runtime.launch_game(
             &rec,
             &self.config.global_graphics,
             &self.config.global_audio,
             &self.config.global_input,
             &self.config.linux_overlay,
-            &self.config.achievements,
+            &achievements,
             &self.paths,
             &self.toolchain,
             &self.logger,
@@ -555,6 +565,9 @@ impl LauncherApp {
                 PickEvent::Picked(PickKind::Prototype, path) => {
                     crate::beta_levels::start_import(path, self.paths.data_root.clone(), self.logger.clone())
                 }
+                PickEvent::Picked(PickKind::Mod, path) => {
+                    crate::mods::start_install(path, self.paths.data_root.clone(), self.logger.clone())
+                }
                 PickEvent::Picked(PickKind::DataDir, dir) => games::change_data_dir(self, dir),
                 PickEvent::Picked(PickKind::DiagnosticsZip, dest) => {
                     diagnostics_view::export_to(self, &dest)
@@ -572,6 +585,7 @@ impl LauncherApp {
             NavTab::PerfOverlay => perf_overlay::render_perf_overlay(self, ui),
             NavTab::AudioInput => audio_input::render_audio_input(self, ui),
             NavTab::Gameplay => crate::ui::gameplay::render(self, ui),
+            NavTab::Mods => crate::ui::mods::render(self, ui),
             NavTab::Games => games::render_games(self, ui),
             NavTab::Achievements => achievements::render_achievements(self, ui),
             NavTab::Online => online::render_online(self, ui),

@@ -18,6 +18,10 @@ use std::time::Duration;
 
 const BUILD_STAMP: &str = "recomp-build.json";
 
+/// Explained to the player by `exit_codes` in recomplauncher.json.
+const EXIT_NOT_READY: i32 = 20;
+const EXIT_NOT_STARTED: i32 = 21;
+
 /// Returns `Some(exit_code)` when the process should not open the GUI.
 pub fn try_run(args: &[String]) -> Option<i32> {
     if args.iter().any(|a| a == "--help" || a == "-h") && wants_cli(args) {
@@ -251,6 +255,7 @@ fn run_pipeline_with_progress(
 }
 
 fn run_play(args: &[String]) -> i32 {
+    crate::recomp_channel::start();
     init_cli_language();
     let data = match resolve_data_dir(args) {
         Ok(p) => p,
@@ -269,11 +274,11 @@ fn run_play(args: &[String]) -> i32 {
         recover_record(&paths)
     }) else {
         eprintln!("The game is not prepared yet. Run setup and pick your PKG and RAP.");
-        return 6;
+        return EXIT_NOT_READY;
     };
     if record.status != GameInstallStatus::PreparedReady {
         eprintln!("The game is not ready to play. Run setup again.");
-        return 6;
+        return EXIT_NOT_READY;
     }
 
     // The messages above stay in English for the host. The game's trophy text
@@ -287,19 +292,22 @@ fn run_play(args: &[String]) -> i32 {
     let device = crate::device::Device::detect(&hardware, &config.global_graphics.vulkan_device_override);
     let measured = crate::auto_graphics::Store::load(&paths, device);
     crate::game_menu::prepare(&paths, &config, &hardware, &runtime, &measured, &logger);
+    crate::mods::accept_new(&paths.data_root);
+    let mut achievements = config.achievements.clone();
+    achievements.notifications &= !crate::recomp_channel::game_starts(&record, &config, None);
     if let Err(err) = runtime.launch_game(
         &record,
         &config.global_graphics,
         &config.global_audio,
         &config.global_input,
         &config.linux_overlay,
-        &config.achievements,
+        &achievements,
         &paths,
         &DiscoveredToolchain::discover(),
         &logger,
     ) {
         eprintln!("{err}");
-        return 7;
+        return EXIT_NOT_STARTED;
     }
 
     loop {

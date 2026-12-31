@@ -1,6 +1,7 @@
 //! Developer tool: builds overlays and writes PNG previews and the coverage matrix.
 //!
 //!   sonic4-l10n build   <data.cpk> <lang> <out.s4lp> [<path in the archive>=<file>...]
+//!   sonic4-l10n mods    <data.cpk> <lang> <folder for the result> <mod folder>...
 //!   sonic4-l10n preview <data.cpk> <lang> <folder>
 //!   sonic4-l10n fit     <data.cpk> <lang>        texts that had to be narrowed
 //!   sonic4-l10n matrix  <out.csv>
@@ -29,13 +30,19 @@ fn run(a: &[&str]) -> Result<(), String> {
                 .map(|f| f.split_once('=').ok_or(format!("{f}: expected path=file")))
                 .map(|f| f.map(|(p, f)| (p.to_string(), overlay::Content::File(f.into()))))
                 .collect::<Result<_, _>>()?;
-            let b = overlay::build_with(Path::new(cpk), lang, overlay::Extras { files })?
+            let b = overlay::build_with(Path::new(cpk), lang, overlay::Extras { files, ..Default::default() })?
                 .ok_or(format!("{lang} uses the retail textures"))?;
             let patch = b.patch.bytes()?;
             fs::write(out, &patch).map_err(io)?;
             fs::write(Path::new(out).with_extension("glyphs"), &b.glyphs).map_err(io)?;
             println!("{lang}: {} bytes, {} texts", patch.len(), b.report.drawn.len());
             b.report.missing.iter().for_each(|m| println!("missing: {m}"));
+        }
+        ["mods", cpk, lang, out, dirs @ ..] => {
+            let dirs: Vec<_> = dirs.iter().map(Into::into).collect();
+            let ready = sonic4_l10n::prepare_mods(Path::new(cpk), lang, Path::new(out), Default::default(), &dirs)?;
+            println!("{}", ready.note);
+            print!("{}", fs::read_to_string(Path::new(out).join(sonic4_l10n::MODS_REPORT)).map_err(io)?);
         }
         ["preview", cpk, lang, dir] => {
             fs::create_dir_all(dir).map_err(io)?;

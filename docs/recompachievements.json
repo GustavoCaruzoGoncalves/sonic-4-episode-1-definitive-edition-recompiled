@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "game": "sonic-4-episode-1-definitive-edition-recompiled",
+  "source": "native",
+  "console": "ps3",
+  "achievements": [
+    {"id": 0, "title": "The Story Begins", "description": "Clear Splash Hill Zone, Act 1", "points": 5, "type": "progression", "icon": "flag:green"},
+    {"id": 1, "title": "Crush Dr. Eggman", "description": "Defeat a boss for the first time", "points": 5, "type": "progression", "icon": "target:red"},
+    {"id": 2, "title": "The First Chaos Emerald", "description": "Get a Chaos Emerald", "points": 10, "icon": "gem:green"},
+    {"id": 3, "title": "Enemy Hunter", "description": "Defeat 1,000 enemies", "points": 10, "icon": "swords:orange"},
+    {"id": 4, "title": "Golden Flash", "description": "Clear all acts as Super Sonic", "points": 25, "icon": "bolt:gold"},
+    {"id": 5, "title": "All Stages Cleared!", "description": "Defeat the final boss and see the ending", "points": 25, "type": "win", "icon": "trophy:gold"},
+    {"id": 7, "title": "Ring Collector", "description": "Collect every ring of Special Stage 1 and clear it", "points": 10, "icon": "coins:gold"},
+    {"id": 8, "title": "Immortal", "description": "Build up 99 or more extra lives", "points": 25, "icon": "heart:red"},
+    {"id": 9, "title": "Super Sonic Genesis", "description": "Get all seven Chaos Emeralds", "points": 25, "icon": "sparkles:gold"},
+    {"id": 10, "title": "Speed's My Game", "description": "Clear Splash Hill Zone, Act 1 in less than a minute", "points": 25, "icon": "fast:blue"},
+    {"id": 11, "title": "Untouchable", "description": "Clear E.G.G. Station Zone without taking damage", "points": 50, "icon": "shield:purple"}
+  ]
+}

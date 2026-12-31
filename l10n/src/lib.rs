@@ -10,10 +10,12 @@ pub mod cpk;
 pub mod dds;
 pub mod glyphs;
 mod layla;
+pub mod mods;
 pub mod overlay;
 pub mod raster;
 pub mod style;
 pub mod text;
+pub mod utf;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -112,20 +114,38 @@ pub fn prepare(cpk: &Path, lang: &str, cache: &Path) -> Result<Prepared, String>
 
 /// The same with other changes to the game's files (`overlay::Extras`).
 pub fn prepare_with(cpk: &Path, lang: &str, cache: &Path, extras: overlay::Extras) -> Result<Prepared, String> {
+    prepare_mods(cpk, lang, cache, extras, &[])
+}
+
+/// What `mods::build` said about the mods of the overlay in `cache`.
+pub const MODS_REPORT: &str = "mods.report";
+
+/// The same with mods (`mods::build`), the one that counts most first.
+pub fn prepare_mods(cpk: &Path, lang: &str, cache: &Path, mut extras: overlay::Extras, mods: &[PathBuf]) -> Result<Prepared, String> {
     let slot = slot(lang).ok_or_else(|| format!("unsupported language {lang}"))?;
     fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
     let mut env = base_env(lang, cache)?;
     let mut note = format!("language {lang}: retail texts ({})", slot.suffix);
-    if slot.redraw || !extras.files.is_empty() {
+    if slot.redraw || !extras.is_empty() || !mods.is_empty() {
         let patch = cache.join(format!("{lang}.s4lp"));
         let mark = cache.join(format!("{lang}.stamp"));
-        let want = stamp(cpk, lang)? + &extras.stamp()?;
+        let want = stamp(cpk, lang)? + &extras.stamp()? + &mods::stamp(mods)?;
         let fresh = patch.is_file() && patch.with_extension("glyphs").is_file() && fs::read_to_string(&mark).is_ok_and(|s| s == want);
         if fresh {
             note = format!("language {lang}: overlay up to date");
         } else {
             let _ = fs::remove_file(&mark);
-            let built = overlay::build_with(cpk, lang, extras)?.ok_or("nothing to build")?;
+            let report = cache.join(MODS_REPORT);
+            let _ = fs::remove_file(&report);
+            if !mods.is_empty() {
+                let (found, told) = mods::build(cpk, mods)?;
+                extras.add(found);
+                fs::write(&report, told.text()).map_err(|e| format!("{}: {e}", report.display()))?;
+            }
+            let Some(built) = overlay::build_with(cpk, lang, extras)? else {
+                // Mods without a file for this game, in a language that needs nothing.
+                return Ok(Prepared { env, note });
+            };
             write_patch(&patch, &built.patch)?;
             // Read by the runtime from the same place: where the buttons are in these textures.
             write_if_changed(&patch.with_extension("glyphs"), built.glyphs.as_bytes())?;
