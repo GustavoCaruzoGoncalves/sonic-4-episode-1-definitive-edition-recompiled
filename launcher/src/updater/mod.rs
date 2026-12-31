@@ -9,7 +9,7 @@ mod archive;
 #[cfg(any(switch, test))]
 mod card;
 mod checksum;
-mod github;
+pub(crate) mod github;
 mod http;
 pub mod install;
 pub mod platform;

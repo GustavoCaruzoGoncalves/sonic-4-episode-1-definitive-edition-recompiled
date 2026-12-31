@@ -2,11 +2,15 @@
 //!
 //!   sonic4-l10n build   <data.cpk> <lang> <out.s4lp> [<path in the archive>=<file>...]
 //!   sonic4-l10n mods    <data.cpk> <lang> <folder for the result> <mod folder>...
+//!   sonic4-l10n mod-new   <folder> [name]          a new mod with an example
+//!   sonic4-l10n mod-check <folder> [data.cpk]       what is wrong with it; with the game, also its files
+//!   sonic4-l10n mod-pack  <folder> <out.zip>
+//!   sonic4-l10n extract   <data.cpk> <folder> [part of a path]   files of the game, laid out as in a mod
 //!   sonic4-l10n preview <data.cpk> <lang> <folder>
 //!   sonic4-l10n fit     <data.cpk> <lang>        texts that had to be narrowed
 //!   sonic4-l10n matrix  <out.csv>
 //!   sonic4-l10n prompts <out.inc> <data.cpk>...   the runtime's table of button pictures
-use sonic4_l10n::{catalog, glyphs, overlay, slot};
+use sonic4_l10n::{catalog, glyphs, overlay, sdk, slot};
 use std::{fs, path::Path};
 
 fn main() {
@@ -43,6 +47,23 @@ fn run(a: &[&str]) -> Result<(), String> {
             let ready = sonic4_l10n::prepare_mods(Path::new(cpk), lang, Path::new(out), Default::default(), &dirs)?;
             println!("{}", ready.note);
             print!("{}", fs::read_to_string(Path::new(out).join(sonic4_l10n::MODS_REPORT)).map_err(io)?);
+        }
+        ["mod-new", dir, name @ ..] => {
+            let dir = Path::new(dir);
+            let folder = dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+            sdk::create(dir, name.first().copied().unwrap_or(&folder), "")?;
+            println!("{}", dir.display());
+        }
+        ["mod-check", dir, cpk @ ..] => {
+            let wrong = sdk::check(Path::new(dir), cpk.first().map(Path::new))?;
+            if !wrong.is_empty() {
+                return Err(wrong.join("\n"));
+            }
+            println!("nothing wrong was found");
+        }
+        ["mod-pack", dir, out] => sdk::pack(Path::new(dir), Path::new(out))?,
+        ["extract", cpk, dir, only @ ..] => {
+            println!("{} files", sdk::extract(Path::new(cpk), Path::new(dir), only.first().copied().unwrap_or(""))?);
         }
         ["preview", cpk, lang, dir] => {
             fs::create_dir_all(dir).map_err(io)?;
@@ -91,7 +112,7 @@ fn run(a: &[&str]) -> Result<(), String> {
             }
             fs::write(out, csv).map_err(io)?;
         }
-        _ => return Err("usage: sonic4-l10n build|preview|fit|matrix|prompts ... (see the source)".into()),
+        _ => return Err("usage: sonic4-l10n build|mods|mod-new|mod-check|mod-pack|extract|preview|fit|matrix|prompts ... (see the source)".into()),
     }
     Ok(())
 }

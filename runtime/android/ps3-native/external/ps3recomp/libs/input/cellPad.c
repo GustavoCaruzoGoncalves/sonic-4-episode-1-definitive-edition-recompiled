@@ -1692,6 +1692,19 @@ skip_inject: ;
     }
 
 
+#ifdef SONIC4_MODS
+    if (port_no == 0) {                                     /* scripts of mods press and hold back buttons */
+        extern void sonic4_script_pad(u16*);
+        const u16 before = (u16)((data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] & 0xFF) | data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] << 8);
+        u16 b = before;
+        sonic4_script_pad(&b);
+        if (b != before) {
+            data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] = b & 0xFF;
+            data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] = b >> 8;
+        }
+    }
+#endif
+
     /* Sensor data (only meaningful if SENSOR_ON) */
     if (setting & CELL_PAD_SETTING_SENSOR_ON) {
         motion_pad_words(port_no, &data->button[CELL_PAD_BTN_OFFSET_SENSOR_X]);

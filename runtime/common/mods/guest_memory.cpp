@@ -6,6 +6,7 @@
 #include "ppu_recomp.h"
 #include "../abilities/guest_run.h"
 
+extern "C" void sonic4_script_start(ppu_context* ctx);         /* script.cpp */
 extern "C" void sys_memory_add_user_total(uint32_t bytes);    /* runtime/syscalls/sys_memory.c */
 
 #include <cstdio>
@@ -22,4 +23,5 @@ SONIC4_UW_HOOK(00140328)                                    /* r3: size; retries
         fprintf(stderr, "[mods] game heap: %u MB\n", mb);
     }
     finish(original, ctx);
+    sonic4_script_start(ctx);
 }

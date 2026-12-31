@@ -151,6 +151,18 @@ pub fn from_picture(d: &[u8]) -> Option<Vec<u8>> {
     Some(compressed(&img, 1))
 }
 
+/// The largest picture of a file, whatever its format.
+pub fn picture(d: &[u8]) -> Option<Image> {
+    if !playable(d) {
+        return None;
+    }
+    pixels(d, le(d, 16), le(d, 12))
+}
+
+pub fn from_image(img: &Image) -> Vec<u8> {
+    compressed(img, 16)
+}
+
 /// The largest picture of a file that passed `playable`, whatever its format.
 fn pixels(d: &[u8], w: usize, h: usize) -> Option<Image> {
     let mut out = Image::new(w, h);

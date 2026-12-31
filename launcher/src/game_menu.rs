@@ -11,7 +11,7 @@
 #[cfg(not(switch))]
 use crate::auto_graphics::{self as auto, AutoMode, Param, Profile};
 use crate::config::*;
-use crate::gameplay::{DropDash, SuperMusic};
+use crate::gameplay::{DropDash, RunStyle, SuperMusic};
 use crate::glyphs::{self, Look};
 use crate::graphics_options::{self, Capabilities, Opt, MAX_WORKERS};
 use crate::hardware::HardwareReport;
@@ -587,7 +587,7 @@ fn game(b: &mut Builder) {
     b.category("game", t("recomp.game"));
     let env = |c: &LauncherConfig| {
         let on = c.global_input.gameplay.variables();
-        ["SONIC4_DROP_DASH", "SONIC4_PEEL_OUT", "SONIC4_SUPER_MUSIC"]
+        ["SONIC4_DROP_DASH", "SONIC4_PEEL_OUT", "SONIC4_RUN_STYLE", "SONIC4_SUPER_MUSIC"]
             .map(|k| on.iter().find(|v| v.0 == k).map_or(format!("-{k}"), |v| format!("{k}={}", v.1)))
     };
     // Only the variable of the option itself: the others may have changed in the game since.
@@ -604,9 +604,11 @@ fn game(b: &mut Builder) {
     b.option("drop_dash", true, "list", "abilities", "Drop Dash".into(), t(crate::gameplay::BUTTONS_TEXT), &[], drops.into(), only(0));
     b.option("peel_out", true, "toggle", "abilities", "Peel Out".into(), t("gameplay.peel_out_how"), &[],
         off_on(|c, on| c.global_input.gameplay.peel_out = on), only(1));
+    let runs = RunStyle::ALL.map(|(r, name)| change(t(name), move |c| c.global_input.gameplay.run_style = r));
+    b.option("run_style", true, "list", "abilities", t("gameplay.run"), t("gameplay.run_hint"), &[], runs.into(), only(2));
     let music = [(SuperMusic::SpecialTheme, "gameplay.music_special"), (SuperMusic::KeepStageMusic, "gameplay.music_stage")]
         .map(|(m, name)| change(t(name), move |c| c.global_input.gameplay.super_sonic_music = m));
-    b.option("super_music", true, "list", "abilities", t("gameplay.music"), t("gameplay.music_hint"), &[], music.into(), only(2));
+    b.option("super_music", true, "list", "abilities", t("gameplay.music"), t("gameplay.music_hint"), &[], music.into(), only(3));
     let languages = i18n::supported_languages().iter().map(|(code, name)| {
         let c: Change = ((*name).to_string(), String::new(), Box::new(move |c: &mut LauncherConfig| c.language = Some((*code).to_string())));
         c
@@ -1041,6 +1043,8 @@ mod tests {
         assert_eq!(find("mute").values.iter().map(|v| v.env[0].as_str()).collect::<Vec<_>>(), ["-PS3_MUTE", "PS3_MUTE=1"]);
         assert_eq!(find("drop_dash").values[2].env, ["SONIC4_DROP_DASH=jump"]);
         assert_eq!(find("peel_out").values[0].env, ["-SONIC4_PEEL_OUT"]);
+        let runs: Vec<_> = find("run_style").values.iter().map(|v| v.env.clone()).collect();
+        assert_eq!(runs, [["-SONIC4_RUN_STYLE"], ["SONIC4_RUN_STYLE=top"], ["SONIC4_RUN_STYLE=always"]]);
     }
 
     /// The runtime puts these names in front of the player's eyes only if the launcher spells them so.

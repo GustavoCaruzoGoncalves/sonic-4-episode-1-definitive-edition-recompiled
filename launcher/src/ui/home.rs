@@ -78,7 +78,12 @@ fn play_block(app: &mut LauncherApp, ui: &mut Ui, width: f32) {
     match status {
         Some(GameInstallStatus::PreparedReady) => {
             let starting = app.launch_in > 0;
-            let label = t(if starting { "toast.started" } else { "home.play" });
+            let label = if app.preparing.is_some() {
+                let part = sonic4_l10n::mods::progress() * 100.0;
+                tf("home.preparing", &[("part", &format!("{part:.0}"))])
+            } else {
+                t(if starting { "toast.started" } else { "home.play" })
+            };
             if action(ui, None, &label, width) && !starting {
                 app.request_launch();
             }

@@ -1,11 +1,12 @@
 # Mods
 
 Mods made for the PC version of the game (Steam) work here as they are: same folders, same `mod.ini`, same `mods.ini`. The option is the same on
-Windows, Linux, Android and Nintendo Switch: *Settings > Mods*.
+Windows, Linux, Android and Nintendo Switch: *Settings > Mods*. Mods made for this version can also have options and scripts: [MOD_SDK.md](MOD_SDK.md).
+To make your own, see [How to make a mod, step by step](MAKE_A_MOD.md).
 
 ## For players
 
-- **Install from a ZIP** takes the file as it was downloaded. RAR and 7-Zip files have to be extracted and packed as a ZIP first.
+- **Install a mod** takes the ZIP, RAR or 7-Zip file as it was downloaded.
 - A mod is on after it is installed. Changes take effect the next time the game starts.
 - When two mods change the same file, the one higher in the list is used.
 - The folders are in `Mods`, in the launcher's data. A folder copied there by hand is listed too, but is off.
@@ -23,7 +24,9 @@ After a start, the page says how many files of each mod are in use and how many 
 | Pictures (`.PNG`, `.JPG`) that a model names, or with the name of a `.DDS` | converted and used |
 | Whole `.AMB`, `.CSB` and `.CPK` archives of the PC version | everything above that is in them is used |
 | Shaders (`.VSH`, `.PSH`) | left out: they are programs for Direct3D. The model shows with the game's own shaders |
-| `.dll`, `.exe` and patches of the PC program | left out |
+| Changes of the physics: patches (`.ips`) of the PC program and files (`.JVD`) of the [Physics Editor](https://gamebanana.com/tools/25731) | used: both versions have the same 28 numbers for Sonic and for Super Sonic |
+| `.dll`, `.exe` and other patches of the PC program | left out, except a few known ones that have a replacement here |
+| Texture packs for the WiiWare version (`tex1_….png`, as Dolphin takes them) | used, except pictures of screens that only that version has. Its model of the character is another one, so Sonic takes the colours of the body and the shoes, not their drawing |
 | Files with a name that this version of the game does not have | left out |
 
 Textures can be up to twice as wide and high as the game's own. Larger ones are compressed or made smaller when the game starts, so a "4x" pack works
@@ -50,13 +53,16 @@ Only standard ADX is taken: 4 bits, one or two channels, up to 48000 Hz, not enc
 
 ## How it works
 
-1. `launcher/src/mods.rs` unpacks the ZIP, keeps the list and gives the folders that are on.
+1. `launcher/src/mods.rs` unpacks the file (`mod_archive.rs`), keeps the list and gives the folders that are on.
 2. `l10n/src/mods.rs` finds the file of the game that each file of a mod belongs to, and makes the new archives: `amb.rs` for textures and models, `utf.rs` for
    the sound banks. `nn.rs` converts models, animations and effects: both versions use Sega's NN library, with another byte order and, for materials
    and vertices, the constants of Direct3D on one side and of the RSX on the other. The number of samples, channels and the rate in the bank follow the new sound.
 3. `l10n/src/overlay.rs` writes them after the end of `data.cpk` in the patch file of the language. The songs are in an archive inside that one;
    only its table and the new songs are written, not the other 100 MB.
 4. The runtime lays the patch over `data.cpk` while the game reads it (`s4_l10n_overlay.h`).
+
+Results: mods that only change what is seen and heard leave the online rankings as they are. With scripts, patches of memory, or other files (levels,
+collision, objects), the launcher sets `SONIC4_MODS_PLAY`: no result of that session is sent, and RecompLauncher is told that its trophies are casual.
 
 Memory: a PlayStation 3 has no room for larger textures. The game loads its files into one heap of 128 MB and has 249 MB of video memory. When a mod has
 larger textures, and only then, the launcher sets `SONIC4_HEAP_MB=192` and `SONIC4_VIDEO_MB=480` (`LARGE_MEMORY` in `l10n/src/lib.rs`).

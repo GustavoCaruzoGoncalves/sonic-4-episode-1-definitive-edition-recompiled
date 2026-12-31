@@ -1,5 +1,6 @@
 #[cfg(not(any(target_os = "android", switch)))]
-use crate::catalog::{default_title, InstalledGameRecord};
+use crate::catalog::default_title;
+use crate::catalog::InstalledGameRecord;
 #[cfg(not(any(target_os = "android", switch)))]
 use crate::config::{AudioConfig, DisplayMode, GraphicsConfig, InputConfig, LinuxOverlayConfig};
 use crate::logging::{AppLogger, LogCategory};
@@ -16,6 +17,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 #[cfg(not(any(target_os = "android", switch)))]
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 #[cfg(not(any(target_os = "android", switch)))]
 use std::{
@@ -65,6 +67,37 @@ fn apply_trophy_lang(cmd: &mut Command, trophy_lang: &str, run_dir: &Path) {
     }
 }
 
+/// Does what `game_language` would have to do for the mods, which can take minutes with large
+/// ones, before the game is asked for. False when there is nothing to do.
+pub fn prepare_ahead(record: &InstalledGameRecord, beta: bool, paths: &AppPaths, logger: &AppLogger, done: Arc<AtomicBool>) -> bool {
+    let mods = crate::mods::active(&paths.data_root);
+    let beta = beta && crate::beta_levels::installed(&paths.data_root);
+    let root = if cfg!(any(target_os = "android", switch)) { paths.data_root.clone() } else { PathBuf::from(&record.state_dir) };
+    let mut cpk = root.join("dev_hdd0/game").join(&record.title_id).join("USRDIR/data.cpk");
+    if !cpk.is_file() {
+        // Before the first start it is only here, and the same file.
+        cpk = Path::new(&record.vfs_root).join("PS3_GAME/USRDIR/data.cpk");
+    }
+    if (mods.is_empty() && !beta) || !cpk.is_file() {
+        return false;
+    }
+    let (cache, data) = (paths.game_cache_dir(&record.title_id).join("l10n"), paths.data_root.clone());
+    let (lang, logger) = (crate::i18n::current_language(), logger.clone());
+    std::thread::Builder::new()
+        .spawn(move || {
+            // Even if it panics, whoever waits goes on.
+            struct End(Arc<AtomicBool>);
+            impl Drop for End {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Release);
+                }
+            }
+            let _end = End(done);
+            game_language(&cpk, &lang, &cache, beta.then_some(data.as_path()), &mods, &logger);
+        })
+        .is_ok()
+}
+
 /// Environment that makes the whole game follow the launcher language, and a warning
 /// for the user when the game texts could not be prepared. With `beta` (the launcher's
 /// data folder) the prototype's acts take part, if their maps are there, and with `mods`
@@ -93,6 +126,9 @@ pub(crate) fn game_language(
                 logger.info(LogCategory::Runtime, format!("{}{with}, {} mods", ready.note, mods.len()));
                 if beta.is_some() {
                     ready.env.push((crate::beta_levels::VARIABLE, "1".into()));
+                }
+                if ready.env.iter().any(|(k, _)| *k == sonic4_l10n::MODS_PLAY) {
+                    crate::recomp_channel::casual("mods");
                 }
                 return (ready.env, failed);
             }

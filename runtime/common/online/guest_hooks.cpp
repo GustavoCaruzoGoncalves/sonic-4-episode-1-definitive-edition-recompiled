@@ -14,6 +14,8 @@
 #include "abilities.h"
 #endif
 
+#include <cstdlib>
+
 typedef void (*guest_fn)(ppu_context*);
 #define SONIC4_UW_HOOK(address) \
     extern "C" void sonic4_uw_##address(ppu_context* ctx, guest_fn original)
@@ -80,5 +82,8 @@ SONIC4_UW_HOOK(000B3EB8)
 #ifdef SONIC4_BETA_LEVELS
     if (sonic4_beta_act(end.stage_id)) return;      /* another map: not the act of the rankings */
 #endif
+    /* Mods with scripts, patches or other levels: not comparable. The launcher says so. */
+    static const bool changed = getenv("SONIC4_MODS_PLAY") != nullptr;
+    if (changed) return;
     online_ranking_act_end(&end);
 }

@@ -30,6 +30,10 @@ function(sonic4_ultrawide_sources aot_dir out_var)
     foreach(file IN LISTS SONIC4_EXTRA_GUEST_HOOKS)
         list(APPEND extra --hooks "${file}")
     endforeach()
+    if(SONIC4_SCRIPT_FUNCTIONS)
+        list(APPEND extra --scripts "${SONIC4_SCRIPT_FUNCTIONS}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SONIC4_SCRIPT_FUNCTIONS}")
+    endif()
     execute_process(
         COMMAND "${Python3_EXECUTABLE}" "${SONIC4_ULTRAWIDE_DIR}/apply_guest_hooks.py"
                 --aot "${aot_dir}" --out "${CMAKE_CURRENT_BINARY_DIR}/ultrawide-aot" ${extra}

@@ -22,6 +22,7 @@ under the licence of the file they modify.
 |---|---|---|---|
 | [ps3-native](https://github.com/fabegalo/ps3-native) by fabegalo / ps3-native contributors | **Direct code, adapted** (vendored and modified) | BSD-3-Clause | `runtime/{windows,linux,android}/ps3-native` |
 | [ps3recomp](https://github.com/sp00nznet/ps3recomp) by Ned Heller / sp00nznet | **Direct code, adapted** (vendored and modified) | MIT | `runtime/*/ps3-native/external/ps3recomp` |
+| [Lua](https://www.lua.org) 5.4.9 by Lua.org, PUC-Rio | **Direct code** (statically linked, unmodified) | MIT | scripts of mods: `runtime/common/mods/lua`, all runtimes |
 | [glslang](https://github.com/KhronosGroup/glslang) | **Direct code** (statically linked, unmodified) | BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0; GPL-3.0 with the Bison exception for the parser skeleton | both runtimes |
 | [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) | **Unmodified DLL** (`spirv-cross-c-shared.dll`, shipped next to the Windows runtime) | Apache-2.0 | Windows runtime |
 | [SDL 2](https://github.com/libsdl-org/SDL) | **Direct code** (`libSDL2.so` and its Java glue, unmodified) | Zlib | Android APK, `android/app/src/main/java/org/libsdl/app`; Windows runtime (statically linked, game controllers only) |
@@ -125,6 +126,8 @@ Windows launcher (`launcher/`, target `x86_64-pc-windows-msvc`):
 - **Unicode-3.0**: icu_* crates, unicode-ident.
 - **BSL-1.0**: clipboard-win, error-code. **ISC**: libloading. **CC0-1.0**: hexf-parse.
 - **Zlib**: foldhash, zlib-rs. **MPL-2.0**: option-ext (unmodified; source at crates.io).
+- **BSD-2-Clause**: rar-reader (`licenses/rar-reader-BSD-2-Clause.txt`). **Apache-2.0**: sevenz-rust2, lzma-rust2
+  (`licenses/7z-crates-Apache-2.0.txt`). **CC0-1.0 OR MIT-0**: ppmd-rust. They open the archives of mods, on every platform.
 - **Unlicense OR MIT**: memchr, termcolor, winapi-util, byteorder-lite.
 
 Android launcher (`android/launcher`, target `aarch64-linux-android`) is built from the same

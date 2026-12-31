@@ -323,6 +323,35 @@
       }
     },
     {
+      "id": "runstyle",
+      "label": "Running pose",
+      "help": "How Sonic holds his arms. Only the look changes.",
+      "group": "Gameplay",
+      "choices": [
+        {
+          "label": "Original",
+          "set": {
+            "global_input.gameplay/run_style": "\"Original\""
+          }
+        },
+        {
+          "label": "Arms back at top speed",
+          "set": {
+            "global_input.gameplay/run_style": "\"BackAtTopSpeed\""
+          }
+        },
+        {
+          "label": "Arms back on every run",
+          "set": {
+            "global_input.gameplay/run_style": "\"BackAlways\""
+          }
+        }
+      ],
+      "defaults": {
+        "global_input.gameplay/run_style": "\"BackAtTopSpeed\""
+      }
+    },
+    {
       "id": "supermusic",
       "label": "Super Sonic music",
       "help": "What plays while Sonic is Super Sonic.",

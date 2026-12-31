@@ -8,7 +8,7 @@
  *
  * Commands: hold <mask> <steps>, pos <x> <y>, speed <px/step>, fall <px/step>,
  * rings <n>, hurt, face <l|r>, objects <radius>, emeralds (all seven), on, off (both abilities, as
- * the settings menu does it), quit.
+ * the settings menu does it), arms <0|1|2> (original, at top speed, always), quit.
  * In the menus the input goes in where a pad's would. In the act it goes in where
  * the player reads it, step by step, so that two runs of a script are the same
  * however busy the computer is; everything else the game does by itself.
@@ -29,6 +29,7 @@
 
 extern "C" uint32_t cellGcm_flip_request_count(void);
 extern "C" void sonic4_lab_state(int* drop, int* peel);
+extern "C" void sonic4_lab_arms(float* weight, float reach[2]);
 
 namespace {
 struct command { int step; char name[16]; double a, b; };
@@ -50,7 +51,7 @@ void load()
     if (const char* p = getenv("SONIC4_LAB_TRACE")) g_trace = fopen(p, "w");
     if (g_trace) setvbuf(g_trace, nullptr, _IOLBF, 1024);
     if (g_trace) fprintf(g_trace, "step,seq,act,frame,x,y,ground,vx,vy,angle,move,disp,flags,hit,rings,blink,invincible,"
-                                  "lock,music,bgm,drop,peel,held,used,hash,flip\n");
+                                  "lock,music,bgm,drop,peel,held,used,hash,arms,left,right,flip\n");
     const char* p = getenv("SONIC4_LAB_SCRIPT");
     FILE* f = p ? fopen(p, "r") : nullptr;
     if (!f) return;
@@ -120,6 +121,10 @@ void run(ppu_context* ctx, uint32_t p, const command& c)
     else if (is("hurt")) hurt(ctx, p);
     else if (is("on")) { setenv("SONIC4_DROP_DASH", "square", 1); setenv("SONIC4_PEEL_OUT", "1", 1); sonic4_abilities_reload(); }
     else if (is("off")) { unsetenv("SONIC4_DROP_DASH"); unsetenv("SONIC4_PEEL_OUT"); sonic4_abilities_reload(); }
+    else if (is("arms")) {
+        if (c.a) setenv("SONIC4_RUN_STYLE", c.a == 1 ? "top" : "always", 1); else unsetenv("SONIC4_RUN_STYLE");
+        sonic4_abilities_reload();
+    }
     else if (is("quit")) { if (g_trace) fclose(g_trace); fflush(stderr); _exit(0); }
     ctx->gpr[1] = sp; ctx->lr = lr; ctx->gpr[3] = p;
 }
@@ -155,15 +160,17 @@ extern "C" void sonic4_lab_step(ppu_context* ctx, uint32_t p)
     if (g_trace) {
         int drop, peel;
         sonic4_lab_state(&drop, &peel);
+        float arms, reach[2];
+        sonic4_lab_arms(&arms, reach);
         const auto fx = [&](uint32_t o) { return (int32_t)vm_read32(p + o) / 4096.0; };
         const uint32_t bgm = vm_read32(0x003C49A4 + 0xC);
-        fprintf(g_trace, "%d,%u,%u,%.1f,%.2f,%.2f,%.3f,%.3f,%.3f,%d,%X,%X,%X,%X,%d,%d,%d,%d,%X,%X,%d,%d,%u,%u,%08X,%u\n",
+        fprintf(g_trace, "%d,%u,%u,%.1f,%.2f,%.2f,%.3f,%.3f,%.3f,%d,%X,%X,%X,%X,%d,%d,%d,%d,%X,%X,%d,%d,%u,%u,%08X,%.3f,%.3f,%.3f,%u\n",
                 g_step, vm_read32(p + 0x166C), vm_read32(p + 0x1664), f32(vm_read32(p + 0x164) + 0x70),
                 fx(0x68), fx(0x6C), fx(0xE0), fx(0xB0), fx(0xB4), (int16_t)vm_read16(p + 0x58),
                 vm_read32(p + 0x38), vm_read32(p + 0x3C), vm_read32(p + 0x1678), vm_read32(p + 0x15F8),
                 (int16_t)vm_read16(p + 0x176A), (int)vm_read32(p + 0x1774) >> 12, (int)vm_read32(p + 0x1778) >> 12,
                 (int)vm_read32(p + 0x1788) >> 12, vm_read32(0x003C49A4 + 0x10), bgm ? vm_read32(bgm) : 0,
-                drop, peel, vm_read16(p + 0x18AE), sonic4_abilities_used(), player_hash(p), cellGcm_flip_request_count());
+                drop, peel, vm_read16(p + 0x18AE), sonic4_abilities_used(), player_hash(p), arms, reach[0], reach[1], cellGcm_flip_request_count());
     }
     g_step++;
 }

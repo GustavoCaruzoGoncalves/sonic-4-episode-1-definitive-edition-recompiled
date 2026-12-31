@@ -108,6 +108,11 @@ pub struct Patch {
 }
 
 impl Patch {
+    /// Bytes that `write` writes.
+    pub fn size(&self) -> Result<u64, String> {
+        self.data.iter().try_fold(self.front.len() as u64, |n, c| Ok(n + c.len()?))
+    }
+
     pub fn write(&self, out: &mut impl std::io::Write) -> Result<(), String> {
         let io = |e: std::io::Error| e.to_string();
         out.write_all(&self.front).map_err(io)?;

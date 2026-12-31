@@ -1,7 +1,9 @@
 /* test_abilities.cpp -- the choices and the numbers, without the game. */
 #include "../abilities.h"
 #include "../ability_rules.h"
+#include "../run_pose.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -48,12 +50,64 @@ static void rules()
     CHECK(PEEL_WALK_UNTIL < PEEL_RUN_UNTIL && PEEL_RUN_UNTIL < PEEL_FULL_STEPS);
 }
 
+/* The run with the arms behind. */
+static void pose()
+{
+    using namespace run_pose;
+    /* In: a step of 1/10 to all of it. Out: the same way, or at once when the game cuts. */
+    float w = 0;
+    for (int i = 0; i < 11; i++) { const float n = next_weight(w, true, false); CHECK(n >= w && n - w <= FADE_STEP + 1e-5f); w = n; }
+    CHECK(w == 1 && next_weight(1, true, true) == 1 && next_weight(w, false, true) == 0);
+    for (int i = 0; i < 11; i++) { const float n = next_weight(w, false, false); CHECK(n <= w && w - n <= FADE_STEP + 1e-5f); w = n; }
+    CHECK(w == 0 && eased(0) == 0 && eased(1) == 1);
+
+    const auto along = [](const quat& q, float v[3]) {      /* where a bone, which lies along its X, points */
+        v[0] = 1 - 2 * (q.y * q.y + q.z * q.z); v[1] = 2 * (q.x * q.y + q.w * q.z); v[2] = 2 * (q.x * q.z - q.w * q.y);
+    };
+    const auto unit = [](const quat& q) { return std::fabs(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1) < 1e-4f; };
+    /* Shoulders that look out to each side, and a chest that leans and twists as in a run. */
+    const rest left = { turn_x(-90 * DEGREE), IDENTITY, IDENTITY, turn_x(-90 * DEGREE) };
+    const rest right = { turn_z(180 * DEGREE) * turn_x(90 * DEGREE), IDENTITY, IDENTITY, turn_x(90 * DEGREE) };
+    for (float frame = 0; frame < 60; frame += 5)
+        for (float lean = -40; lean <= 40; lean += 20) {
+            const quat chest = turn_x(lean * DEGREE) * turn_y(lean / 2 * DEGREE);
+            float z[2];
+            for (int side = 0; side < 2; side++) {
+                const rest& r = side ? right : left;
+                const quat shoulder = chest * r.shoulder;
+                const arm a = behind(shoulder, r, frame, side == 1);
+                CHECK(unit(a.upper) && unit(a.fore) && unit(a.hand) && unit(a.elbow_joint) && unit(a.wrist_joint));
+                float upper[3], fore[3], hand[3];
+                along(shoulder * a.upper, upper);
+                along(shoulder * a.upper * a.fore, fore);
+                along(shoulder * a.upper * a.fore * a.hand, hand);
+                CHECK(upper[2] < -0.9f && fore[2] < -0.9f && hand[2] < -0.9f);      /* behind, however he leans */
+                CHECK((side ? -1 : 1) * upper[0] > 0 && (side ? -1 : 1) * fore[0] > 0);   /* each on its side */
+                CHECK(std::fabs(fore[1]) < 0.3f);
+                z[side] = fore[2];
+            }
+            CHECK(std::fabs(z[0] - z[1]) < 0.05f);
+        }
+    /* A blend stays a turn, and ends where it should. */
+    const quat a = turn_y(1), b = turn_z(2);
+    for (float t = 0; t <= 1; t += 0.1f) CHECK(unit(blend(a, b, t)));
+    CHECK(std::fabs(blend(a, b, 1).z - b.z) < 1e-5f && std::fabs(blend(a, b, 0).y - a.y) < 1e-5f);
+}
+
+static void run_style(const char* value, int expected)
+{
+    set("SONIC4_RUN_STYLE", value);
+    sonic4_abilities_reload();
+    CHECK(sonic4_run_style() == expected);
+}
+
 int main(int argc, char** argv)
 {
     const char* mode = argc > 1 ? argv[1] : "on";
     const auto is = [&](const char* m) { return !strcmp(mode, m); };
     const unsigned both = SONIC4_ABILITY_DROP_DASH | SONIC4_ABILITY_PEEL_OUT;
     rules();
+    pose();
     if (is("on")) {
         choose("square", "1", "stage", nullptr);
         CHECK(sonic4_abilities_enabled() == both && !sonic4_drop_dash_on_jump() && sonic4_keep_stage_music());
@@ -61,6 +115,11 @@ int main(int argc, char** argv)
         CHECK(sonic4_abilities_enabled() == both);
         sonic4_abilities_reload();
         CHECK(sonic4_abilities_enabled() == SONIC4_ABILITY_PEEL_OUT && !sonic4_keep_stage_music());
+        run_style("top", SONIC4_RUN_BACK_AT_TOP_SPEED);
+        run_style("always", SONIC4_RUN_BACK_ALWAYS);
+        CHECK(sonic4_abilities_enabled() == SONIC4_ABILITY_PEEL_OUT);
+        run_style("1", SONIC4_RUN_ORIGINAL);
+        run_style(nullptr, SONIC4_RUN_ORIGINAL);
     } else if (is("jump")) {
         choose("jump", nullptr, nullptr, nullptr);
         CHECK(sonic4_abilities_enabled() == SONIC4_ABILITY_DROP_DASH && sonic4_drop_dash_on_jump());
@@ -70,6 +129,7 @@ int main(int argc, char** argv)
     } else if (is("bench")) {
         choose("jump", "1", nullptr, "1");
         CHECK(!sonic4_abilities_enabled() && !sonic4_drop_dash_on_jump());
+        run_style("always", SONIC4_RUN_ORIGINAL);
     } else if (is("wrong")) {
         choose("C,R1", "0", "special", nullptr);
         CHECK(!sonic4_abilities_enabled() && !sonic4_keep_stage_music());
