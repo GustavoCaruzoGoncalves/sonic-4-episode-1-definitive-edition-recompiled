@@ -16,6 +16,8 @@
 
 - **Android: black picture after leaving the game and coming back**, with only the touch buttons left. The game gave up when the system had not
   given it a new window yet; now it tries again until it has one.
+- **The picture could freeze for good in heavy scenes**, such as the piston room of the last stage. When the graphics chip fell behind, the
+  game wrote over drawing commands that had not been read yet. Every platform; more likely when the device is slow.
 
 ## 1.1.2
 

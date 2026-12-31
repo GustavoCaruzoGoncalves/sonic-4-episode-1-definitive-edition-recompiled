@@ -164,6 +164,9 @@ static void gcm_flip_adaptive_poll(void);   /* below */
 /* ponytail: fixed headroom, far above one frame's commands (Simpsons ~10 KB);
  * derive it from the observed per-frame volume if a title outgrows it. */
 #define GCM_FLIP_WRAP_BYTES 0x40000u
+/* Kept free between the title and the walker after such a turn: more than the
+ * longest command (2047 words), so that one always fits once `end` is back. */
+#define GCM_FLIP_WRAP_GAP 0x2000u
 
 int cellGcm_take_flip_pending(void)
 {
@@ -1392,6 +1395,13 @@ static volatile u32 s_fifo_back_jumps = 0;
  * what the drain's own overrun recycle looks for; firing that under the
  * callback teleports get to begin and drops the tail the callback is waiting on. */
 static volatile int s_fifo_recycle_waiting = 0;
+/* A flip near the end of the ring sends the title back to its start before the
+ * walker has read the tail (gcm_flip_into_fifo). Until the walker follows it,
+ * the context's `end` stands below the first unread command, and this keeps the
+ * real one. 0: no such turn is open. */
+static volatile u32 s_flip_wrap_end = 0;
+static u32 s_flip_wrap_ctx = 0, s_flip_wrap_jumps = 0;
+static volatile u32 s_fifo_passes = 0;   /* drain passes begun; see gcm_walker_wait */
 
 /* Bytes the walker is behind the writer. Linear while put >= get. Once the
  * title's ring wraps, put sits BEHIND get and the backlog is the rest of the
@@ -1404,7 +1414,8 @@ static u32 gcm_fifo_backlog(u32 put, u32 get)
     if (!s_gcm_context_ea) return 0;
     /* In segments the context holds only the current one; the ring is fixed. */
     u32 b = gcm_ea2io(s_seg_size ? s_ring_begin : vm_read32(s_gcm_context_ea + 0x0));
-    u32 e = gcm_ea2io(s_seg_size ? s_ring_end : vm_read32(s_gcm_context_ea + 0x4));
+    u32 e = gcm_ea2io(s_seg_size ? s_ring_end : s_flip_wrap_end ? s_flip_wrap_end :
+                      vm_read32(s_gcm_context_ea + 0x4));
     if (b == 0xFFFFFFFFu || e == 0xFFFFFFFFu || e <= b) return 0;
     if (get < b || get > e || put < b || put > e) return 0;
     return (e - get) + (put - b);
@@ -2542,6 +2553,7 @@ void cellGcm_rsx_process_fifo(void)
     g_gcm_drain_tid = GetCurrentThreadId();
     const uint64_t ft_t0 = PS3_FT_ON() ? ps3_ft_now() : 0;
     AcquireSRWLockExclusive(&s_gcm_fifo_lock);
+    s_fifo_passes++;
     gcm_report_clock* rc = gcm_report_clock_get();
     if (rc->scale < 1.0) gcm_report_clock_drain_begin(rc, get_timestamp_ns());
     gcm_rsx_process_fifo_unlocked();
@@ -3697,7 +3709,7 @@ static void gcm_rsx_process_fifo_unlocked(void)
          * overruns first, so the first overrun is recycled by the path above
          * and near-end recycling is enabled from then on. */
         static int s_title_overran = 0;
-        if (s_fifo_recycle_waiting) head_consumed = 0;   /* its callback is recycling */
+        if (s_fifo_recycle_waiting || s_flip_wrap_end) head_consumed = 0;   /* its callback is recycling */
         else if (begin && end > begin && cur > end) { head_consumed = 1; s_title_overran = 1; }   /* `end` is the last word: cur == end is full, not overrun */
         if (begin && end > begin && cur >= begin && cur + GCM_RECYCLE_SLACK >= end
                 && head_consumed && s_title_overran) {
@@ -3815,10 +3827,55 @@ static void gcm_fifo_wake_walker(void)
 #endif
 }
 
+/* The title's thread waits here for the walker: for the backward JUMP after
+ * `jumps0`, or with `at` for it to leave that offset. Returns the time in ms.
+ * Going on too early is fatal, the title then writes over commands not yet read.
+ * So the bound is on a walker that makes passes and gets nowhere for 2 s. One
+ * that is still in the same pass is busy with a long command (a draw that waits
+ * for the GPU or builds a pipeline, a present) and does move on. 60 s caps it. */
+static int gcm_walker_wait(u32 jumps0, u32 at)
+{
+    int spins = 0, idle = 0;
+    u32 get = s_fifo_getoff, pass = s_fifo_passes;
+    while (s_fifo_back_jumps == jumps0 && (at == 0xFFFFFFFFu || s_fifo_getoff == at) &&
+           (idle < 2000 || s_fifo_passes - pass < 8) && spins < 60000) {
+        Sleep(1); spins++;
+        if (s_fifo_getoff != get) { get = s_fifo_getoff; pass = s_fifo_passes; idle = 0; }
+        else idle++;
+    }
+    return spins;
+}
+
+/* Ends the turn a flip opened: once the walker has left the tail, the title may
+ * use the whole ring again. With `wait`, the title has reached the unread
+ * commands and stops here, as in the recycle below. 1: `end` is the real one. */
+static int gcm_flip_wrap_close(u32 ctx, int wait)
+{
+    if (!s_flip_wrap_end || ctx != s_flip_wrap_ctx) return 1;
+    if (s_fifo_back_jumps == s_flip_wrap_jumps) {
+        if (!wait) return 0;
+        /* A flip does not always flush: `put` may still stand before the JUMP. */
+        const u32 io_begin = gcm_ea2io(vm_read32(ctx)), io_lim = gcm_ea2io(vm_read32(ctx + 0x4));
+        const u32 put = vm_read32(GCM_CONTROL_GUEST_ADDR + 0);
+        s_fifo_recycle_waiting = 1;
+        atomic_thread_fence(memory_order_release);
+        if (put < io_begin || put > io_lim) vm_write32(GCM_CONTROL_GUEST_ADDR + 0, io_begin);
+        gcm_fifo_wake_walker();
+        gcm_walker_wait(s_flip_wrap_jumps, 0xFFFFFFFFu);
+        s_fifo_recycle_waiting = 0;
+    }
+    vm_write32(ctx + 0x4, s_flip_wrap_end);
+    s_flip_wrap_end = 0;
+    return 1;
+}
+
 void cellGcm_fifo_recycle(u32 ctx_ea)
 {
     if (!ctx_ea) return;
     if (s_seg_size && ctx_ea == s_gcm_context_ea) { gcm_fifo_next_segment(ctx_ea); return; }
+    /* Not the end of the ring, only of what the walker had read at the last
+     * flip: with that gone there is room again. */
+    if (s_flip_wrap_end && ctx_ea == s_flip_wrap_ctx) { gcm_flip_wrap_close(ctx_ea, 1); return; }
     u32 begin   = vm_read32(ctx_ea + 0x0);
     u32 current = vm_read32(ctx_ea + 0x8);
     if (current <= begin) return;                       /* nothing to recycle */
@@ -3859,7 +3916,7 @@ void cellGcm_fifo_recycle(u32 ctx_ea)
         if (s_fifo_getoff == io_begin && io_cur != 0xFFFFFFFFu) {
             vm_write32(GCM_CONTROL_GUEST_ADDR + 0, io_cur);
             gcm_fifo_wake_walker();
-            for (int ms = 0; s_fifo_getoff == io_begin && ms < 2000; ms++) Sleep(1);
+            gcm_walker_wait(back_jumps0, io_begin);
         }
         vm_write32(GCM_CONTROL_GUEST_ADDR + 0, io_begin);        /* put = begin */
         gcm_fifo_wake_walker();
@@ -3877,19 +3934,8 @@ void cellGcm_fifo_recycle(u32 ctx_ea)
      * and giving up after 2 s handed the title megabytes of commands to write
      * over. A walker that has stopped moving still ends the wait after 2 s, and
      * 60 s caps the whole thing. */
-    int spins = 0, idle = 0;
-    u32 last_get = s_fifo_getoff;
     s_fifo_recycle_waiting = 1;
-    while (io_begin != 0xFFFFFFFFu && s_fifo_back_jumps == back_jumps0 &&
-           idle < 2000 && spins < 60000) {
-        Sleep(1); spins++;
-        if (s_fifo_getoff != last_get) { last_get = s_fifo_getoff; idle = 0; }
-        else idle++;
-        if (s_recdbg && spins % 1000 == 0)
-            fprintf(stderr, "[REC~] %d ms: walker get=%08X put=%08X back_jumps=%u\n",
-                    spins, s_fifo_getoff, vm_read32(GCM_CONTROL_GUEST_ADDR + 0),
-                    s_fifo_back_jumps);
-    }
+    const int spins = io_begin != 0xFFFFFFFFu ? gcm_walker_wait(back_jumps0, 0xFFFFFFFFu) : 0;
     if (s_fifo_back_jumps == back_jumps0 && io_begin != 0xFFFFFFFFu) {
         static int warned = 0;
         if (PS3_LOG_FIRST(warned, 4))
@@ -4110,6 +4156,7 @@ static int gcm_flip_into_fifo(u32 ctx, u32 bufferId)
     /* Never near the end: those bytes are the title's reserve before its
      * ring wraps, and the recycle above keys on them. On a segmented ring a
      * full segment is closed first instead. */
+    if (!gcm_flip_wrap_close(ctx, 0) && !gcm_ctx_room(ctx, 8)) gcm_flip_wrap_close(ctx, 1);
     if (!gcm_ctx_room(ctx, 8)) return 0;
     const u32 end = vm_read32(ctx + 4), cur = vm_read32(ctx + 8);
     if (gcm_ea2io(cur) == 0xFFFFFFFFu) return 0;
@@ -4120,8 +4167,11 @@ static int gcm_flip_into_fifo(u32 ctx, u32 bufferId)
      * (see "recycled the title's own ring"), rewriting ctx->current and put
      * while the guest may be between advancing current and flushing: put
      * then lands on begin, the guest's closing fence is never executed, and
-     * it spins on `ref` for good. Safe when the walker has left the head of
-     * the ring well behind, which is the region the guest writes next.
+     * it spins on `ref` for good. The walker may be far behind, and a heavy
+     * frame reaches it: Sonic 4's last boss then wrote over commands not yet
+     * read and over the JUMP, and nothing was drawn again. So the title only
+     * gets the part of the ring already read until the walker follows. In a
+     * called list `get` says nothing about the ring: no turn then.
      *
      * Only for a ring the runtime owns, i.e. one whose buffer-full callback is
      * still the runtime's (cellGcmSetupContext installs it). A title with its
@@ -4133,8 +4183,13 @@ static int gcm_flip_into_fifo(u32 ctx, u32 bufferId)
     const u32 begin = vm_read32(ctx), io_begin = gcm_ea2io(begin);
     const u32 cb_opd = vm_read32(ctx + 0xC);
     const int runtime_ring = cb_opd && vm_read32(cb_opd) == GCM_FIFO_CALLBACK_SENTINEL_EA;
-    if (runtime_ring && !s_seg_size && end - (cur + 4) < GCM_FLIP_WRAP_BYTES && io_begin != 0xFFFFFFFFu &&
-        s_fifo_getoff >= io_begin + GCM_RECYCLE_MARGIN) {
+    const u32 get = s_fifo_getoff;
+    if (runtime_ring && !s_seg_size && !s_flip_wrap_end && end - (cur + 4) < GCM_FLIP_WRAP_BYTES &&
+        io_begin != 0xFFFFFFFFu && get >= io_begin + GCM_RECYCLE_MARGIN && get <= gcm_ea2io(cur)) {
+        s_flip_wrap_ctx = ctx;
+        s_flip_wrap_jumps = s_fifo_back_jumps;
+        s_flip_wrap_end = end;
+        vm_write32(ctx + 4, begin + (get - io_begin) - GCM_FLIP_WRAP_GAP);
         vm_write32(cur + 4, 0x20000000u | io_begin);   /* JUMP -> begin */
         vm_write32(ctx + 8, begin);
         return 1;
