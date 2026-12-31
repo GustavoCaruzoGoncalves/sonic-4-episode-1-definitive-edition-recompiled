@@ -89,17 +89,38 @@ static const char* svc_online_id(void)
     return id;
 }
 
+static const char* unranked_file(void)
+{
+    static char path[1024];
+    const char* root = getenv("PS3_GAMEDATA_ROOT");
+    if (!root || !*root) return NULL;
+    snprintf(path, sizeof path, "%s/unranked_records.txt", root);
+    return path;
+}
+
+#define REQUEST_KEPT_OUT 0x7FFFFFF0      /* answered here: nothing was sent */
+
 static int svc_record(uint32_t board, int64_t score, const uint32_t info[2])
 {
     s4on_result r;
     if (score < 0 || score > 0x7FFFFFFF || !online_board(board, info[1], &r)) return 0;
     r.value = (uint32_t)score;
+    const char* unranked = unranked_file();
+    if (unranked && online_kept_out(unranked, &r)) {
+        fprintf(stderr, "[online] a record made with other physics is not sent\n");
+        return REQUEST_KEPT_OUT;
+    }
     r.tag = info[0] & 0xFFu;
     return api.upload(&r);
 }
 
 static int svc_poll(int request, np_ranking_reply* reply)
 {
+    if (request == REQUEST_KEPT_OUT) {
+        memset(reply, 0, sizeof *reply);
+        reply->error = ERROR_NOT_BEST;
+        return 1;
+    }
     s4on_answer* a = (s4on_answer*)malloc(sizeof *a);
     if (!a) return 0;
     const int done = api.poll(request, a);
@@ -128,7 +149,7 @@ static int svc_poll(int request, np_ranking_reply* reply)
 static int svc_range(uint32_t board, uint32_t start, uint32_t count) { return api.ranking(board, start, count); }
 static int svc_own(uint32_t board) { return api.own_entry(board); }
 static int svc_friends(uint32_t board) { return api.friends_ranking(board); }
-static void svc_drop(int request) { api.drop(request); }
+static void svc_drop(int request) { if (request != REQUEST_KEPT_OUT) api.drop(request); }
 static uint32_t svc_friend_count(void) { return api.friend_count(); }
 static int svc_friend_id(uint32_t index, char out[17])
 {
@@ -232,6 +253,13 @@ int online_panel_typed(const char* utf8)
     if (!(state & S4ON_PANEL_TYPING) && !(state & S4ON_PANEL_OPEN && utf8[0] == 0x1b)) return 0;
     panel.panel_text(utf8);
     return 1;
+}
+
+void online_ranking_act_unranked(const online_act_end* end)
+{
+    s4on_result r;
+    const char* file = unranked_file();
+    if (file && online_result_of(end, &r)) online_keep_out(file, &r);
 }
 
 void online_ranking_act_end(const online_act_end* end)

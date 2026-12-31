@@ -48,7 +48,7 @@ enum : uint32_t {
     SEQ_FALL = 16, SEQ_JUMP = 17, SEQ_PUSH = 18, SEQ_COUNT = 71,
 };
 /* The table of what each sequence does and accepts; the copy is the abilities'. */
-constexpr uint32_t GAME_STATE = 0x003C5684;     /* +0x28: the steps on the clock of the act */
+constexpr uint32_t ACT_CLOCK = 0x003C3E68;      /* steps since the start of the act; a checkpoint keeps it */
 constexpr uint32_t ATTR_GAME = 0x002510B8, ATTR_COPY = 0x5A001000, ATTR_COPY_STRIDE = 0x400;
 enum : uint32_t {
     ATTR_GROUND = 0x80000000, ATTR_AIR = 0x40000000, ATTR_ROLL = 0x20000000, ATTR_ANGLE = 0x10000000,
@@ -337,7 +337,7 @@ extern "C" void sonic4_classic_before_decide(ppu_context* ctx, uint32_t at)
     const player p{ at };
     const int mode = sonic4_classic_physics();
     /* A new attempt starts its clock at zero; one that goes on from a checkpoint is still the same result. */
-    if (vm_read32(GAME_STATE + 0x28) == 0) sonic4_classic_physics_reset_used();
+    if (vm_read32(ACT_CLOCK) == 0) sonic4_classic_physics_reset_used();
     if (mode != g_c.mode) {
         g_c.mode = mode;
         g_c.know_ground = g_c.know_air = false;

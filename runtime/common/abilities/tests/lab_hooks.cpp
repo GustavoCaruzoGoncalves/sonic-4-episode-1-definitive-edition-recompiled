@@ -3,13 +3,14 @@
  *
  *   SONIC4_LAB_SCRIPT=<file>   "<step> <command> [arguments]", one per line, in
  *                              order; steps count from the start of the act
+ *   SONIC4_LAB_SCRIPT_AGAIN=<file>   another one for when he comes back after dying
  *   SONIC4_LAB_TRACE=<file>    one CSV line per simulation step
  *   SONIC4_LAB_PLAY=1          in the act the keyboard and the pads work as always
  *   SONIC4_LAB_STAGE=<number>  act to enter from the menus
  *
  * Commands: hold <mask> <steps>, pos <x> <y>, speed <px/step>, fall <px/step>,
  * rings <n>, hurt, face <l|r>, objects <radius>, emeralds (all seven), on, off (both abilities, as
- * the settings menu does it), bot <seed> (plays on its own until the goal), shoes <steps>, physics <0 the game's, 1 Mania, 2 adapted>, tilted <px/step> <degrees> (his speed, once, when the ground is next that steep), quit.
+ * the settings menu does it), checkpoint [n] (as if he passed that one; without a number, prints the last one), bot <seed> (plays on its own until the goal), shoes <steps>, physics <0 the game's, 1 Mania, 2 adapted>, tilted <px/step> <degrees> (his speed, once, when the ground is next that steep), quit.
  * In the menus the input goes in where a pad's would. In the act it goes in where
  * the player reads it, step by step, so that two runs of a script are the same
  * however busy the computer is; everything else the game does by itself.
@@ -41,19 +42,9 @@ struct hold { unsigned mask; int until; };
 std::vector<hold> g_holds;
 FILE* g_trace;
 
-void load()
+void read_script(const char* p)
 {
-    static bool done;
-    if (done) return;
-    done = true;
-#ifdef __linux__
-    prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);     /* a debugger may attach */
-#endif
-    if (const char* p = getenv("SONIC4_LAB_TRACE")) g_trace = fopen(p, "w");
-    if (g_trace) setvbuf(g_trace, nullptr, _IOLBF, 1024);
-    if (g_trace) fprintf(g_trace, "step,seq,act,frame,x,y,ground,vx,vy,angle,move,disp,flags,hit,rings,blink,invincible,"
-                                  "lock,music,bgm,drop,peel,held,used,hash,cam_x,cam_y,flip\n");
-    const char* p = getenv("SONIC4_LAB_SCRIPT");
+    g_script.clear();
     FILE* f = p ? fopen(p, "r") : nullptr;
     if (!f) return;
     char line[256];
@@ -67,6 +58,21 @@ void load()
         g_script.push_back(c);
     }
     fclose(f);
+}
+
+void load()
+{
+    static bool done;
+    if (done) return;
+    done = true;
+#ifdef __linux__
+    prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);     /* a debugger may attach */
+#endif
+    if (const char* p = getenv("SONIC4_LAB_TRACE")) g_trace = fopen(p, "w");
+    if (g_trace) setvbuf(g_trace, nullptr, _IOLBF, 1024);
+    if (g_trace) fprintf(g_trace, "step,seq,act,frame,x,y,ground,vx,vy,angle,move,disp,flags,hit,rings,blink,invincible,"
+                                  "lock,music,bgm,drop,peel,held,used,hash,cam_x,cam_y,flip\n");
+    read_script(getenv("SONIC4_LAB_SCRIPT"));
 }
 
 float camera(uint32_t at);
@@ -131,6 +137,11 @@ void run(ppu_context* ctx, uint32_t p, const command& c)
     else if (is("on")) { setenv("SONIC4_DROP_DASH", "square", 1); setenv("SONIC4_PEEL_OUT", "1", 1); sonic4_abilities_reload(); }
     else if (is("off")) { unsetenv("SONIC4_DROP_DASH"); unsetenv("SONIC4_PEEL_OUT"); sonic4_abilities_reload(); }
     else if (is("tilted")) { g_tilted = c.a; g_tilt = c.b; }
+    else if (is("checkpoint") && c.a) {             /* what passing one leaves; the next life goes on from there */
+        vm_write32(0x003C3E74, (uint32_t)c.a);
+        vm_write32(0x003C3E78, vm_read32(0x003C3E68));
+    }
+    else if (is("checkpoint")) fprintf(stderr, "[lab] checkpoint %u, clock %u, kept clock %u\n", vm_read32(0x003C3E74), vm_read32(0x003C3E68), vm_read32(0x003C3E78));
     else if (is("bot")) g_bot.seed = (unsigned)c.a;
     else if (is("shoes")) vm_write32(p + 0x1790, (uint32_t)(int32_t)(c.a * 4096));
     else if (is("physics")) {
@@ -165,7 +176,7 @@ void bot(uint32_t p)
     constexpr unsigned LEFT = 0x80, DOWN = 0x40, RIGHT = 0x20, JUMP = 0x4000;
     if (!g_bot.seed) return;
     const auto random = [](unsigned n) { g_bot.seed = g_bot.seed * 1103515245u + 12345u; return (g_bot.seed >> 16) % n; };
-    if (vm_read32(p + 0x1678) & 0x40000000) {       /* the walk to the goal */
+    if (vm_read32(p + 0x1678) & 0x00500000) {       /* past the goal */
         fprintf(stderr, "[lab] goal at step %d, x=%d\n", g_step, (int32_t)vm_read32(p + 0x68) >> 12);
         if (g_trace) fclose(g_trace);
         fflush(stderr); _exit(0);
@@ -197,6 +208,9 @@ extern "C" void sonic4_lab_created(void)
 {
     load();
     fprintf(stderr, "[lab] player created\n");
+    static bool again;
+    if (const char* p = again ? getenv("SONIC4_LAB_SCRIPT_AGAIN") : nullptr) read_script(p);
+    again = true;
     g_step = 0; g_next = 0; g_holds.clear();
 }
 

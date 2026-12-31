@@ -33,6 +33,20 @@ int main(void)
     e.stage_id = 0; e.mode = 2;
     CHECK(!online_result_of(&e, &r));
 
+    const char* file = "test_unranked.txt";
+    const s4on_result one = { .stage = 3, .metric = 1, .value = 50000 };
+    s4on_result other = one;
+    remove(file);
+    CHECK(!online_kept_out(file, &one));
+    online_keep_out(file, &one);
+    online_keep_out(file, &one);
+    CHECK(online_kept_out(file, &one));
+    other.value = 50010; CHECK(!online_kept_out(file, &other));
+    other = one; other.metric = 0; CHECK(!online_kept_out(file, &other));
+    other = one; other.stage = 4; CHECK(!online_kept_out(file, &other));
+    online_keep_out(file, &other);
+    CHECK(online_kept_out(file, &one) && online_kept_out(file, &other));
+    remove(file);
     CHECK(online_board(0, 1, &r) && r.stage == 0 && r.metric == 0 && r.super_sonic);
     CHECK(online_board(4, 1, &r) && r.metric == 1 && !r.super_sonic);
     CHECK(online_board(101, 0, &r) && r.stage == 16 && r.metric == 1 && r.super_sonic);

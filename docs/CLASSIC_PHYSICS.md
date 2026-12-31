@@ -79,9 +79,9 @@ gave one: a spring, the homing attack, a Drop Dash, a respawn.
 
 The original game was read for the first row, so only the choice *Sonic Mania* can be called identical to it. Adapted is this project's own.
 
-Not proved yet: that every act can be finished. A test player that only runs, jumps and looks for a way, restarted from the furthest place it
-stood, got through most of Splash Hill Act 1 (x = 14,343) and long parts of two other acts. It never reached a goal, and in the acts where it was
-tried it got stuck with the original physics as well.
+Can the levels be finished? Splash Hill Act 1 was got through from the start to the goal by a test player that only runs, jumps and looks for a way,
+in stretches: it was put back at the furthest place it stood. The first part used the physics of Mania, the rest Adapted. The other acts were not
+played to the end; in those where it was tried, the test player also got stuck with the original physics.
 
 ## Known differences from Sonic Mania, also with its own numbers
 
@@ -99,7 +99,11 @@ tried it got stuck with the original physics as well.
 ## Results
 
 A result in which any step used one of the two is not sent to the online rankings, also when the option was turned off or the act resumed from a
-checkpoint before the goal. The records in the save of the player are not separated.
+checkpoint before the goal. A new attempt starts clean. The records in the save of the player are not separated, and the game's own Rankings screen
+sends those; so the runtime writes down the values that must stay out (`unranked_records.txt`, beside the saves) and does not send them.
+
+Checked in the real game with a stand-in for the online client, to the results screen: the original is sent, the other two are not; after a death,
+a new attempt with the original is sent, and one that goes on from a checkpoint is not. The real server was not used.
 
 ## Tests
 

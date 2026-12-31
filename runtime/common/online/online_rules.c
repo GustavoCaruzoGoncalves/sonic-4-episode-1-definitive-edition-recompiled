@@ -3,6 +3,7 @@
  * Both follow the game (NPEB00153): 000B3EB8 writes the records, 0012720C numbers the boards.
  */
 #include "online_ranking.h"
+#include <stdio.h>
 #include <string.h>
 
 #define ACTS 17u
@@ -54,4 +55,25 @@ int online_board(uint32_t board, uint32_t super_flag, s4on_result* out)
         return 1;
     }
     return 0;
+}
+
+int online_kept_out(const char* file, const s4on_result* r)
+{
+    FILE* f = fopen(file, "r");
+    unsigned stage, metric, value;
+    int found = 0;
+    if (!f) return 0;
+    while (!found && fscanf(f, "%u %u %u", &stage, &metric, &value) == 3)
+        found = stage == r->stage && metric == r->metric && value == r->value;
+    fclose(f);
+    return found;
+}
+
+void online_keep_out(const char* file, const s4on_result* r)
+{
+    if (online_kept_out(file, r)) return;
+    FILE* f = fopen(file, "a");
+    if (!f) { fprintf(stderr, "[online] cannot write %s\n", file); return; }
+    fprintf(f, "%u %u %u\n", (unsigned)r->stage, (unsigned)r->metric, (unsigned)r->value);
+    fclose(f);
 }
