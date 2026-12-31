@@ -107,7 +107,7 @@ static int svc_record(uint32_t board, int64_t score, const uint32_t info[2])
     r.value = (uint32_t)score;
     const char* unranked = unranked_file();
     if (unranked && online_kept_out(unranked, &r)) {
-        fprintf(stderr, "[online] a record made with other physics is not sent\n");
+        fprintf(stderr, "[online] a record that is not comparable is not sent\n");
         return REQUEST_KEPT_OUT;
     }
     r.tag = info[0] & 0xFFu;

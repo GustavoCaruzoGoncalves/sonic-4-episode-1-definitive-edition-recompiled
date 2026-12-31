@@ -39,7 +39,8 @@ The cart is driven with the D-pad.
 - **There is no ending at 100,000 points.** Neither the code nor the data of this prototype has such a rule, so none was made up. The act
   ends at the goal.
 - The title card still shows the subtitle of the final act.
-- The results of these two acts are not sent to the online rankings. The records kept in the save are the same as those of the final acts.
+- The results of these two acts are not sent to the online rankings, neither at the end of the act nor later from the game's Rankings screen.
+  The records kept in the save are the same as those of the final acts.
 
 ## Tests
 
