@@ -283,6 +283,7 @@ fn kind_from(code: jint) -> Option<PickKind> {
         PickKind::ReplaceRap,
         PickKind::DataDir,
         PickKind::DiagnosticsZip,
+        PickKind::Prototype,
     ]
     .into_iter()
     .find(|k| *k as jint == code)

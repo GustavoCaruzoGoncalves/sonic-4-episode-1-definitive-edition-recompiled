@@ -108,7 +108,8 @@ impl RuntimeController {
             .filter(|text| fs::write(&supplement, text).is_ok())
             .map(|_| supplement);
         let l10n_cache = paths.game_cache_dir(&record.title_id).join("l10n");
-        let (localization, notice) = game_language(&cpk, &language, &l10n_cache, logger);
+        let beta = input.gameplay.beta_levels.then_some(paths.data_root.as_path());
+        let (localization, notice) = game_language(&cpk, &language, &l10n_cache, beta, logger);
         if let Ok(mut slot) = self.notice.lock() {
             *slot = notice;
         }

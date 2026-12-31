@@ -86,6 +86,8 @@ sonic4_online(ps3recomp_runtime)
 # Drop Dash, Peel Out and the Super Sonic music, likewise shared.
 include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/abilities/Abilities.cmake")
 sonic4_abilities(ps3recomp_runtime)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/beta_levels/BetaLevels.cmake")
+sonic4_beta_levels(ps3recomp_runtime)
 if(NOT ANDROID)
     sonic4_abilities_tests()
 endif()

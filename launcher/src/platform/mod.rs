@@ -77,6 +77,8 @@ pub enum PickKind {
     ReplaceRap,
     DataDir,
     DiagnosticsZip,
+    /// The package of the prototype, or a ZIP with it. Kept last: Android counts them.
+    Prototype,
 }
 
 #[derive(Debug, Clone)]

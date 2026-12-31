@@ -2,7 +2,9 @@
 use super::{layout, theme};
 use crate::app::LauncherApp;
 use crate::gameplay::{BUTTONS_TEXT, DropDash, GameplayConfig, Mode, SuperMusic};
+use crate::beta_levels;
 use crate::i18n::t;
+use crate::platform::{self, PickKind};
 use eframe::egui::{RichText, Ui};
 
 pub fn render(app: &mut LauncherApp, ui: &mut Ui) {
@@ -25,7 +27,9 @@ pub fn render(app: &mut LauncherApp, ui: &mut Ui) {
             note(ui, "gameplay.super_button");
         }
     });
-    if *g != before {
+    let changed = *g != before;
+    card(ui, "beta.title", |ui| beta(app, ui));
+    if changed {
         app.save_config();
     }
 }
@@ -34,7 +38,7 @@ pub fn render(app: &mut LauncherApp, ui: &mut Ui) {
 fn card(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
     theme::card(ui, |ui| {
         ui.set_width(ui.available_width());
-        let title = if title.starts_with("gameplay.") { t(title) } else { title.to_string() };
+        let title = if title.contains('.') { t(title) } else { title.to_string() };
         ui.label(RichText::new(title).size(16.0).family(theme::bold()));
         ui.add_space(6.0);
         add(ui);
@@ -45,6 +49,46 @@ fn card(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
 fn note(ui: &mut Ui, key: &str) {
     ui.add_space(4.0);
     ui.label(RichText::new(t(key)).size(13.0).color(theme::TEXT_SECONDARY));
+}
+
+/// The prototype's acts: the maps first, from the player's own copy, then the switch.
+fn beta(app: &mut LauncherApp, ui: &mut Ui) {
+    match beta_levels::finished() {
+        Some(Ok(())) => {
+            // Choosing the file is asking for the acts.
+            app.config.global_input.gameplay.beta_levels = true;
+            app.save_config();
+            app.show_toast(&t("beta.ready"), false);
+        }
+        Some(Err(e)) => app.show_toast(&e, true),
+        None => {}
+    }
+    let installed = beta_levels::installed(&app.paths.data_root);
+    let mut on = installed && app.config.global_input.gameplay.beta_levels;
+    if ui.add_enabled_ui(installed, |ui| layout::toggle(ui, &mut on, &t("beta.toggle"), None)).inner {
+        app.config.global_input.gameplay.beta_levels = on;
+        app.save_config();
+    }
+    note(ui, "beta.what");
+    note(ui, if installed { "beta.ready" } else { "beta.need" });
+    ui.add_space(8.0);
+    if beta_levels::importing() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(t("beta.importing"));
+        });
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+    } else if installed {
+        if layout::button(ui, t("beta.remove")).clicked() {
+            app.config.global_input.gameplay.beta_levels = false;
+            app.save_config();
+            if let Err(e) = beta_levels::remove(&app.paths.data_root) {
+                app.show_toast(&e, true);
+            }
+        }
+    } else if layout::button(ui, t("beta.choose")).clicked() {
+        platform::pick(PickKind::Prototype);
+    }
 }
 
 fn mode(g: &mut GameplayConfig, ui: &mut Ui) {

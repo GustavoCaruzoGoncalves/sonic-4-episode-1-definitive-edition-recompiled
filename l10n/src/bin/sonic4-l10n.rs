@@ -1,6 +1,6 @@
 //! Developer tool: builds overlays and writes PNG previews and the coverage matrix.
 //!
-//!   sonic4-l10n build   <data.cpk> <lang> <out.s4lp>
+//!   sonic4-l10n build   <data.cpk> <lang> <out.s4lp> [<path in the archive>=<file>...]
 //!   sonic4-l10n preview <data.cpk> <lang> <folder>
 //!   sonic4-l10n fit     <data.cpk> <lang>        texts that had to be narrowed
 //!   sonic4-l10n matrix  <out.csv>
@@ -23,11 +23,18 @@ fn run(a: &[&str]) -> Result<(), String> {
         overlay::build(Path::new(cpk), lang)?.ok_or(format!("{lang} uses the retail textures"))
     };
     match a {
-        ["build", cpk, lang, out] => {
-            let b = build(cpk, lang)?;
-            fs::write(out, &b.patch).map_err(io)?;
+        ["build", cpk, lang, out, files @ ..] => {
+            let files = files
+                .iter()
+                .map(|f| f.split_once('=').ok_or(format!("{f}: expected path=file")))
+                .map(|f| f.map(|(p, f)| (p.to_string(), overlay::Content::File(f.into()))))
+                .collect::<Result<_, _>>()?;
+            let b = overlay::build_with(Path::new(cpk), lang, overlay::Extras { files })?
+                .ok_or(format!("{lang} uses the retail textures"))?;
+            let patch = b.patch.bytes()?;
+            fs::write(out, &patch).map_err(io)?;
             fs::write(Path::new(out).with_extension("glyphs"), &b.glyphs).map_err(io)?;
-            println!("{lang}: {} bytes, {} texts", b.patch.len(), b.report.drawn.len());
+            println!("{lang}: {} bytes, {} texts", patch.len(), b.report.drawn.len());
             b.report.missing.iter().for_each(|m| println!("missing: {m}"));
         }
         ["preview", cpk, lang, dir] => {

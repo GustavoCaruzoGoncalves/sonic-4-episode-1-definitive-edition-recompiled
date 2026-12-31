@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Beta Levels**, off by default: Casino Street Act 2 as a pinball act and Lost Labyrinth Act 2 as a mine cart act, as in the prototype of
+  February 2010 ([#8](https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/issues/8)). You need your own copy of the prototype; see [docs/BETA_LEVELS.md](docs/BETA_LEVELS.md).
+
 ## 1.1.2
 
 ### Fixed

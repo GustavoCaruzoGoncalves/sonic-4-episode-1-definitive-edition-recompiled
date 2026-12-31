@@ -7,6 +7,9 @@
  */
 #include "ppu_recomp.h"
 #include "online_ranking.h"
+#ifdef SONIC4_BETA_LEVELS
+#include "../beta_levels/beta_levels.h"
+#endif
 #ifdef SONIC4_ABILITIES
 #include "abilities.h"
 #endif
@@ -74,5 +77,8 @@ SONIC4_UW_HOOK(000B3EB8)
 #endif
     online_adopt_achievements();
     original(ctx);
+#ifdef SONIC4_BETA_LEVELS
+    if (sonic4_beta_act(end.stage_id)) return;      /* another map: not the act of the rankings */
+#endif
     online_ranking_act_end(&end);
 }

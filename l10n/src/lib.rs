@@ -77,6 +77,14 @@ fn write_if_changed(path: &Path, data: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
+fn write_patch(path: &Path, patch: &overlay::Patch) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    let at = |e: String| format!("{}: {e}", path.display());
+    let file = fs::File::create(&tmp).map_err(|e| at(e.to_string()))?;
+    patch.write(&mut std::io::BufWriter::new(file)).map_err(at)?;
+    fs::rename(&tmp, path).map_err(|e| at(e.to_string()))
+}
+
 /// What the overlay was built from. The CPK is identified by size and time stamp
 /// (the Android launcher edits button icons inside it) and by its own location.
 fn stamp(cpk: &Path, lang: &str) -> Result<String, String> {
@@ -99,21 +107,26 @@ fn build_id() -> &'static str {
 /// On an error the caller should still start the game with `fallback` and tell the
 /// user: the menus then appear in the retail language named in the message.
 pub fn prepare(cpk: &Path, lang: &str, cache: &Path) -> Result<Prepared, String> {
+    prepare_with(cpk, lang, cache, overlay::Extras::default())
+}
+
+/// The same with other changes to the game's files (`overlay::Extras`).
+pub fn prepare_with(cpk: &Path, lang: &str, cache: &Path, extras: overlay::Extras) -> Result<Prepared, String> {
     let slot = slot(lang).ok_or_else(|| format!("unsupported language {lang}"))?;
     fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
     let mut env = base_env(lang, cache)?;
     let mut note = format!("language {lang}: retail texts ({})", slot.suffix);
-    if slot.redraw {
+    if slot.redraw || !extras.files.is_empty() {
         let patch = cache.join(format!("{lang}.s4lp"));
         let mark = cache.join(format!("{lang}.stamp"));
-        let want = stamp(cpk, lang)?;
+        let want = stamp(cpk, lang)? + &extras.stamp()?;
         let fresh = patch.is_file() && patch.with_extension("glyphs").is_file() && fs::read_to_string(&mark).is_ok_and(|s| s == want);
         if fresh {
             note = format!("language {lang}: overlay up to date");
         } else {
             let _ = fs::remove_file(&mark);
-            let built = overlay::build(cpk, lang)?.ok_or("nothing to build")?;
-            write_if_changed(&patch, &built.patch)?;
+            let built = overlay::build_with(cpk, lang, extras)?.ok_or("nothing to build")?;
+            write_patch(&patch, &built.patch)?;
             // Read by the runtime from the same place: where the buttons are in these textures.
             write_if_changed(&patch.with_extension("glyphs"), built.glyphs.as_bytes())?;
             fs::write(&mark, &want).map_err(|e| format!("{}: {e}", mark.display()))?;

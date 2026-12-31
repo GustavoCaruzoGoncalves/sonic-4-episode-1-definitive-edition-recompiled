@@ -37,11 +37,13 @@ pub struct GameplayConfig {
     pub drop_dash: DropDash,
     pub peel_out: bool,
     pub super_sonic_music: SuperMusic,
+    /// Two acts of the prototype instead of the final ones (`crate::beta_levels`). Not a part of the modes.
+    pub beta_levels: bool,
 }
 
 impl Default for GameplayConfig {
     fn default() -> Self {
-        Self { drop_dash: DropDash::OnSquare, peel_out: true, super_sonic_music: SuperMusic::SpecialTheme }
+        Self { drop_dash: DropDash::OnSquare, peel_out: true, super_sonic_music: SuperMusic::SpecialTheme, beta_levels: false }
     }
 }
 
@@ -51,13 +53,14 @@ pub const BUTTONS_TEXT: &str = if crate::platform::HANDHELD { "gameplay.buttons_
 impl GameplayConfig {
     /// The game exactly as it was.
     pub fn original() -> Self {
-        Self { drop_dash: DropDash::Off, peel_out: false, super_sonic_music: SuperMusic::SpecialTheme }
+        Self { drop_dash: DropDash::Off, peel_out: false, super_sonic_music: SuperMusic::SpecialTheme, beta_levels: false }
     }
 
     pub fn mode(&self) -> Mode {
-        if *self == Self::original() {
+        let acts = |c: Self| Self { beta_levels: self.beta_levels, ..c };
+        if *self == acts(Self::original()) {
             Mode::Original
-        } else if *self == Self::default() {
+        } else if *self == acts(Self::default()) {
             Mode::NewFeatures
         } else {
             Mode::Custom
@@ -65,11 +68,13 @@ impl GameplayConfig {
     }
 
     pub fn apply(&mut self, mode: Mode) {
+        let beta_levels = self.beta_levels;
         match mode {
             Mode::Original => *self = Self::original(),
             Mode::NewFeatures => *self = Self::default(),
             Mode::Custom => {}
         }
+        self.beta_levels = beta_levels;
     }
 
     /// Only what differs from the original game, so that the original is no variable at all.
@@ -118,6 +123,11 @@ mod tests {
         assert_eq!((c.mode(), c.variables().len()), (Mode::Original, 0));
         c.apply(Mode::NewFeatures);
         assert_eq!(c, GameplayConfig::default());
+        assert!(!c.beta_levels, "off until the player asks for it");
+        c.beta_levels = true;
+        assert_eq!(c.mode(), Mode::NewFeatures);
+        c.apply(Mode::Original);
+        assert!(c.beta_levels && c.mode() == Mode::Original && c.variables().is_empty());
     }
 
     /// The runtime reads the names written here.
@@ -136,6 +146,7 @@ mod tests {
             drop_dash: DropDash::OnCross,
             peel_out: false,
             super_sonic_music: SuperMusic::KeepStageMusic,
+            beta_levels: true,
         };
         let dir = std::env::temp_dir().join(format!("sonic4-gameplay-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

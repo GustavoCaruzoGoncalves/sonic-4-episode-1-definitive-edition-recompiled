@@ -2,6 +2,8 @@
 //! through the C++ header the runtimes use. Skipped without the game:
 //! S4_CPK=<.../USRDIR/data.cpk> cargo test --release
 
+use sonic4_l10n::cpk::Cpk;
+use sonic4_l10n::overlay::{Content, Extras};
 use sonic4_l10n::{catalog, fallback, overlay, prepare, slot, ENVIRONMENT};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -44,11 +46,8 @@ fn every_text_is_drawn_and_fits() {
     }
 }
 
-/// The header must give the guest exactly what the patch describes, for any read size.
-#[test]
-fn the_runtime_header_applies_it() {
-    let Some(cpk) = cpk() else { return };
-    let tmp = dir("header");
+/// The C++ reader of the runtimes, as a program that prints a hash of what it reads.
+fn reader(tmp: &Path) -> PathBuf {
     let header = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../runtime/linux/ps3-native/external/ps3recomp/runtime/ppu"
@@ -63,11 +62,15 @@ int main(int, char** v) {
     if (ftell(f)) return 2;
     static unsigned char b[300000]; uint64_t h = 0xcbf29ce484222325ull; int64_t at = 0; unsigned k = 7; size_t n;
     for (;;) { k = k * 1103515245u + 12345u; size_t want = 1 + (k >> 8) % sizeof b;
-        if (!(n = fread(b, 1, want, f))) break;
-        s4_overlay_read(guest, at, b, n); at += n;
+        n = fread(b, 1, want, f);
+        const size_t seen = s4_overlay_read(guest, at, b, n, want);
+        if (seen > n) { n = seen; s4_overlay_seek(f, at + n, SEEK_SET); }
+        if (!n) break;
+        at += n;
         for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 0x100000001b3ull; }
     /* Other files with the same offsets are left alone. */
-    memset(b, 0, 64); s4_overlay_read("/dev_hdd0/other.cpk", 0x800, b, 64);
+    if (at != s4_overlay_size(guest, s4_overlay_tell(f)) || at != s4_overlay_stat(guest, v[1], s4_overlay_tell(f))) return 4;
+    memset(b, 0, 64); s4_overlay_read("/dev_hdd0/other.cpk", 0x800, b, 64, 64);
     for (int i = 0; i < 64; ++i) if (b[i]) return 3;
     printf("%016llx", (unsigned long long)h); }"#,
     )
@@ -77,23 +80,101 @@ int main(int, char** v) {
     if !built.is_ok_and(|s| s.success()) {
         panic!("the header does not compile");
     }
-    let original = std::fs::read(&cpk).unwrap();
-    for lang in ["pt-BR", "ko", "ja"] {
-        let patch = overlay::build(&cpk, lang).unwrap().unwrap().patch;
+    exe
+}
+
+/// The archive the game sees, as the patch describes it.
+fn seen(original: &[u8], patch: &[u8]) -> Vec<u8> {
+    let long = &patch[..8] == overlay::MAGIC_LONG;
+    let mut out = original.to_vec();
+    if long {
+        out.resize(u64_at(patch, 64), 0);
+    }
+    let count = u32::from_le_bytes(patch[56..60].try_into().unwrap()) as usize;
+    for i in 0..count {
+        let s = if long { 80 } else { 64 } + 24 * i;
+        let (o, n, d) = (u64_at(patch, s), u64_at(patch, s + 8), u64_at(patch, s + 16));
+        out[o..o + n].copy_from_slice(&patch[d..d + n]);
+    }
+    out
+}
+
+fn read_with(exe: &Path, cpk: &Path, file: &Path) -> (String, String) {
+    let r = Command::new(exe).arg(cpk).env("SONIC4_L10N_PATCH", file).output().unwrap();
+    assert!(r.status.success(), "{:?}", r.status);
+    (String::from_utf8(r.stdout).unwrap(), String::from_utf8(r.stderr).unwrap())
+}
+
+/// Files added to the archive and files changed in it, with and without a language.
+#[test]
+fn files_are_added_and_replaced() {
+    let Some(path) = cpk() else { return };
+    let tmp = dir("extras");
+    let exe = reader(&tmp);
+    let original = std::fs::read(&path).unwrap();
+    let big: Vec<u8> = (0..3_000_001u32).map(|i| (i * 7 + i / 253) as u8).collect();
+    let on_disk = tmp.join("source");
+    std::fs::write(&on_disk, &big).unwrap();
+    for lang in ["en", "pt-BR"] {
+        let files = || {
+            vec![
+                ("G_BETA/MAP/ZONE32_MAP.AMB".to_string(), Content::File(on_disk.clone())),
+                ("AAA/FIRST.AMB".to_string(), Content::Bytes(b"first".to_vec())),
+                ("ZZZ/LAST.AMB".to_string(), Content::Bytes(vec![9; 2048])),
+                ("G_ZONE3/MAP/ZONE3_M.AMB".to_string(), Content::Bytes(b"changed".to_vec())),
+            ]
+        };
+        let built = overlay::build_with(&path, lang, Extras { files: files() }).unwrap().unwrap();
+        let patch = built.patch.bytes().unwrap();
         let file = tmp.join("patch");
         std::fs::write(&file, &patch).unwrap();
-        let mut want = original.clone();
-        let count = u32::from_le_bytes(patch[56..60].try_into().unwrap()) as usize;
-        for i in 0..count {
-            let s = 64 + 24 * i;
-            let (o, n, d) = (u64_at(&patch, s), u64_at(&patch, s + 8), u64_at(&patch, s + 16));
-            want[o..o + n].copy_from_slice(&patch[d..d + n]);
+        let whole = seen(&original, &patch);
+        let (got, log) = read_with(&exe, &path, &file);
+        assert_eq!(got, format!("{:016x}", overlay::fnv1a(&whole)), "{lang}: {log}");
+
+        // The result is an archive like the original, plus the changes.
+        let copy = tmp.join("data.cpk");
+        std::fs::write(&copy, &whole).unwrap();
+        let before = tmp.join("before.cpk");
+        let plain = overlay::build(&path, lang).unwrap().map(|b| seen(&original, &b.patch.bytes().unwrap()));
+        std::fs::write(&before, plain.as_ref().unwrap_or(&original)).unwrap();
+        let (mut old, mut new) = (Cpk::open(&before).unwrap(), Cpk::open(&copy).unwrap());
+        assert_eq!(new.entries.len(), old.entries.len() + 3);
+        let names: Vec<_> = new.entries.iter().map(|e| e.path.rsplit_once('/').unwrap()).map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        assert!(names.windows(2).all(|w| w[0] < w[1]), "the game searches the names in order");
+        for (name, content) in files() {
+            let i = new.find(&name).unwrap();
+            let want = match content {
+                Content::Bytes(b) => b,
+                Content::File(p) => std::fs::read(p).unwrap(),
+            };
+            assert!(new.read(i).unwrap() == want, "{name}");
         }
-        let run = |cpk: &Path| {
-            let r = Command::new(&exe).arg(cpk).env("SONIC4_L10N_PATCH", &file).output().unwrap();
-            assert!(r.status.success(), "{:?}", r.status);
-            (String::from_utf8(r.stdout).unwrap(), String::from_utf8(r.stderr).unwrap())
-        };
+        for i in (0..old.entries.len()).step_by(5) {
+            let name = old.entries[i].path.clone();
+            if name == "G_ZONE3/MAP/ZONE3_M.AMB" {
+                continue;
+            }
+            let k = new.find(&name).unwrap();
+            assert!(new.read(k).unwrap() == old.read(i).unwrap(), "{lang}: {name}");
+        }
+    }
+    std::fs::remove_dir_all(&tmp).unwrap();
+}
+
+/// The header must give the guest exactly what the patch describes, for any read size.
+#[test]
+fn the_runtime_header_applies_it() {
+    let Some(cpk) = cpk() else { return };
+    let tmp = dir("header");
+    let exe = reader(&tmp);
+    let original = std::fs::read(&cpk).unwrap();
+    for lang in ["pt-BR", "ko", "ja"] {
+        let patch = overlay::build(&cpk, lang).unwrap().unwrap().patch.bytes().unwrap();
+        let file = tmp.join("patch");
+        std::fs::write(&file, &patch).unwrap();
+        let want = seen(&original, &patch);
+        let run = |cpk: &Path| read_with(&exe, cpk, &file);
         let hash = |b: &[u8]| format!("{:016x}", overlay::fnv1a(b));
         let (got, log) = run(&cpk);
         assert_eq!(got, hash(&want), "{lang}");
@@ -139,6 +220,15 @@ fn prepare_keeps_and_refreshes_the_cache() {
     std::fs::write(tmp.join("uk.stamp"), "older version").unwrap();
     assert!(prepare(&cpk, "uk", &tmp).unwrap().note.contains("built"));
     // A retail language needs no patch, and says so by leaving the variable out.
+    // Other files count too, and leaving them out goes back to the plain overlay.
+    let extras = |b: &[u8]| Extras { files: vec![("NEW/A.AMB".into(), Content::Bytes(b.to_vec()))] };
+    for (data, note) in [(b"1", "built"), (b"1", "up to date"), (b"2", "built")] {
+        let with = sonic4_l10n::prepare_with(&cpk, "uk", &tmp, extras(data)).unwrap();
+        assert!(with.note.contains(note), "{}", with.note);
+        let en = sonic4_l10n::prepare_with(&cpk, "en", &tmp, extras(data)).unwrap();
+        assert!(en.env.iter().any(|e| e.0 == "SONIC4_L10N_PATCH") && en.note.contains(note));
+    }
+    assert!(prepare(&cpk, "uk", &tmp).unwrap().note.contains("built"));
     let en = prepare(&cpk, "en", &tmp).unwrap();
     assert_eq!(get(&en.env, "PS3_LANG").unwrap(), "en");
     assert!(get(&en.env, "SONIC4_L10N_PATCH").is_none());

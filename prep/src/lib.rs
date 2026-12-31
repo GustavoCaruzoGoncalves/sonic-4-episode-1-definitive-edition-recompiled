@@ -10,6 +10,7 @@ pub mod keys;
 pub mod keyvault;
 pub mod pkg;
 pub mod prepare;
+pub mod prototype;
 pub mod rap;
 pub mod selfdec;
 pub mod sfo;

@@ -552,6 +552,9 @@ impl LauncherApp {
                     let title_id = self.config.selected_title_id.clone();
                     games::replace_rap(self, &title_id, &path);
                 }
+                PickEvent::Picked(PickKind::Prototype, path) => {
+                    crate::beta_levels::start_import(path, self.paths.data_root.clone(), self.logger.clone())
+                }
                 PickEvent::Picked(PickKind::DataDir, dir) => games::change_data_dir(self, dir),
                 PickEvent::Picked(PickKind::DiagnosticsZip, dest) => {
                     diagnostics_view::export_to(self, &dest)

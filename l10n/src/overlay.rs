@@ -6,6 +6,11 @@
 //!   char[16] language  u32 segment count  u32 reserved
 //!   segments: u64 file offset, u64 length, u64 position in this file
 //!   data
+//!
+//! With files that are not in data.cpk, or that no longer fit in it, the archive the
+//! game sees is longer than the one on disk. The format is then "S4LP0002", which
+//! has u64 length of that archive, u64 reserved before the segments, and is read
+//! piece by piece instead of being kept in memory.
 
 use crate::amb::{self, Anchor};
 use crate::cpk::Cpk;
@@ -18,6 +23,54 @@ use std::path::Path;
 const LAYOUT: &str = include_str!("../catalog/layout.txt");
 const SLOTS: [&str; 6] = ["US", "FR", "GE", "IT", "SP", "JP"];
 pub const MAGIC: &[u8; 8] = b"S4LP0001";
+pub const MAGIC_LONG: &[u8; 8] = b"S4LP0002";
+
+/// Changes to the game's files besides its language. A file the archive does not
+/// have is added to it.
+#[derive(Default)]
+pub struct Extras {
+    pub files: Vec<(String, Content)>,
+}
+
+impl Extras {
+    /// Changes when the files do. Empty without files.
+    pub(crate) fn stamp(&self) -> Result<String, String> {
+        let mut all = String::new();
+        for (path, content) in &self.files {
+            let id = match content {
+                Content::Bytes(b) => format!("{:016x}", fnv1a(b)),
+                Content::File(p) => {
+                    let m = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                    let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                    format!("{} {} {}", p.display(), m.len(), t.map_or(0, |t| t.as_nanos()))
+                }
+            };
+            all += &format!("{path} {id}\n");
+        }
+        Ok(if all.is_empty() { all } else { format!(" +{:016x}", fnv1a(all.as_bytes())) })
+    }
+}
+
+pub enum Content {
+    Bytes(Vec<u8>),
+    File(std::path::PathBuf),
+}
+
+impl Content {
+    fn len(&self) -> Result<u64, String> {
+        match self {
+            Content::Bytes(b) => Ok(b.len() as u64),
+            Content::File(p) => std::fs::metadata(p).map(|m| m.len()).map_err(|e| format!("{}: {e}", p.display())),
+        }
+    }
+
+    fn load(&self) -> Result<Vec<u8>, String> {
+        match self {
+            Content::Bytes(b) => Ok(b.clone()),
+            Content::File(p) => std::fs::read(p).map_err(|e| format!("{}: {e}", p.display())),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Drawn {
@@ -37,8 +90,37 @@ pub struct Report {
     pub no_glyph: Vec<String>,
 }
 
+/// The file for the runtime: what goes before the data, and the data in order.
+pub struct Patch {
+    front: Vec<u8>,
+    data: Vec<Content>,
+}
+
+impl Patch {
+    pub fn write(&self, out: &mut impl std::io::Write) -> Result<(), String> {
+        let io = |e: std::io::Error| e.to_string();
+        out.write_all(&self.front).map_err(io)?;
+        for c in &self.data {
+            match c {
+                Content::Bytes(b) => out.write_all(b).map_err(io)?,
+                Content::File(p) => {
+                    let mut f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                    std::io::copy(&mut f, out).map_err(io)?;
+                }
+            }
+        }
+        out.flush().map_err(io)
+    }
+
+    pub fn bytes(&self) -> Result<Vec<u8>, String> {
+        let mut out = Vec::new();
+        self.write(&mut out)?;
+        Ok(out)
+    }
+}
+
 pub struct Built {
-    pub patch: Vec<u8>,
+    pub patch: Patch,
     pub report: Report,
     pub textures: Vec<(String, Image)>,
     /// The lines of `glyphs` for the redrawn textures that show buttons.
@@ -343,85 +425,129 @@ pub fn fnv1a(b: &[u8]) -> u64 {
 
 /// `Ok(None)` when the retail textures already cover the language.
 pub fn build(path: &Path, lang: &str) -> Result<Option<Built>, String> {
+    build_with(path, lang, Extras::default())
+}
+
+/// The same with other changes to the game's files, in the same archive.
+pub fn build_with(path: &Path, lang: &str, extras: Extras) -> Result<Option<Built>, String> {
     let texts = catalog::texts(lang).ok_or_else(|| format!("unsupported language {lang}"))?;
     let slot = slot(lang).ok_or_else(|| format!("unsupported language {lang}"))?;
-    if !slot.redraw {
+    if !slot.redraw && extras.files.is_empty() {
         return Ok(None);
     }
-    let fonts = Fonts::new(lang);
-    let job = Job { lang, slot: slot.suffix, fonts: &fonts, texts: &texts, partial: lang == "ja" };
-    let list = layout(slot.suffix)?;
     let mut cpk = Cpk::open(path)?;
     let identity = (cpk.len, cpk.toc_at, cpk.toc.len() as u64, fnv1a(&cpk.stored_toc()));
-    let mut index = Vec::new();
-    let mut data = Vec::new();
-    for a in &list {
-        let i = cpk.find(&a.path).ok_or_else(|| format!("{} not found in data.cpk", a.path))?;
-        index.push(i);
-        data.push(cpk.read(i)?);
-    }
-    let results = paint_all(&job, &list, data)?;
-
-    // Free space: the archives of the languages that this session never opens.
     let step = cpk.alignment();
     let up = |v: u64| v.div_ceil(step) * step;
-    let mut donors: Vec<(u64, u64, usize, usize)> = Vec::new();
-    for (k, a) in list.iter().enumerate() {
-        let tag = format!("_{}.", slot.suffix);
-        for other in SLOTS.iter().filter(|s| **s != "US" && **s != slot.suffix) {
-            if !a.path.contains(&tag) {
-                break;
-            }
-            if let Some(d) = cpk.find(&a.path.replace(&tag, &format!("_{other}."))) {
-                let e = &cpk.entries[d];
-                donors.push((up(e.offset), e.offset + e.size, d, k));
-            }
-        }
+
+    let long = !extras.files.is_empty();
+    let mut end = up(cpk.len);
+    let mut segments: Vec<(u64, u64, Content)> = Vec::new();
+    // Added files first: they renumber the others.
+    let (known, new): (Vec<_>, Vec<_>) = extras.files.into_iter().partition(|(p, _)| cpk.find(p).is_some());
+    let mut added = Vec::new();
+    for (path, content) in new {
+        let size = content.len()?;
+        added.push((path, end, size, size));
+        segments.push((end, size, content));
+        end = up(end + size);
     }
-    donors.sort_by_key(|d| std::cmp::Reverse(d.1.saturating_sub(d.0)));
-    let mut used = vec![false; donors.len()];
-    let mut segments: Vec<(u64, Vec<u8>)> = Vec::new();
-    let mut report = Report::default();
-    let mut textures = Vec::new();
-    let mut order: Vec<usize> = (0..list.len()).filter(|&k| results[k].0.changed).collect();
-    order.sort_by_key(|&k| std::cmp::Reverse(results[k].1.len()));
-    for k in order {
-        let packed = &results[k].1;
-        let own = cpk.entries[index[k]].clone();
-        let size = packed.len() as u64;
-        let at = if size <= own.size {
-            own.offset
-        } else {
-            let d = (0..donors.len())
-                .rev()
-                .find(|&d| donors[d].0 + size <= donors[d].1)
-                .ok_or_else(|| format!("{}: no room for the localised version", list[k].path))?;
-            let at = donors[d].0;
-            donors[d].0 = up(at + size);
-            used[d] = true;
-            at
-        };
-        cpk.redirect(index[k], at, size, results[k].0.data.len() as u64)?;
-        segments.push((at, packed.clone()));
+    if !added.is_empty() {
+        cpk.insert(&added)?;
     }
-    for (d, _) in used.iter().enumerate().filter(|(_, u)| **u) {
-        // Whatever still asks for the replaced language gets the current one.
-        let e = cpk.entries[index[donors[d].3]].clone();
-        cpk.redirect(donors[d].2, e.offset, e.size, e.extract)?;
-    }
-    segments.push((cpk.toc_at, cpk.stored_toc()));
-    segments.sort_by_key(|s| s.0);
-    let mut prompts = String::new();
-    for (o, _) in results {
-        prompts += &o.glyphs;
-        report.drawn.extend(o.report.drawn);
-        report.missing.extend(o.report.missing);
-        report.no_glyph.extend(o.report.no_glyph);
-        textures.extend(o.textures);
+    let mut pending: BTreeMap<usize, Content> = BTreeMap::new();
+    for (path, content) in known {
+        let i = cpk.find(&path).ok_or("file lost while adding others")?;
+        pending.insert(i, content);
     }
 
+    let mut report = Report::default();
+    let mut textures = Vec::new();
+    let mut prompts = String::new();
+    if slot.redraw {
+        let fonts = Fonts::new(lang);
+        let job = Job { lang, slot: slot.suffix, fonts: &fonts, texts: &texts, partial: lang == "ja" };
+        let list = layout(slot.suffix)?;
+        let mut index = Vec::new();
+        let mut data = Vec::new();
+        for a in &list {
+            let i = cpk.find(&a.path).ok_or_else(|| format!("{} not found in data.cpk", a.path))?;
+            index.push(i);
+            // The language is drawn over what the other changes left.
+            data.push(match pending.get(&i) {
+                Some(c) => c.load()?,
+                None => cpk.read(i)?,
+            });
+        }
+        let results = paint_all(&job, &list, data)?;
+
+        // Free space: the archives of the languages that this session never opens.
+        let mut donors: Vec<(u64, u64, usize, usize)> = Vec::new();
+        for (k, a) in list.iter().enumerate() {
+            let tag = format!("_{}.", slot.suffix);
+            for other in SLOTS.iter().filter(|s| **s != "US" && **s != slot.suffix) {
+                if !a.path.contains(&tag) {
+                    break;
+                }
+                if let Some(d) = cpk.find(&a.path.replace(&tag, &format!("_{other}."))) {
+                    let e = &cpk.entries[d];
+                    donors.push((up(e.offset), e.offset + e.size, d, k));
+                }
+            }
+        }
+        donors.sort_by_key(|d| std::cmp::Reverse(d.1.saturating_sub(d.0)));
+        let mut used = vec![false; donors.len()];
+        let mut order: Vec<usize> = (0..list.len()).filter(|&k| results[k].0.changed).collect();
+        order.sort_by_key(|&k| std::cmp::Reverse(results[k].1.len()));
+        for k in order {
+            let packed = &results[k].1;
+            let own = cpk.entries[index[k]].clone();
+            let size = packed.len() as u64;
+            let at = if size <= own.size {
+                own.offset
+            } else if let Some(d) = (0..donors.len()).rev().find(|&d| donors[d].0 + size <= donors[d].1) {
+                let at = donors[d].0;
+                donors[d].0 = up(at + size);
+                used[d] = true;
+                at
+            } else if long {
+                let at = end;
+                end = up(end + size);
+                at
+            } else {
+                return Err(format!("{}: no room for the localised version", list[k].path));
+            };
+            cpk.redirect(index[k], at, size, results[k].0.data.len() as u64)?;
+            segments.push((at, size, Content::Bytes(packed.clone())));
+            pending.remove(&index[k]);
+        }
+        for (d, _) in used.iter().enumerate().filter(|(_, u)| **u) {
+            // Whatever still asks for the replaced language gets the current one.
+            let e = cpk.entries[index[donors[d].3]].clone();
+            cpk.redirect(donors[d].2, e.offset, e.size, e.extract)?;
+            pending.remove(&donors[d].2);
+        }
+        for (o, _) in results {
+            prompts += &o.glyphs;
+            report.drawn.extend(o.report.drawn);
+            report.missing.extend(o.report.missing);
+            report.no_glyph.extend(o.report.no_glyph);
+            textures.extend(o.textures);
+        }
+    }
+    for (i, content) in pending {
+        let size = content.len()?;
+        cpk.redirect(i, end, size, size)?;
+        segments.push((end, size, content));
+        end = up(end + size);
+    }
+    let tables = if long { cpk.stored_tables()? } else { vec![(cpk.toc_at, cpk.stored_toc())] };
+    segments.extend(tables.into_iter().map(|(at, b)| (at, b.len() as u64, Content::Bytes(b))));
+    segments.retain(|s| s.1 > 0);
+    segments.sort_by_key(|s| s.0);
+
     let mut out = Vec::new();
-    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(if long { MAGIC_LONG } else { MAGIC });
     for v in [identity.0, identity.1, identity.2, identity.3] {
         out.extend_from_slice(&v.to_le_bytes());
     }
@@ -430,13 +556,17 @@ pub fn build(path: &Path, lang: &str) -> Result<Option<Built>, String> {
     out.extend_from_slice(&tag);
     out.extend_from_slice(&(segments.len() as u32).to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());
+    if long {
+        out.extend_from_slice(&end.to_le_bytes());
+        out.extend_from_slice(&0u64.to_le_bytes());
+    }
     let mut at = (out.len() + 24 * segments.len()) as u64;
-    for (o, d) in &segments {
-        for v in [*o, d.len() as u64, at] {
+    for (o, n, _) in &segments {
+        for v in [*o, *n, at] {
             out.extend_from_slice(&v.to_le_bytes());
         }
-        at += d.len() as u64;
+        at += n;
     }
-    segments.iter().for_each(|(_, d)| out.extend_from_slice(d));
-    Ok(Some(Built { patch: out, report, textures, glyphs: prompts }))
+    let patch = Patch { front: out, data: segments.into_iter().map(|s| s.2).collect() };
+    Ok(Some(Built { patch, report, textures, glyphs: prompts }))
 }

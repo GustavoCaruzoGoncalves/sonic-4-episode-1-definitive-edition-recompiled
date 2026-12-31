@@ -22,6 +22,10 @@ pub fn pick(kind: PickKind) {
             .add_filter("PS3 License (*.rap)", &["rap"])
             .pick_file(),
         PickKind::DataDir => dialog.set_title(i18n::t("games.pick_dir")).pick_folder(),
+        PickKind::Prototype => dialog
+            .add_filter("*.pkg, *.zip", &["pkg", "zip"])
+            .set_title(i18n::t("beta.choose"))
+            .pick_file(),
         PickKind::DiagnosticsZip => dialog
             .add_filter("Diagnostic Bundle (*.zip)", &["zip"])
             .set_file_name("sonic4_diagnostics.zip")

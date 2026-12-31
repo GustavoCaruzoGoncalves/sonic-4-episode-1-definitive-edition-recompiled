@@ -26,21 +26,22 @@ static OPEN: Mutex<Option<Browser>> = Mutex::new(None);
 /// Where the last file was chosen: the licence is usually beside the game.
 static LAST: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-fn extension(kind: PickKind) -> &'static str {
+fn extensions(kind: PickKind) -> &'static [&'static str] {
     match kind {
-        PickKind::GameZip | PickKind::DiagnosticsZip => "zip",
-        PickKind::GamePkg => "pkg",
-        PickKind::RapLicense | PickKind::ReplaceRap => "rap",
-        PickKind::DataDir => "",
+        PickKind::GameZip | PickKind::DiagnosticsZip => &["zip"],
+        PickKind::GamePkg => &["pkg"],
+        PickKind::Prototype => &["pkg", "zip"],
+        PickKind::RapLicense | PickKind::ReplaceRap => &["rap"],
+        PickKind::DataDir => &[],
     }
 }
 
-fn read(dir: &Path, wanted: &str) -> std::io::Result<Vec<Entry>> {
+fn read(dir: &Path, wanted: &[&str]) -> std::io::Result<Vec<Entry>> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir)?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
-        let fits = Path::new(&name).extension().is_some_and(|e| e.eq_ignore_ascii_case(wanted));
+        let fits = Path::new(&name).extension().is_some_and(|e| wanted.iter().any(|w| e.eq_ignore_ascii_case(w)));
         if name.starts_with('.') || !(is_dir || fits) {
             continue;
         }
@@ -53,7 +54,7 @@ fn read(dir: &Path, wanted: &str) -> std::io::Result<Vec<Entry>> {
 
 impl Browser {
     fn go(&mut self, dir: PathBuf) {
-        match read(&dir, extension(self.kind)) {
+        match read(&dir, extensions(self.kind)) {
             Ok(entries) => (self.entries, self.error) = (entries, None),
             Err(e) => (self.entries, self.error) = (Vec::new(), Some(e.to_string())),
         }
@@ -87,7 +88,7 @@ pub fn show(ctx: &egui::Context) {
     let (mut enter, mut chosen, mut close) = (None, None, false);
     let screen = ctx.content_rect().size();
     pad_nav::window(ctx, "files", Vec2::new(620.0, screen.y), |ui| {
-        ui.label(theme::title(tf("browser.title", &[("ext", &extension(browser.kind).to_uppercase())])));
+        ui.label(theme::title(tf("browser.title", &[("ext", &extensions(browser.kind).join(" / .").to_uppercase())])));
         let shown = format!("sdmc:{}", browser.dir.display());
         ui.add(egui::Label::new(RichText::new(shown).size(12.5).color(theme::TEXT_SECONDARY)).truncate());
         ui.add_space(4.0);

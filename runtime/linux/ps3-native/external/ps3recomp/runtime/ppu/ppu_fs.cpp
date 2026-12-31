@@ -562,7 +562,10 @@ static void cellFsRead(ppu_context* ctx)
     fs_set_dir(fd, f, 1);
     vm_note_write(buf, (size_t)nbytes);   /* kernel write into guest memory */
     size_t n = fread(vm_base + buf, 1, (size_t)nbytes, f);   /* raw bytes, no swap */
-    if (fd >= 0 && fd < FS_MAX) s4_overlay_read(g_fd_path[fd], fpos_before, vm_base + buf, n);
+    if (fd >= 0 && fd < FS_MAX) {
+        const size_t seen = s4_overlay_read(g_fd_path[fd], fpos_before, vm_base + buf, n, (size_t)nbytes);
+        if (seen > n) { n = seen; FS_SEEK64(f, (int64_t)fpos_before + (int64_t)n, SEEK_SET); }
+    }
     vm_note_write_check(n < (size_t)nbytes && ferror(f) && errno == EFAULT, "cellFsRead");
     /* PS3_FSLOG_EOF=<fd>,<bytes>: report end-of-file past <bytes> on one descriptor.
      * The intro cinematic is 28 seconds and this port renders it at a few frames
@@ -738,6 +741,10 @@ static void cellFsLseek(ppu_context* ctx)
     if (wh > CELL_FS_SEEK_END) { ctx->gpr[3] = (uint64_t)(int64_t)CELL_FS_EINVAL; return; }
     int worigin = (wh == CELL_FS_SEEK_END) ? SEEK_END : (wh == CELL_FS_SEEK_CUR) ? SEEK_CUR : SEEK_SET;
     const int64_t before = FS_TELL64(f);
+    if (worigin == SEEK_END && fd >= 0 && fd < FS_MAX) {    /* the end the game sees */
+        const int64_t seen = s4_overlay_size(g_fd_path[fd], -1);
+        if (seen >= 0) { off += seen; worigin = SEEK_SET; }
+    }
     if (FS_SEEK64(f, off, worigin) != 0) {
         if (before >= 0) FS_SEEK64(f, before, SEEK_SET);
         ctx->gpr[3] = (uint64_t)(int64_t)CELL_FS_EINVAL; return;
@@ -779,6 +786,7 @@ static void cellFsStat(ppu_context* ctx)
         if (ps3_env_once("PS3_FSLOG")) fprintf(stderr, "[fs] stat '%s' -> ENOENT\n", gpath);
         ctx->gpr[3] = (uint64_t)(int64_t)CELL_FS_ENOENT; return;
     }
+    st.st_size = s4_overlay_stat(gpath, hpath, st.st_size);
     if (ps3_env_once("PS3_FSLOG")) fprintf(stderr, "[fs] stat '%s' -> OK (size=%lld)\n", gpath, (long long)st.st_size);
     uint32_t mode = (st.st_mode & S_IFDIR) ? (CELL_FS_S_IFDIR | 0x1FF)
                                            : (CELL_FS_S_IFREG | 0x1B6);
@@ -803,6 +811,7 @@ static void cellFsFstat(ppu_context* ctx)
     FS_SEEK64(f, 0, SEEK_END);
     int64_t sz = FS_TELL64(f);
     FS_SEEK64(f, cur, SEEK_SET);
+    if (fd >= 0 && fd < FS_MAX) sz = s4_overlay_size(g_fd_path[fd], sz);
     /* FS_FSTAT_CAP=<bytes>: DIAGNOSTIC. Report a smaller size than the file
      * has. You Don't Know Jack reads a 100 KB archive whole but only probes
      * (open/fstat/close) its 500 KB and 2.4 MB ones; if that branch is driven
@@ -1188,7 +1197,7 @@ static void fs_aio_submit(ppu_context* ctx, bool write)
             n = write ? fwrite(vm_base + buf, 1, (size_t)size, f)
                       : fread(vm_base + buf, 1, (size_t)size, f);
             if (!write) vm_note_write_check(n < (size_t)size && ferror(f) && errno == EFAULT, "cellFs aio read");
-            if (!write && fd >= 0 && fd < FS_MAX) s4_overlay_read(g_fd_path[fd], (int64_t)offset, vm_base + buf, n);
+            if (!write && fd >= 0 && fd < FS_MAX) n = s4_overlay_read(g_fd_path[fd], (int64_t)offset, vm_base + buf, n, (size_t)size);
         }
         if (write) fflush(f);
         if (pos >= 0) HOST_FSEEK64(f, pos);
@@ -1241,7 +1250,7 @@ static void fs_io_with_offset(ppu_context* ctx, int write)
     if (HOST_FSEEK64(f, offset) == 0)
         n = write ? fwrite(vm_base + buf, 1, (size_t)size, f)
                   : fread(vm_base + buf, 1, (size_t)size, f);
-    if (!write && fd >= 0 && fd < FS_MAX) s4_overlay_read(g_fd_path[fd], (int64_t)offset, vm_base + buf, n);
+    if (!write && fd >= 0 && fd < FS_MAX) n = s4_overlay_read(g_fd_path[fd], (int64_t)offset, vm_base + buf, n, (size_t)size);
     if (pos >= 0) HOST_FSEEK64(f, pos);
     HOST_UNLOCKFILE(f);
     if (ps3_env_once("PS3_FSLOG"))

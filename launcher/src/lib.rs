@@ -12,6 +12,7 @@ pub mod config;
 #[cfg(not(switch))]
 pub mod device;
 pub mod diagnostics;
+pub mod beta_levels;
 pub mod gameplay;
 pub mod game_format;
 pub mod game_menu;

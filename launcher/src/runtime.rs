@@ -66,18 +66,35 @@ fn apply_trophy_lang(cmd: &mut Command, trophy_lang: &str, run_dir: &Path) {
 }
 
 /// Environment that makes the whole game follow the launcher language, and a warning
-/// for the user when the game texts could not be prepared.
+/// for the user when the game texts could not be prepared. With `beta` (the launcher's
+/// data folder) the prototype's acts take part, if their maps are there.
 /// Contract: `docs/global-localization/CONTRACT.md`.
 pub(crate) fn game_language(
     cpk: &Path,
     lang: &str,
     cache: &Path,
+    beta: Option<&Path>,
     logger: &AppLogger,
 ) -> (Vec<(&'static str, String)>, Option<String>) {
+    let mut beta_failed = None;
+    if let Some(root) = beta.filter(|root| crate::beta_levels::installed(root)) {
+        match sonic4_l10n::prepare_with(cpk, lang, cache, crate::beta_levels::extras(root)) {
+            Ok(mut ready) => {
+                logger.info(LogCategory::Runtime, format!("{}, with the beta levels", ready.note));
+                ready.env.push((crate::beta_levels::VARIABLE, "1".into()));
+                return (ready.env, None);
+            }
+            Err(err) => {
+                let warning = crate::i18n::tf("beta.failed", &[("err", &err)]);
+                logger.warn(LogCategory::Runtime, warning.clone());
+                beta_failed = Some(warning);
+            }
+        }
+    }
     match sonic4_l10n::prepare(cpk, lang, cache) {
         Ok(ready) => {
             logger.info(LogCategory::Runtime, ready.note);
-            (ready.env, None)
+            (ready.env, beta_failed)
         }
         Err(err) => {
             let name = |code: &str| {
@@ -574,7 +591,9 @@ impl RuntimeController {
             cmd.env_remove(key);
         }
         let l10n_cache = paths.game_cache_dir(&record.title_id).join("l10n");
-        let (l10n_env, notice) = game_language(&hdd_cpk, &language, &l10n_cache, logger);
+        cmd.env_remove(crate::beta_levels::VARIABLE);
+        let beta = input.gameplay.beta_levels.then_some(paths.data_root.as_path());
+        let (l10n_env, notice) = game_language(&hdd_cpk, &language, &l10n_cache, beta, logger);
         cmd.envs(l10n_env);
         if let Ok(mut extra) = self.extra.lock() {
             cmd.envs(extra.drain(..));
@@ -1148,7 +1167,7 @@ mod tests {
         let logger = AppLogger::new(dir.clone());
         let absent = dir.join("absent.cpk");
         for (code, _) in crate::i18n::supported_languages() {
-            let (env, warning) = game_language(&absent, code, &dir.join("l10n"), &logger);
+            let (env, warning) = game_language(&absent, code, &dir.join("l10n"), None, &logger);
             let get = |key| env.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str());
             assert_eq!(get("SONIC4_LANG"), Some(*code));
             assert_eq!(get("PS3_LANG"), Some(sonic4_l10n::fallback_language(code)));
