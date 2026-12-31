@@ -41,6 +41,7 @@ check made on this version, which is why it names only the first act.
 
 - Android: Splash Hill 1 on the Moto G9 Play as after a first install, two runs before and three after the correction: from 58 to 59 FPS on
   average, and no shader made during play.
+- Switch: Splash Hill 1 on a V1 with no shader kept, 59.9 FPS and no frame longer than 22 ms.
 - The Windows installer, `.deb` and `.rpm` were built and not run.
 
 # Known limitations

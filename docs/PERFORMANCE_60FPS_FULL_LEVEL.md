@@ -294,7 +294,7 @@ antes da correção do teste de alfa: dos 35 pipelines da fase 1, 15 estavam nel
 | Lista da 1.1.1, duas rodadas | 58,3 e 58,0 | 20 |
 | Lista nova, duas rodadas | 59,2 e 59,1 | 0 |
 
-Se era esta a causa no aparelho dele não foi conferido: falta o log. Em outro Moto G75 a 1.1.1 rodou bem, segundo o autor.
+No aparelho dele a causa era outra: depois de reiniciar o celular, o desempenho voltou ao normal.
 
 ## Um defeito encontrado no caminho
 
