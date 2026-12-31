@@ -1,7 +1,7 @@
 //! The gameplay page: the original game, the new features, or a choice of each.
 use super::{layout, theme};
 use crate::app::LauncherApp;
-use crate::gameplay::{BUTTONS_TEXT, DropDash, GameplayConfig, Mode, SuperMusic};
+use crate::gameplay::{BUTTONS_TEXT, DropDash, GameplayConfig, Mode, RunStyle, SuperMusic};
 use crate::beta_levels;
 use crate::i18n::t;
 use crate::platform::{self, PickKind};
@@ -16,6 +16,12 @@ pub fn render(app: &mut LauncherApp, ui: &mut Ui) {
     card(ui, "Peel Out", |ui| {
         layout::toggle(ui, &mut g.peel_out, &t("gameplay.peel_out"), None);
         note(ui, "gameplay.peel_out_how");
+    });
+    card(ui, "gameplay.run", |ui| {
+        for (value, key) in RunStyle::ALL {
+            ui.radio_value(&mut g.run_style, value, RichText::new(t(key)).size(14.0));
+        }
+        note(ui, "gameplay.run_hint");
     });
     card(ui, "Super Sonic", |ui| {
         layout::field(ui, &t("gameplay.music"), Some(&t("gameplay.music_hint")), 220.0, |ui, w| {

@@ -9,6 +9,9 @@
 - **Mods of the PC version**, on every platform: install them from a ZIP in *Settings > Mods*, as they are. Textures, models, animations,
   effects, music and sounds are used; the shaders and programs of the PC version are left out. Textures can be up to twice as wide and high as the game's own; larger ones are
   made smaller, and the page says how many. See [docs/MODS.md](docs/MODS.md).
+- **Run with Arms Back**, on every platform: at top speed Sonic throws his arms behind him, also after a Peel Out. In *Gameplay* and in the menu
+  inside the game you can have it on every run, or never, for the original animation. Only the look changes; Super Sonic keeps his own
+  animation. See [docs/NEW_SONIC_ABILITIES/RUN_ANIMATION.md](docs/NEW_SONIC_ABILITIES/RUN_ANIMATION.md).
 - **RecompLauncher**: a Mods tab, more settings (anti-aliasing, gameplay options), clear messages when the game cannot start, and reports of the
   game's trophies for Recomp Achievements. See [docs/RECOMPLAUNCHER.md](docs/RECOMPLAUNCHER.md).
 

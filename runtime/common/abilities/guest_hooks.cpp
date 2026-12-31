@@ -1,5 +1,5 @@
-/* guest_hooks.cpp -- Drop Dash, Peel Out and the Super Sonic music option in
- * Sonic 4 Episode I (NPEB00153, EBOOT 01.00).
+/* guest_hooks.cpp -- Drop Dash, Peel Out, the run with the arms behind and the
+ * Super Sonic music option in Sonic 4 Episode I (NPEB00153, EBOOT 01.00).
  *
  * The player is a state machine: a sequence number (P+0x166C), a table that
  * says what each sequence allows, and a function per sequence. The abilities
@@ -9,6 +9,7 @@
  *
  *   Drop Dash   a layer over the jump; on landing it enters the game's roll.
  *   Peel Out    one new sequence, the preparation; then it is the game's run.
+ *   Arms        the game's run, with other rotations for the arms (run_pose.h).
  *
  * The animations are the game's: its rolling ball turning faster, as in Sonic
  * Mania, and its walk, run and figure-eight dash on the spot, as in Sonic CD.
@@ -20,6 +21,7 @@
 #include "ps3emu/../../runtime/memory/vm.h"     /* vm_commit */
 #include "abilities.h"
 #include "ability_rules.h"
+#include "run_pose.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -59,7 +61,7 @@ enum : uint32_t {
     SEQ_COUNT = 71,                            /* sequences the game has */
     SEQ_PEEL_PREPARE = SEQ_COUNT, SEQ_TOTAL,
 };
-enum : uint32_t { ACT_WALK = 0x13, ACT_RUN = 0x15, ACT_DASH = 0x16, ACT_ROLL = 0x1B, ACT_JUMP_BALL = 0x27 };
+enum : uint32_t { ACT_WALK = 0x13, ACT_JOG = 0x14, ACT_RUN = 0x15, ACT_DASH = 0x16, ACT_ROLL = 0x1B, ACT_JUMP_BALL = 0x27 };
 
 /* ---- data of the game --------------------------------------------------- */
 constexpr uint32_t SEQ_INIT         = 0x003BFDD4;  /* function pointers per character */
@@ -375,12 +377,127 @@ void abilities_step(ppu_context* ctx, player p)
     peel_out_step(call, p, (on & SONIC4_ABILITY_PEEL_OUT) != 0, held);
 }
 
+/* ---- the run with the arms behind ---------------------------------------- */
+
+/* An object of the game, as it draws one with a skeleton. */
+enum : uint32_t { OBJ_MOTION = 0xC, OBJ_BLENDING = 0x5C, OBJ_BLEND = 0x60, OBJ_FRAME = 0x70 };
+/* Its motion: the model, how many bones, and for each a place, a turn and a size of
+ * four floats, evaluated again every time the object is drawn. */
+enum : uint32_t { MOTION_MODEL = 0x0, MOTION_BONES = 0x4, MOTION_POSE = 0x40, POSE_SIZE = 0x30, POSE_TURN = 0x10 };
+enum : uint32_t { MODEL_BONES = 0x28, MODEL_BONE_LIST = 0x30, BONE_SIZE = 0x90, BONE_PARENT = 0x6, BONE_TURN = 0x18 };
+
+struct arm_bones { uint8_t shoulder, upper, elbow_joint, fore, wrist_joint, hand, fingers, fingers_end; };
+constexpr arm_bones ARMS[2] = { { 57, 58, 59, 60, 61, 62, 63, 77 }, { 78, 79, 98, 80, 97, 81, 82, 96 } };
+constexpr uint32_t CHEST = 18, SONIC_BONES = 106;
+
+struct {
+    uint32_t object;        /* the player's, while there is something to change */
+    float weight;           /* 0 is the game's animation, 1 is ours */
+#ifdef SONIC4_ABILITIES_LAB
+    float reach[2];         /* how far behind the shoulder each hand was drawn */
+#endif
+} g_arms;
+
+float read_float(uint32_t at)
+{
+    const uint32_t bits = vm_read32(at);
+    float f;
+    memcpy(&f, &bits, 4);
+    return f;
+}
+
+struct skeleton {
+    uint32_t bones, pose;
+    uint32_t parent(uint32_t b) const { return vm_read16(bones + b * BONE_SIZE + BONE_PARENT); }
+    run_pose::quat rest(uint32_t b) const
+    {
+        const auto angle = [&](uint32_t i) { return (float)(int32_t)vm_read32(bones + b * BONE_SIZE + BONE_TURN + 4 * i) * (6.2831853f / 65536); };
+        return run_pose::turn_xyz(angle(0), angle(1), angle(2));
+    }
+    run_pose::quat turn(uint32_t b) const
+    {
+        const uint32_t at = pose + b * POSE_SIZE + POSE_TURN;
+        return { read_float(at), read_float(at + 4), read_float(at + 8), read_float(at + 12) };
+    }
+    void mix(uint32_t b, const run_pose::quat& to, float weight) const
+    {
+        const run_pose::quat q = run_pose::blend(turn(b), to, weight);
+        const uint32_t at = pose + b * POSE_SIZE + POSE_TURN;
+        write_float(at, q.x); write_float(at + 4, q.y); write_float(at + 8, q.z); write_float(at + 12, q.w);
+    }
+    /* A bone's turn in the model: as animated, or as it is at rest. */
+    run_pose::quat in_model(uint32_t b, bool at_rest) const
+    {
+        run_pose::quat q = at_rest ? rest(b) : turn(b);
+        int depth = 0;
+        for (uint32_t p = parent(b); p < SONIC_BONES && depth < 16; p = parent(p), depth++) q = (at_rest ? rest(p) : turn(p)) * q;
+        return q;
+    }
+    /* The bones are numbered as in the game's Sonic: a mod may bring another. */
+    bool is_sonic() const
+    {
+        for (const arm_bones& a : ARMS)
+            if (parent(a.shoulder) != CHEST || parent(a.upper) != a.shoulder || parent(a.elbow_joint) != a.upper
+                || parent(a.fore) != a.upper || parent(a.wrist_joint) != a.fore || parent(a.hand) != a.fore
+                || parent(a.fingers) != a.hand) return false;
+        return true;
+    }
+};
+
+/* Once per step: whether he runs with the arms behind. Super Sonic has a flight of
+ * his own at these speeds and keeps it. */
+void arms_step(player p)
+{
+    const int style = sonic4_run_style();
+    if (style == SONIC4_RUN_ORIGINAL && g_arms.weight == 0) return;
+    const uint32_t act = p.u32(P_ACT), object = p.u32(P_OBJ3D);
+    const bool sonic = vm_read8(p.at + P_CHARACTER) == 0 && !(p.u32(P_FLAGS) & FLAG_SUPER);
+    const bool wanted = sonic && (style == SONIC4_RUN_BACK_ALWAYS ? act >= ACT_JOG && act <= ACT_DASH
+                                  : style == SONIC4_RUN_BACK_AT_TOP_SPEED && act == ACT_DASH);
+    const bool cut = !sonic || object != g_arms.object
+        || (!(act >= ACT_WALK && act <= ACT_DASH) && !(vm_read32(object + OBJ_BLENDING) & 1));
+    g_arms.weight = run_pose::next_weight(g_arms.weight, wanted, cut);
+    g_arms.object = object;
+}
+
+/* The animation has just been evaluated for this picture. */
+bool put_arms_behind(uint32_t object)
+{
+    const uint32_t motion = vm_read32(object + OBJ_MOTION);
+    if (!motion || vm_read32(motion + MOTION_BONES) != SONIC_BONES) return false;
+    const uint32_t model = vm_read32(motion + MOTION_MODEL);
+    if (!model || vm_read32(model + MODEL_BONES) != SONIC_BONES) return false;
+    const skeleton s = { vm_read32(model + MODEL_BONE_LIST), vm_read32(motion + MOTION_POSE) };
+    if (!s.bones || !s.pose || !s.is_sonic()) return false;
+    const float weight = run_pose::eased(g_arms.weight), frame = read_float(object + OBJ_FRAME);
+    for (int side = 0; side < 2; side++) {
+        const arm_bones& b = ARMS[side];
+        const run_pose::rest rest = { s.in_model(b.shoulder, true), s.rest(b.upper), s.rest(b.fore), s.rest(b.hand) };
+        const run_pose::arm arm = run_pose::behind(s.in_model(b.shoulder, false), rest, frame, side == 1);
+        s.mix(b.upper, arm.upper, weight);
+        s.mix(b.elbow_joint, arm.elbow_joint, weight);
+        s.mix(b.fore, arm.fore, weight);
+        s.mix(b.wrist_joint, arm.wrist_joint, weight);
+        s.mix(b.hand, arm.hand, weight);
+        for (uint32_t f = b.fingers; f <= b.fingers_end; f++) s.mix(f, s.rest(f), weight);     /* an open hand */
+#ifdef SONIC4_ABILITIES_LAB
+        const auto forward = [&](uint32_t bone, uint32_t next) {    /* the bones lie along their X */
+            const run_pose::quat q = s.in_model(bone, false);
+            return 2 * (q.x * q.z - q.w * q.y) * read_float(s.pose + next * POSE_SIZE);
+        };
+        g_arms.reach[side] = -forward(b.upper, b.fore) - forward(b.fore, b.hand);
+#endif
+    }
+    return true;
+}
+
 } // namespace
 
 #ifdef SONIC4_ABILITIES_LAB     /* tests/lab_hooks.cpp */
 extern "C" void sonic4_lab_created(void);
 extern "C" void sonic4_lab_step(ppu_context* ctx, uint32_t player);
 extern "C" void sonic4_lab_state(int* drop, int* peel) { *drop = g_now.drop_steps; *peel = g_now.peel_steps; }
+extern "C" void sonic4_lab_arms(float* weight, float reach[2]) { *weight = g_arms.weight; reach[0] = g_arms.reach[0]; reach[1] = g_arms.reach[1]; }
 #endif
 
 /* A player is created: a new act, a retry, a checkpoint. */
@@ -389,6 +506,7 @@ SONIC4_UW_HOOK(0008E354)
     if (vm_read8((uint32_t)ctx->gpr[3] + P_PLAYER_ID) == 0) {
         g_ready = install_tables();
         g_now = {};
+        g_arms = {};
         sonic4_abilities_reset_used();
     }
 #ifdef SONIC4_ABILITIES_LAB
@@ -418,6 +536,33 @@ SONIC4_UW_HOOK(0009D3BC)
     finish(original, ctx);
     /* The game sets the rate of every animation in this function. */
     if (first && g_now.rate != 0.0f && (g_now.drop_steps || p.seq() == SEQ_PEEL_PREPARE)) set_rate(p, g_now.rate);
+    if (vm_read8(p.at + P_PLAYER_ID) == 0) arms_step(p);
+}
+
+/* An object with a skeleton is drawn. While its animation changes, the game sends
+ * the bones it has evaluated; otherwise only the name of the animation, which would
+ * leave our arms out. So for the length of this call it is in the middle of a change. */
+static struct { bool drawing, changed; uint32_t blend; } g_picture;
+SONIC4_UW_HOOK(000D88DC)
+{
+    const uint32_t object = (uint32_t)ctx->gpr[3];
+    if (g_arms.weight == 0 || object != g_arms.object) { original(ctx); return; }
+    g_picture = { true, false, 0 };
+    finish(original, ctx);
+    if (g_picture.changed) vm_write32(object + OBJ_BLEND, g_picture.blend);
+    g_picture.drawing = false;
+}
+
+/* Within it: the animation is moved on and evaluated. */
+SONIC4_UW_HOOK(000D8558)
+{
+    const uint32_t object = (uint32_t)ctx->gpr[3];
+    if (!g_picture.drawing || object != g_arms.object) { original(ctx); return; }
+    finish(original, ctx);
+    if (!put_arms_behind(object)) return;
+    g_picture.changed = true;
+    g_picture.blend = vm_read32(object + OBJ_BLEND);
+    write_float(object + OBJ_BLEND, 0.5f);
 }
 
 /* What goes with the ball looks at the sequence: the shell of the roll ends when
