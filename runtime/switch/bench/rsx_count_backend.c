@@ -1,6 +1,7 @@
 /* Headless RSX backend for the processor benchmark: it takes every draw and draws
  * nothing. The guest code, the command walker and the sound run as in the game; the cost
  * of the Vulkan backend is not in the numbers. */
+#include "display_clock.h"
 #include "nx_platform.h"
 #include "rsx_commands.h"
 #include <stdarg.h>
@@ -79,7 +80,7 @@ uint64_t nx_vk_wait_ticks(void);
 #else
 static uint64_t nx_vk_wait_ticks(void) { return 0; }
 #endif
-typedef struct { u32 step; float ms, gpu_w; u16 draws, cpu[FRAME_THREADS], wait[FRAME_THREADS]; } frame_line;
+typedef struct { u32 step; u64 at, refresh; float ms, gpu_w; u16 draws, cpu[FRAME_THREADS], wait[FRAME_THREADS]; } frame_line;
 static frame_line* s_lines;
 static unsigned s_lines_count;
 static void frame_line_add(float ms, unsigned draws)
@@ -92,6 +93,7 @@ static void frame_line_add(float ms, unsigned draws)
     frame_line* l = &s_lines[s_lines_count++];
     u64 now[FRAME_THREADS], rest[FRAME_THREADS];
     nx_threads_named(names, now, rest, FRAME_THREADS);
+    { uint64_t n; l->at = nx_now_ns(); l->refresh = display_clock_last(&n); }
     l->step = cellGcm_flip_request_count(); l->ms = ms; l->draws = (u16)draws;
     static u64 driver; const u64 held = nx_vk_wait_ticks(); l->gpu_w = (float)(held - driver) / 19200.0f; driver = held;
     for (int i = 0; i < FRAME_THREADS; ++i) { const u64 d = (now[i] - before[i]) / 10000; l->cpu[i] = (u16)(d > 65535 ? 65535 : d); before[i] = now[i]; const u64 w = (rest[i] - slept[i]) / 10000; l->wait[i] = (u16)(w > 65535 ? 65535 : w); slept[i] = rest[i]; }
@@ -104,13 +106,13 @@ void nx_frames_save(void)
     if (s_csv) { fwrite(s_csv_text, 1, s_csv_used, s_csv); fclose(s_csv); s_csv = NULL; }
     FILE* f = s_lines_count ? fopen(getenv("NX_FRAMES"), "w") : NULL;
     if (!f) return;
-    fprintf(f, "step,ms,draws,main,draw,video,spu,mixer,main_w,draw_w,video_w,spu_w,mixer_w,gpu_w\n");
+    fprintf(f, "step,ms,draws,main,draw,video,spu,mixer,main_w,draw_w,video_w,spu_w,mixer_w,gpu_w,at_us,refresh_us\n");
     for (unsigned i = 0; i < s_lines_count; ++i) {
         const frame_line* l = &s_lines[i];
         fprintf(f, "%u,%.2f,%u", l->step, l->ms, l->draws);
         for (int k = 0; k < FRAME_THREADS; ++k) fprintf(f, ",%.2f", l->cpu[k] / 100.0);
         for (int k = 0; k < FRAME_THREADS; ++k) fprintf(f, ",%.2f", l->wait[k] / 100.0);
-        fprintf(f, ",%.2f\n", l->gpu_w);
+        fprintf(f, ",%.2f,%llu,%llu\n", l->gpu_w, (unsigned long long)(l->at / 1000), (unsigned long long)(l->refresh / 1000));
     }
     fclose(f);
 }

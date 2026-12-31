@@ -8,6 +8,8 @@
  * whichever comes first, and discards what arrived in between, so the speed of
  * the game follows the swaps. Here that wait follows a fixed-step clock.
  *
+ * It also tells the renderer which textures were loaded (texture_ahead.h).
+ *
  * Nothing else changes: every step is the original one, with its own fixed
  * time, and the draw thread is not touched.
  *
@@ -15,6 +17,7 @@
  */
 #include "ppu_recomp.h"
 #include "frame_clock.h"
+#include "texture_ahead.h"
 
 #include <atomic>
 #include <chrono>
@@ -143,4 +146,17 @@ SONIC4_UW_HOOK(0013366C)
     g_swap_ns.store(now, std::memory_order_relaxed);
     frame_clock_swapped(now);
     g_swaps.fetch_add(1, std::memory_order_relaxed);
+}
+
+/* Makes a texture from a file of the game: its object, or 0. By the end its bytes are in video
+ * memory, and the object holds the registers its draws will set. */
+SONIC4_UW_HOOK(0016FC90)
+{
+    constexpr uint32_t REGISTERS = 0x2C;
+    original(ctx);
+    const uint32_t object = (uint32_t)ctx->gpr[3];
+    if (!object) return;
+    texture_ahead t{object + REGISTERS, {}};
+    for (uint32_t i = 0; i < TEXTURE_AHEAD_WORDS; i++) t.word[i] = vm_read32(t.regs + i * 4);
+    texture_ahead_add(&t);
 }

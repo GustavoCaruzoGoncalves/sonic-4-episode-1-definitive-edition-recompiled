@@ -16,6 +16,7 @@
 #include "rsx_primitives.h"   /* RSX_PRIMITIVE_* */
 #include "rsx_test_programs.h"
 #include "rsx_tiling.c"        /* the engine looks the bound tiles up there */
+#include "../frame_timing/texture_ahead.h"     /* runtime/common; link its .c and glyphs/ too */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -559,13 +560,15 @@ static void test_surface_aliasing(void)
     CHECK(stub.bound_tex[0] != surface,
           "a unit naming its own render target does not alias it");
 
-    /* The same offset in the other context DMA is a different object. */
+    /* The same offset in the other context DMA is a different object. Its bytes are those
+     * of the unit just uploaded, so the two share that picture. */
     m(M_COLOR_A_OFFSET, 0x90000u);
     bind_texture_unit(RSX_LOCATION_LOCAL, TEX_OFFSET);
     const int before = stub.n_texture_create;
     draw_triangle();
-    CHECK(stub.n_texture_create == before + 1 && stub.bound_tex[0] != surface,
-          "a unit in the other context uploads instead of aliasing");
+    CHECK(stub.n_texture_create == before && stub.bound_tex[0] == stub.last_created_texture &&
+          stub.bound_tex[0] != surface,
+          "a unit in the other context has the uploaded picture instead of aliasing");
 
     engine_down();
 }
@@ -692,6 +695,48 @@ static void test_texture_cache(void)
     CHECK(stub.n_texture_create == creates + 1,
           "the least recently used entry was the one evicted");
 
+    engine_down();
+}
+
+/* Textures with the same bytes share one host texture, and it lives as long as one of them. */
+static void test_textures_shared(void)
+{
+    enum { COPY = TEX_OFFSET + 0x1000, OTHER = TEX_OFFSET + 0x2000, REGS = TEX_OFFSET + 0x3000 };
+    printf("-- textures with the same bytes\n");
+    engine_up();
+    const u32 at[3] = { TEX_OFFSET, COPY, OTHER };
+    memset(vm_base + TEX_OFFSET, 0, 0x3000);
+    for (int i = 0; i < 3; i++) {
+        memset(vm_base + at[i], 0x51, 4 * 4 * 4);
+        bind_texture_unit(RSX_LOCATION_MAIN, at[i]);
+        draw_triangle();
+    }
+    const u32 first = stub.last_created_texture;
+    CHECK(stub.n_texture_create == 1 && stub.bound_tex[0] == first, "three copies are one host texture");
+
+    rsx_draw_engine_present();
+    memset(vm_base + TEX_OFFSET, 0x52, 4 * 4 * 4);
+    bind_texture_unit(RSX_LOCATION_MAIN, TEX_OFFSET);
+    draw_triangle();
+    CHECK(stub.n_texture_create == 2 && stub.bound_tex[0] != first && stub.alive[first],
+          "a copy that changes gets its own; the others keep theirs");
+
+    /* The game loads another texture over the second copy. */
+    const texture_ahead t = { REGS, { COPY + 0x20u, 2u | (2u << 4) | ((0x85u | 0x20u) << 8) | (1u << 16),
+                                      0xAAE4u, (4u << 16) | 4u, (1u << 20) | 16u } };
+    for (int i = 0; i < TEXTURE_AHEAD_WORDS; i++)
+        for (int b = 0; b < 4; b++) vm_base[REGS + i * 4 + b] = (u8)(t.word[i] >> (24 - 8 * b));
+    texture_ahead_add(&t);
+    for (int i = 0; i < 6; i++) rsx_draw_engine_present();
+    CHECK(stub.alive[first], "a replaced copy does not take the picture from the last one");
+    bind_texture_unit(RSX_LOCATION_MAIN, OTHER);
+    draw_triangle();
+    CHECK(stub.n_texture_create == 2 && stub.bound_tex[0] == first, "which still draws with it");
+
+    memset(vm_base + OTHER, 0x53, 4 * 4 * 4);
+    rsx_draw_engine_present();
+    draw_triangle();
+    CHECK(!stub.alive[first], "and it is released with the last one");
     engine_down();
 }
 
@@ -3056,6 +3101,7 @@ int main(int argc, char** argv)
     test_surface_aliasing();
     test_mrt_set();
     test_texture_cache();
+    test_textures_shared();
     test_texture_lookup_memo();
     test_texture_sparse_rehash();
     test_compressed_volume();

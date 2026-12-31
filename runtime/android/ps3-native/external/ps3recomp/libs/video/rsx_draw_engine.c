@@ -1705,6 +1705,37 @@ static u32 eng_texture_upload(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
     return handle;
 }
 
+/* The game loads the same picture once for each model that uses it, up to 70 times in an act of
+ * Casino Street. Entries with the same bytes and the same way to read them share one host texture. */
+static int eng_texture_shared(const eng_texture* e)
+{
+    for (u32 i = 0; i < g.n_textures; i++)
+        if (g.textures[i].handle == e->handle && &g.textures[i] != e) return 1;
+    return 0;
+}
+
+/* The entry that had this host texture is gone, or has another one now. */
+static void eng_texture_let_go(u32 handle)
+{
+    if (!handle) return;
+    for (u32 i = 0; i < g.n_textures; i++) if (g.textures[i].handle == handle) return;
+    g.be->texture_release(g.be->user, handle);
+}
+
+static u32 eng_texture_same(const eng_texture* n)
+{
+    if (!n->content_hash || n->depth != 1u || n->cubemap) return 0;
+    for (u32 i = 0; i < g.n_textures; i++) {
+        const eng_texture* const e = &g.textures[i];
+        if (e->content_hash == n->content_hash && e->handle && e->format == n->format && e->width == n->width &&
+            e->height == n->height && e->levels == n->levels && e->pitch == n->pitch && e->remap == n->remap &&
+            e->depth == 1u && !e->cubemap && !e->glyph && !e->shoulders) return e->handle;
+    }
+    return 0;
+}
+
+#include "../frame_timing/texture_ahead_rsx.h"     /* runtime/common */
+
 /* The cache slot for a texture unit's bytes, keyed on where they are and what
  * the registers say they are. An already-cached entry is re-hashed at most
  * once per presented frame and re-decoded when the guest changed it, which is
@@ -1751,8 +1782,9 @@ static u32 eng_texture_slot(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
             /* Another controller: the same bytes, another picture. */
             const u32 fresh = eng_texture_upload(location, offset, fmt, w, h, e->levels, pitch, cube, remap, depth, 0u);
             if (fresh) {
-                g.be->texture_release(g.be->user, e->handle);
+                const u32 old = e->handle;
                 e->handle = fresh;
+                eng_texture_let_go(old);
                 e->glyph = s_glyph_upload;
                 e->shoulders = s_glyph_shoulders;
             }
@@ -1791,12 +1823,13 @@ static u32 eng_texture_slot(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
                  * and so does a different mip count (the key does not hold it,
                  * and the levels to upload would not all exist). */
                 const u32 into = (g.be->texture_upload_ordered && depth <= 1 && !e->glyph &&
-                                  e->levels == levels) ? e->handle : 0u;
+                                  e->levels == levels && !eng_texture_shared(e)) ? e->handle : 0u;
                 const u32 fresh = eng_texture_upload(location, offset, fmt, w, h,
                                                      levels, pitch, cube, remap, depth, into);
                 if (fresh && fresh != into) {
-                    g.be->texture_release(g.be->user, e->handle);
+                    const u32 old = e->handle;
                     e->handle = fresh;
+                    eng_texture_let_go(old);
                     e->levels = levels;
                     e->glyph = s_glyph_upload;
                     e->shoulders = s_glyph_shoulders;
@@ -1825,6 +1858,7 @@ static u32 eng_texture_slot(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
 
     eng_texture e;
     memset(&e, 0, sizeof(e));
+    if (!s_ahead_making && depth == 1 && !cube) eng_texture_drawn(location, offset, span, fmt, w, h, levels);
     e.location = location; e.offset = offset; e.format = fmt;
     e.width = w; e.height = h; e.pitch = pitch;
     e.remap = remap; e.cubemap = (u32)(cube != 0); e.depth = depth; e.levels = levels;
@@ -1834,13 +1868,16 @@ static u32 eng_texture_slot(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
     { int readable = 0;
       e.content_hash = eng_texture_content_hash(location, offset, span, &readable);
       e.sparse_hash = eng_texture_sparse_hash(location, offset, span, &readable); }
-    e.handle = eng_texture_upload(location, offset, fmt, w, h, levels, pitch,
-                                  cube, remap, depth, 0u);
+    s_glyph_upload = s_glyph_shoulders = 0;
+    e.handle = eng_texture_same(&e);
+    if (!e.handle)
+        e.handle = eng_texture_upload(location, offset, fmt, w, h, levels, pitch,
+                                      cube, remap, depth, 0u);
     e.glyph = s_glyph_upload;
     e.shoulders = s_glyph_shoulders;
     if (e.shoulders) glyph_shoulders_shown();
-    if (e.handle && evicted) g.be->texture_release(g.be->user, evicted);
     if (e.handle || !evicted) g.textures[index] = e;
+    if (e.handle && evicted) eng_texture_let_go(evicted);
     return e.handle;
 }
 
@@ -4961,6 +4998,7 @@ static void eng_present(u32 buffer_id)
                     i, g.surfaces[i].location, g.surfaces[i].offset,
                     g.surfaces[i].w, g.surfaces[i].h, g.surfaces[i].handle);
     }
+    eng_textures_ahead();
     pd_present(target);
     g.last_present_surface = target;
     g.be->present(g.be->user, g.surfaces[target].handle);
@@ -5120,8 +5158,11 @@ void rsx_draw_engine_shutdown(void)
     s_churn_on = 0;
     if (g.ready && g.be->submit_and_wait)
         g.be->submit_and_wait(g.be->user, RSX_BE_FLUSH_SHUTDOWN);
-    for (u32 i = 0; i < g.n_textures; i++)
-        if (g.textures[i].handle) g.be->texture_release(g.be->user, g.textures[i].handle);
+    for (u32 i = 0; i < g.n_textures; i++) {
+        const u32 handle = g.textures[i].handle;
+        g.textures[i].handle = 0;
+        eng_texture_let_go(handle);
+    }
     for (u32 i = 0; i < g.n_pipelines; i++) {
         if (g.pipelines[i].handle) g.be->pipeline_release(g.be->user, g.pipelines[i].handle);
         free(g.pipelines[i].proof);
