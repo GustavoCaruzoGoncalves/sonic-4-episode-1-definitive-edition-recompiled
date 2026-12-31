@@ -6,14 +6,16 @@
 //!   <mod>/SOUND/SONICDL_SNG01/Synth/materials/<song>.aax/Intro.adx
 //!
 //! The PlayStation 3 files hold the same textures and sounds. Models, animations and
-//! shaders are stored differently there; those are left out and reported.
+//! effects are put in the console's format (`nn`); shaders and programs are left out
+//! and reported.
 
 use crate::amb;
 use crate::cpk::Cpk;
 use crate::dds;
+use crate::nn;
 use crate::overlay::{Content, Extras};
 use crate::utf::{Table, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -73,7 +75,7 @@ fn describe(dir: &Path) -> Option<Mod> {
 /// Why a file of a mod takes no part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Why {
-    /// Models, animations, shaders, programs: made for the PC version only.
+    /// Shaders and programs: made for the PC version only.
     PcOnly,
     /// This version of the game has no file of that name.
     Unknown,
@@ -146,6 +148,8 @@ struct Change {
     /// As in the mod, for messages.
     path: String,
     source: Source,
+    /// In a whole archive of the mod: its place there and how many files are beside it.
+    place: Option<(usize, usize)>,
 }
 
 impl Change {
@@ -165,7 +169,14 @@ fn key(path: &str) -> String {
         let p = p.strip_suffix("_EXTRACTED").unwrap_or(p);
         [".AMB", ".CSB", ".CPK"].iter().find_map(|x| p.strip_suffix(x)).unwrap_or(p)
     });
-    parts.collect::<Vec<_>>().join("/")
+    let all = parts.collect::<Vec<_>>().join("/");
+    // Models and animations: SON_MODEL.ZNO here, SON_MODEL.CNO on the console.
+    for (pc, console) in [(".ZNO", ".CNO"), (".ZNM", ".CNM"), (".ZNV", ".CNV")] {
+        if let Some(name) = all.strip_suffix(pc) {
+            return format!("{name}{console}");
+        }
+    }
+    all
 }
 
 fn walk(dir: &Path, pre: &str, depth: u32, out: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
@@ -216,7 +227,8 @@ fn unpack(path: &Path, ext: &str) -> Option<Vec<(String, Vec<u8>)>> {
             let b = fs::read(path).ok()?;
             let list = amb::walk_any(&b)?;
             // Everything else in there is the PC version of what the game already has.
-            Some(list.into_iter().filter(|e| extension(&e.name) == "DDS").map(|e| (e.name, b[e.start..e.start + e.len].to_vec())).collect())
+            let known = |e: &amb::Entry| matches!(extension(&e.name).as_str(), "DDS" | "ZNO" | "ZNM" | "ZNV" | "AME" | "AMA" | "TXB");
+            Some(list.into_iter().filter(known).map(|e| (e.name, b[e.start..e.start + e.len].to_vec())).collect())
         }
         "CSB" => {
             let bank = Table::read(&fs::read(path).ok()?)?;
@@ -315,6 +327,40 @@ struct Build<'a> {
     cpk: Cpk,
     names: &'a [String],
     report: Report,
+    /// The textures that models and lists of the mods ask for, by name.
+    wanted: BTreeSet<String>,
+}
+
+/// A file of a mod as the console has it, given the one it replaces.
+fn converted(ext: &str, data: Vec<u8>, before: &[u8]) -> Result<Vec<u8>, Why> {
+    match ext {
+        // Some are pictures of another kind that were only given the name.
+        "DDS" | "PNG" | "JPG" | "JPEG" if !data.starts_with(b"DDS ") => dds::from_picture(&data).ok_or(Why::Format),
+        "DDS" => dds::playable(&data).then_some(data).ok_or(Why::Format),
+        // The same head in both versions, so the number of sprites tells.
+        "AMA" if data.get(12..14).is_some_and(|n| n != [0, 0]) => nn::layout(&data, before).ok_or(Why::Format),
+        // The console's own files: same kind, same byte order.
+        _ if before.len() >= 8 && data.len() >= 16 && data[..8] == before[..8] => Ok(data),
+        "CNO" | "CNM" | "CNV" | "AME" => nn::convert(&data).ok_or(Why::Format),
+        _ => Err(Why::PcOnly),
+    }
+}
+
+/// The PC version takes models and animations from an archive by their place, so in some
+/// mods they have other names: Super Sonic's model as Sonic's. For an archive with as many
+/// files as the game's own, the one in the same place that the mod does not have by name.
+fn by_place(leaves: &[amb::Entry], given: &BTreeSet<String>, want: &str, place: Option<(usize, usize)>) -> Option<usize> {
+    let (at, n) = place?;
+    let ext = extension(want);
+    if !matches!(ext.as_str(), "CNO" | "CNM" | "CNV") {
+        return None;
+    }
+    let folder = want.rsplit_once('/').map_or("", |(f, _)| f);
+    let beside: Vec<usize> =
+        (0..leaves.len()).filter(|&i| key(&leaves[i].name).rsplit_once('/').map_or("", |(f, _)| f) == folder).collect();
+    let i = *beside.get(at).filter(|_| beside.len() == n)?;
+    let own = key(&leaves[i].name);
+    (extension(&own) == ext && !given.contains(&own)).then_some(i)
 }
 
 impl Build<'_> {
@@ -330,41 +376,54 @@ impl Build<'_> {
         let old = self.cpk.read(i)?;
         let leaves = amb::walk(&old)?;
         let mut new = BTreeMap::new();
+        let mut more: BTreeMap<String, amb::Files> = BTreeMap::new();
         let mut large = Vec::new();
+        let given: BTreeSet<String> = changes.iter().map(|(want, _)| want.clone()).collect();
         for (want, c) in changes {
-            let Some(at) = leaves.iter().position(|e| key(&e.name) == want) else {
-                self.skip(&c, missing(&want));
+            let ext = extension(&want);
+            let same = leaves.iter().position(|e| key(&e.name) == want);
+            let Some(at) = same.or_else(|| by_place(&leaves, &given, &want, c.place)) else {
+                // A texture the game does not have, for a model or a list that names it.
+                let (folder, name) = want.rsplit_once('/').unwrap_or(("", &want));
+                let inside = |e: &amb::Entry| e.name.rsplit_once('/').map_or("", |(f, _)| f).to_string();
+                let home = if folder.is_empty() { Some(String::new()) } else { leaves.iter().map(inside).find(|f| key(f) == folder) };
+                match home.filter(|_| matches!(ext.as_str(), "DDS" | "PNG" | "JPG" | "JPEG") && name.len() < 32 && self.wanted.contains(name)) {
+                    Some(home) => match converted(&ext, c.load()?, &[]) {
+                        Ok(data) => {
+                            self.used(&c);
+                            self.report.larger = true;
+                            more.entry(home).or_default().push((name.to_string(), dds::fit(data, 0x10_0000)));
+                        }
+                        Err(why) => self.skip(&c, why),
+                    },
+                    None => self.skip(&c, missing(&want)),
+                }
                 continue;
             };
-            let (data, before) = (c.load()?, &old[leaves[at].start..leaves[at].start + leaves[at].len]);
-            let good = if extension(&want) == "DDS" {
-                dds::playable(&data)
-            } else {
-                // The console's own files only: same kind, same byte order.
-                before.len() >= 8 && data.len() >= 16 && data[..8] == before[..8]
-            };
-            if !good {
-                self.skip(&c, if extension(&want) == "DDS" { Why::Format } else { Why::PcOnly });
-                continue;
-            }
-            self.used(&c);
-            if extension(&want) == "DDS" {
-                // Small ones may take what they like: no picture is worth less than 64 KB.
-                let most = (before.len() * ROOM).max(0x1_0000);
-                self.report.larger |= data.len() > before.len() + before.len() / 8;
-                if data.len() > most {
-                    *self.report.reduced.entry(self.names[c.owner].clone()).or_default() += 1;
-                    large.push((at, data, most));
+            let before = &old[leaves[at].start..leaves[at].start + leaves[at].len];
+            let data = match converted(&ext, c.load()?, before) {
+                Ok(d) => d,
+                Err(why) => {
+                    self.skip(&c, why);
                     continue;
                 }
+            };
+            self.used(&c);
+            self.report.larger |= data.len() > before.len() + before.len() / 8;
+            // Small ones may take what they like: no picture is worth less than 64 KB.
+            let most = (before.len() * ROOM).max(0x1_0000);
+            if ext == "DDS" && data.len() > most {
+                *self.report.reduced.entry(self.names[c.owner].clone()).or_default() += 1;
+                large.push((at, data, most));
+            } else if data != before {
+                new.insert(at, data);
             }
-            new.insert(at, data);
         }
         new.extend(fit_all(large));
-        if new.is_empty() {
+        if new.is_empty() && more.is_empty() {
             return Ok(None);
         }
-        amb::replace(&old, &new).map(Some)
+        amb::extend(&old, &new, &more).map(Some)
     }
 
     /// Puts sounds in a bank. Gives the bank, and the `AAX` files of the sounds that
@@ -462,7 +521,7 @@ struct Sounds {
 /// A file that is not in the game: of another kind, or just of another name.
 fn missing(path: &str) -> Why {
     match extension(path).as_str() {
-        "DDS" | "ADX" => Why::Unknown,
+        "DDS" | "ADX" | "CNO" | "CNM" | "CNV" | "AME" | "AMA" | "TXB" => Why::Unknown,
         _ => Why::PcOnly,
     }
 }
@@ -473,7 +532,8 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
     let names: Vec<String> =
         mods.iter().map(|m| m.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())).collect();
     let mut changes: BTreeMap<String, Change> = BTreeMap::new();
-    let mut b = Build { cpk: Cpk::open(path)?, names: &names, report: Report::default() };
+    let mut b = Build { cpk: Cpk::open(path)?, names: &names, report: Report::default(), wanted: BTreeSet::new() };
+    let mut pictures = Vec::new();
     for (owner, dir) in mods.iter().enumerate().rev() {
         let (whole, loose): (Vec<_>, Vec<_>) =
             files(dir)?.into_iter().partition(|(n, _)| matches!(extension(n).as_str(), "AMB" | "CSB" | "CPK"));
@@ -481,21 +541,52 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
         for (name, file) in whole {
             let kind = extension(&name);
             match unpack(&file, &kind) {
-                Some(inside) => changes.extend(inside.into_iter().map(|(n, data)| {
-                    let path = format!("{name}/{n}");
-                    (key(&path), Change { owner, path, source: Source::Bytes(data) })
-                })),
-                None => b.skip(&Change { owner, path: name, source: Source::Bytes(vec![]) }, Why::Format),
+                Some(inside) => {
+                    let folder = |n: &str| n.rsplit_once('/').map_or(String::new(), |(f, _)| f.to_string());
+                    let mut beside: BTreeMap<String, usize> = BTreeMap::new();
+                    let places: Vec<usize> = inside.iter().map(|(n, _)| {
+                        let c = beside.entry(folder(n)).or_default();
+                        *c += 1;
+                        *c - 1
+                    }).collect();
+                    changes.extend(inside.into_iter().zip(places).map(|((n, data), at)| {
+                        let place = Some((at, beside[&folder(&n)]));
+                        let path = format!("{name}/{n}");
+                        (key(&path), Change { owner, path, source: Source::Bytes(data), place })
+                    }));
+                }
+                None => b.skip(&Change { owner, path: name, source: Source::Bytes(vec![]), place: None }, Why::Format),
             }
         }
+        let mut shaders = false;
+        let picture = |n: &str| matches!(extension(n).as_str(), "PNG" | "JPG" | "JPEG");
         for (name, file) in loose {
+            // More than a thousand, and all for the same reason.
+            if matches!(extension(&name).as_str(), "VSH" | "PSH") {
+                if !std::mem::replace(&mut shaders, true) {
+                    let folder = name.rsplit_once('/').map_or("", |(f, _)| f);
+                    b.skip(&Change { owner, path: format!("{folder}/*.vsh, *.psh"), source: Source::Bytes(vec![]), place: None }, Why::PcOnly);
+                }
+                continue;
+            }
             // Notes and pictures for the reader, and what the unpacking tools leave.
             let leave = matches!(extension(&name).as_str(), "INI" | "TXT" | "MD" | "PNG" | "JPG" | "JPEG" | "GIF" | "URL" | "DB" | "SHA" | "XML" | "HTML");
-            if !leave && !name.rsplit('/').next().unwrap_or("").starts_with('.') {
-                changes.insert(key(&name), Change { owner, path: name, source: Source::File(file) });
+            if picture(&name) {
+                // A texture if a model asks for it by this name.
+                pictures.push((key(&name), Change { owner, path: name, source: Source::File(file), place: None }));
+            } else if !leave && !name.rsplit('/').next().unwrap_or("").starts_with('.') {
+                changes.insert(key(&name), Change { owner, path: name, source: Source::File(file), place: None });
             }
         }
     }
+
+    for (k, c) in &changes {
+        if matches!(extension(k).as_str(), "CNO" | "TXB") {
+            b.wanted.extend(nn::textures(&c.load()?));
+        }
+    }
+
+    changes.extend(pictures.into_iter().filter(|(k, _)| b.wanted.contains(k.rsplit('/').next().unwrap_or(k))));
 
     let entries: BTreeMap<String, usize> = (0..b.cpk.entries.len())
         .filter(|&i| key(&b.cpk.entries[i].path) != SONGS || extension(&b.cpk.entries[i].path) == "CSB")

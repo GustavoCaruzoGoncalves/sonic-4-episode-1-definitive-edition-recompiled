@@ -17,8 +17,12 @@ After a start, the page says how many files of each mod are in use and how many 
 | --- | --- |
 | Textures (`.DDS`: DXT1, DXT3, DXT5, 24 and 32 bits, with or without mip levels, up to 4096 x 4096) | used |
 | Music and sound effects (`Intro.adx`, `Loop.adx`) | used |
-| Whole `.AMB`, `.CSB` and `.CPK` archives of the PC version | their textures and sounds are used |
-| Models and animations (`.ZNO`, `.ZNM`, `.ZNV`), their texture lists, effects, shaders | left out: the PlayStation 3 stores them differently |
+| Models and animations (`.ZNO`, `.ZNM`, `.ZNV`) and effects (`.AME`) | converted to the console's format and used |
+| Sprite layouts (`.AMA`) | converted when they have as many sprites as the game's own |
+| New textures that a model or a texture list of the mod names | added |
+| Pictures (`.PNG`, `.JPG`) that a model names, or with the name of a `.DDS` | converted and used |
+| Whole `.AMB`, `.CSB` and `.CPK` archives of the PC version | everything above that is in them is used |
+| Shaders (`.VSH`, `.PSH`) | left out: they are programs for Direct3D. The model shows with the game's own shaders |
 | `.dll`, `.exe` and patches of the PC program | left out |
 | Files with a name that this version of the game does not have | left out |
 
@@ -28,7 +32,8 @@ but shows as 2x; the page says how many. The first start after a change takes lo
 Larger textures also need more RAM. On a phone with 4 GB it gets tight: Android closes other apps, and the picture can stutter for a moment while a
 stage loads. If the game is closed by the system, turn that mod off or use one with smaller textures.
 
-A mod that replaces a model together with its textures can look wrong, because the new textures are then on the old model.
+The PC version takes the models of an archive by their place, not by name. A whole archive of a mod with as many files as the game's own is
+therefore read in the same way: some mods have Super Sonic's model in the place of Sonic's.
 
 ## The format
 
@@ -46,8 +51,9 @@ Only standard ADX is taken: 4 bits, one or two channels, up to 48000 Hz, not enc
 ## How it works
 
 1. `launcher/src/mods.rs` unpacks the ZIP, keeps the list and gives the folders that are on.
-2. `l10n/src/mods.rs` finds the file of the game that each file of a mod belongs to, and makes the new archives: `amb.rs` for textures, `utf.rs` for
-   the sound banks. The number of samples, channels and the rate in the bank follow the new sound.
+2. `l10n/src/mods.rs` finds the file of the game that each file of a mod belongs to, and makes the new archives: `amb.rs` for textures and models, `utf.rs` for
+   the sound banks. `nn.rs` converts models, animations and effects: both versions use Sega's NN library, with another byte order and, for materials
+   and vertices, the constants of Direct3D on one side and of the RSX on the other. The number of samples, channels and the rate in the bank follow the new sound.
 3. `l10n/src/overlay.rs` writes them after the end of `data.cpk` in the patch file of the language. The songs are in an archive inside that one;
    only its table and the new songs are written, not the other 100 MB.
 4. The runtime lays the patch over `data.cpk` while the game reads it (`s4_l10n_overlay.h`).

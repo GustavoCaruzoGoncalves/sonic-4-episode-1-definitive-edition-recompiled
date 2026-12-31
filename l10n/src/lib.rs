@@ -11,6 +11,7 @@ pub mod dds;
 pub mod glyphs;
 mod layla;
 pub mod mods;
+pub mod nn;
 pub mod overlay;
 pub mod raster;
 pub mod style;

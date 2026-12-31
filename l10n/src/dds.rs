@@ -136,6 +136,21 @@ pub fn fit(d: Vec<u8>, most: usize) -> Vec<u8> {
     if all.len() <= most || mips == 1 { all } else { compressed(&img, 1) }
 }
 
+/// A PNG or JPEG as a texture.
+pub fn from_picture(d: &[u8]) -> Option<Vec<u8>> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(d)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    (limits.max_image_width, limits.max_image_height) = (Some(8192), Some(8192));
+    reader.limits(limits);
+    let p = reader.decode().ok()?.into_rgba8();
+    let mut img = Image::new(p.width() as usize, p.height() as usize);
+    img.px.iter_mut().zip(p.pixels()).for_each(|(o, c)| *o = c.0);
+    while img.w.max(img.h) > 4096 {
+        img = half(&img);
+    }
+    Some(compressed(&img, 1))
+}
+
 /// The largest picture of a file that passed `playable`, whatever its format.
 fn pixels(d: &[u8], w: usize, h: usize) -> Option<Image> {
     let mut out = Image::new(w, h);

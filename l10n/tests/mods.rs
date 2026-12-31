@@ -62,6 +62,29 @@ fn put(p: PathBuf, b: &[u8]) {
     std::fs::write(p, b).unwrap();
 }
 
+/// Files at the end of an archive, and of one inside another, leave the rest as it was.
+#[test]
+fn archives_take_more_files() {
+    let Some(path) = cpk() else { return };
+    let mut cpk = Cpk::open(&path).unwrap();
+    for name in ["G_COM/PLY/SON_TEX.AMB", "G_COM/CPIT/CPIT_MAIN.AMB"] {
+        let i = cpk.find(name).unwrap();
+        let b = cpk.read(i).unwrap();
+        let old = amb::walk(&b).unwrap();
+        let inside = old[0].name.rsplit_once('/').map_or("", |(f, _)| f).to_string();
+        let more = [(inside.clone(), vec![("ONE.DDS".to_string(), vec![1; 100]), ("TWO.DDS".to_string(), vec![2; 33])])].into();
+        let new = amb::extend(&b, &Default::default(), &more).unwrap();
+        let list = amb::walk(&new).unwrap();
+        assert_eq!(list.len(), old.len() + 2);
+        let get = |n: &str| list.iter().find(|e| e.name == n).map(|e| &new[e.start..e.start + e.len]).unwrap();
+        for e in &old {
+            assert!(get(&e.name) == &b[e.start..e.start + e.len], "{}", e.name);
+        }
+        let at = |n: &str| if inside.is_empty() { n.to_string() } else { format!("{inside}/{n}") };
+        assert_eq!((get(&at("ONE.DDS")), get(&at("TWO.DDS"))), (&[1; 100][..], &[2; 33][..]));
+    }
+}
+
 /// A PC mod with a texture, a jingle, a song and things the console cannot use.
 #[test]
 fn a_mod_changes_the_game() {
@@ -81,6 +104,8 @@ fn a_mod_changes_the_game() {
     put(a.join("G_COM/PLY/SON_TEX.AMB").join(&second), b"broken");
     put(a.join("G_COM/PLY/SON_MDL.AMB/SONIC.ZNO"), b"NZIF");
     put(a.join("G_COM/PLY/SON_TEX.AMB/NOT_THERE.DDS"), &one);
+    put(a.join("NNSTDSHADER/SHADER.AMB/1.VSH"), b"shader");
+    put(a.join("NNSTDSHADER/SHADER.AMB/2.PSH"), b"shader");
     let mut two = one.clone();
     two[at] ^= 2;
     put(b.join("Mod.ini"), b"");
@@ -106,7 +131,7 @@ fn a_mod_changes_the_game() {
     // The texture of A lost to the one of B, so only what A alone has is told of it.
     assert_eq!((report.used.get("Mod A"), report.used["Mod B"]), (None, 4));
     let why = |m: &str| report.skipped[m].iter().map(|(_, w)| *w).collect::<Vec<_>>();
-    assert!(why("Mod A").len() == 3 && why("Mod A").contains(&mods::Why::PcOnly) && why("Mod A").contains(&mods::Why::Format));
+    assert!(why("Mod A").len() == 4 && why("Mod A").contains(&mods::Why::PcOnly) && why("Mod A").contains(&mods::Why::Format));
     assert_eq!(why("Mod B"), [mods::Why::Format]);
     let new = |n: &str| extras.files.iter().find(|f| f.0 == n).map(|f| match &f.1 { Content::Bytes(b) => b.clone(), _ => panic!() }).unwrap();
     assert_eq!(leaf(&new("G_COM/PLY/SON_TEX.AMB"), 0).1, two);

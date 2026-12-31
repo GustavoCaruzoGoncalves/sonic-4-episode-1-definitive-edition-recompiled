@@ -3490,6 +3490,7 @@ name = "sonic4-l10n"
 version = "0.1.0"
 dependencies = [
  "ab_glyph_rasterizer",
+ "image",
  "serde_json",
  "ttf-parser",
 ]

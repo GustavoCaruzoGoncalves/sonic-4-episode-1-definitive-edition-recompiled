@@ -58,16 +58,69 @@ fn level_as(b: &[u8], at: usize, len: usize, pre: &str, depth: u32, out: &mut Ve
 
 /// The archive with other data in some of its leaves, numbered as `walk` gives them.
 pub fn replace(b: &[u8], new: &BTreeMap<usize, Vec<u8>>) -> Result<Vec<u8>, String> {
-    rebuild(b, new, &mut 0).ok_or_else(|| "damaged AMB archive".into())
+    extend(b, new, &BTreeMap::new())
 }
 
-fn rebuild(a: &[u8], new: &BTreeMap<usize, Vec<u8>>, next: &mut usize) -> Option<Vec<u8>> {
+/// The same with more files at the end of the archives inside, by the path of the
+/// archive as in `walk` ("" for the outer one).
+pub fn extend(b: &[u8], new: &BTreeMap<usize, Vec<u8>>, more: &BTreeMap<String, Files>) -> Result<Vec<u8>, String> {
+    rebuild(b, new, more, "", &mut 0).ok_or_else(|| "damaged AMB archive".into())
+}
+
+/// Names and contents.
+pub type Files = Vec<(String, Vec<u8>)>;
+
+/// The archive with room in its lists for more files, which are still empty.
+fn grow(a: &[u8], more: &Files) -> Option<Vec<u8>> {
+    let (n, table, first, names) = (be(a, 0x10)?, be(a, 0x14)?, be(a, 0x18)?, be(a, 0x1c)?);
+    if names < first || first < table + 16 * n || more.iter().any(|(name, _)| name.len() > 31) {
+        return None;
+    }
+    let room = 32 * (16 * more.len()).div_ceil(32);
+    let mut out = a.get(..table + 16 * n)?.to_vec();
+    for _ in more {
+        out.extend([0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0]);
+    }
+    out.resize(first + room, 0);
+    out.extend_from_slice(a.get(first..names + 32 * n)?);
+    for (name, _) in more {
+        out.extend_from_slice(name.as_bytes());
+        out.resize(out.len().div_ceil(32) * 32 + if name.is_empty() { 32 } else { 0 }, 0);
+    }
+    let mut put = |at: usize, v: usize| out[at..at + 4].copy_from_slice(&(v as u32).to_be_bytes());
+    put(0x10, n + more.len());
+    put(0x18, first + room);
+    put(0x1c, names + room);
+    for i in 0..n {
+        let at = be(a, table + 16 * i)?;
+        if at >= first {
+            put(table + 16 * i, at + room);
+        }
+    }
+    Some(out)
+}
+
+fn rebuild(a: &[u8], new: &BTreeMap<usize, Vec<u8>>, more: &BTreeMap<String, Files>, pre: &str, next: &mut usize) -> Option<Vec<u8>> {
+    let old = be(a, 0x10)?;
+    let added = more.get(pre.trim_end_matches('/'));
+    let grown = match added {
+        Some(m) => Some(grow(a, m)?),
+        None => None,
+    };
+    let a = grown.as_deref().unwrap_or(a);
     let (n, table, names) = (be(a, 0x10)?, be(a, 0x14)?, be(a, 0x1c)?);
     let items = (0..n).map(|i| {
         let (o, l) = (be(a, table + 16 * i)?, be(a, table + 16 * i + 4)?);
+        if i >= old {
+            // After all others.
+            return Some((usize::MAX, added?.get(i - old)?.1.clone()));
+        }
         let body = a.get(o..o.checked_add(l)?)?;
         if body.starts_with(b"#AMB") {
-            return Some((o, rebuild(body, new, next)?));
+            let raw = if names == 0 { &[][..] } else { a.get(names + 32 * i..names + 32 * i + 32)? };
+            let name: String = raw.iter().take_while(|c| **c != 0).map(|&c| c as char).collect();
+            let name = if names == 0 { i.to_string() } else { name };
+            return Some((o, rebuild(body, new, more, &format!("{pre}{name}/"), next)?));
         }
         *next += 1;
         Some((o, new.get(&(*next - 1)).cloned().unwrap_or_else(|| body.to_vec())))
@@ -77,7 +130,7 @@ fn rebuild(a: &[u8], new: &BTreeMap<usize, Vec<u8>>, next: &mut usize) -> Option
     // Empty ones may have no place at all and keep what the table says.
     let mut order: Vec<usize> = (0..n).filter(|&i| !items[i].1.is_empty()).collect();
     order.sort_by_key(|&i| items[i].0);
-    let first = order.first().map_or(a.len(), |&i| items[i].0).max(table + 16 * n);
+    let first = order.first().map_or(a.len(), |&i| items[i].0.min(a.len())).max(table + 16 * n);
     let mut out = a.get(..first)?.to_vec();
     let put = |out: &mut Vec<u8>, at: usize, v: usize| out.get_mut(at..at + 4).map(|s| s.copy_from_slice(&(v as u32).to_be_bytes()));
     for i in order {
