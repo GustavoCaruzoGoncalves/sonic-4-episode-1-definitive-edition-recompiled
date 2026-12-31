@@ -2832,6 +2832,9 @@ static int vk_create_swapchain(void)
  * with the window procedure, which sets it.) */
 #ifndef _WIN32
 static int s_vk_resized;
+#ifndef _WIN32
+static int s_vk_new_window;     /* Android gave the app another window: the surface of the old one is of no use */
+#endif
 #endif
 
 /* Minimized, or no drawable area: nothing can be presented, and a swapchain cannot be created for it. */
@@ -2867,16 +2870,37 @@ static int vk_rebind_surface(void)
 static void vk_swapchain_lost(void)
 {
     if (vk_window_hidden()) { s_vk_resized = 1; return; }   /* recreated once it is shown again */
+#ifndef _WIN32
+    if (!s_vk.surface || s_vk_new_window) {     /* also after a rebind that found no window yet */
+        s_vk_new_window = 0;
+        s_vk_resized = vk_rebind_surface() != 0;
+        return;
+    }
+#endif
     vk_device_idle();
     const int r = vk_create_swapchain();
     s_vk_resized = r > 0;     /* the surface is 0x0 before SDL reports the window minimized */
     if (r < 0) {
 #ifndef _WIN32
         const int again = vk_rebind_surface();
+#ifdef __ANDROID__
+        s_vk_resized = again != 0;      /* the window comes back with the app: never go on without one */
+        return;
+#else
         if (again >= 0) { s_vk_resized = again > 0; return; }
+#endif
 #endif
         vk_window_drop("the swapchain could not be recreated");
     }
+}
+
+/* Whether a frame can be shown now. Without a swapchain it is tried again for every frame: after the app was in
+ * the background the surface can be gone before there is a new window for another one. */
+static int vk_window_ready(void)
+{
+    if (!s_vk.windowed || vk_window_hidden()) return 0;
+    if (s_vk_resized || !s_vk.swapchain) vk_swapchain_lost();
+    return s_vk.windowed && s_vk.swapchain && !s_vk_resized;
 }
 
 /* Where the frame goes in the swapchain image: the largest rectangle of the frame's aspect ratio, centred. The rest
@@ -3068,12 +3092,7 @@ static void vk_pipe_cache_save(void);
 static void vk_present_window(void)
 {
     vk_ap_wait();   /* the swapchain is this thread's again */
-    if (!s_vk.windowed || !s_vk.swapchain) return;
-    if (vk_window_hidden()) return;
-    if (s_vk_resized) {
-        vk_swapchain_lost();
-        if (!s_vk.windowed || s_vk_resized) return;
-    }
+    if (!vk_window_ready()) return;
 
     u32 idx = 0;
     const double t_acq = vk_now_seconds();
@@ -3376,11 +3395,7 @@ static void vk_present_direct_end(VkCommandBuffer cb)
     const double t_collect = s_vk.fps_on ? vk_now_seconds() : 0.0;
     vk_ap_collect();
     if (s_vk.fps_on) s_dp_s[1] += vk_now_seconds() - t_collect;
-    int window = s_vk.windowed && s_vk.swapchain && !vk_window_hidden();
-    if (window && s_vk_resized) {
-        vk_swapchain_lost();
-        window = s_vk.windowed && s_vk.swapchain && !s_vk_resized;
-    }
+    int window = vk_window_ready();
     VkSemaphore acquire = VK_NULL_HANDLE;
     int held = 0;
     if (window && s_ap.acquired) {       /* the present thread acquired one already */
@@ -4933,11 +4948,7 @@ static int vk_pt_show(void* user, uint32_t slot, rsx_present_show_timing* timing
         s_vpt.show_busy[k] = 0;
     }
     u32 idx = 0;
-    int window = s_vk.windowed && s_vk.swapchain && !vk_window_hidden();
-    if (window && s_vk_resized) {
-        vk_swapchain_lost();
-        window = s_vk.windowed && s_vk.swapchain && !s_vk_resized;
-    }
+    int window = vk_window_ready();
     if (window) {
         VkResult r;
         for (;;) {
@@ -9555,8 +9566,12 @@ int rsx_vulkan_backend_pump_messages(void)
         else if (online_text_sdl_event(&e)) continue;
         else if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_ESCAPE) quit = 1;
         else if (e.type == SDL_KEYDOWN && perf_overlay_sdl_event(&e)) continue;
-        else if (e.type == SDL_APP_DIDENTERFOREGROUND || e.type == SDL_APP_DIDENTERBACKGROUND)
+        else if (e.type == SDL_APP_DIDENTERFOREGROUND || e.type == SDL_APP_DIDENTERBACKGROUND) {
+#ifdef __ANDROID__
+            if (e.type == SDL_APP_DIDENTERFOREGROUND) s_vk_new_window = 1;
+#endif
             s_vk_resized = 1;
+        }
         else if (e.type == SDL_KEYDOWN && !e.key.repeat && s_vk.window &&
                  (e.key.keysym.sym == SDLK_F11 ||
                   (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT)))) {

@@ -12,6 +12,11 @@
 - **RecompLauncher**: a Mods tab, more settings (anti-aliasing, gameplay options), clear messages when the game cannot start, and reports of the
   game's trophies for Recomp Achievements. See [docs/RECOMPLAUNCHER.md](docs/RECOMPLAUNCHER.md).
 
+### Fixed
+
+- **Android: black picture after leaving the game and coming back**, with only the touch buttons left. The game gave up when the system had not
+  given it a new window yet; now it tries again until it has one.
+
 ## 1.1.2
 
 ### Fixed
