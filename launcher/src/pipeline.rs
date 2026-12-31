@@ -72,6 +72,8 @@ pub struct PipelineProgress {
     pub detail: String,
     pub log_lines: Vec<String>,
     pub error: Option<String>,
+    /// The stage that ended with `error`.
+    pub failed_at: Option<PipelineStage>,
     pub result: Option<InstalledGameRecord>,
     pub running: bool,
 }
@@ -84,6 +86,7 @@ impl Default for PipelineProgress {
             detail: String::new(),
             log_lines: Vec::new(),
             error: None,
+            failed_at: None,
             result: None,
             running: false,
         }
@@ -108,6 +111,7 @@ pub fn start_preparation_async(req: PipelineRequest, logger: AppLogger) -> Pipel
         detail: crate::i18n::t("pipeline.start"),
         log_lines: Vec::new(),
         error: None,
+        failed_at: None,
         result: None,
         running: true,
     }));
@@ -137,6 +141,7 @@ pub fn start_preparation_async(req: PipelineRequest, logger: AppLogger) -> Pipel
                     );
                 }
                 if let Ok(mut s) = state_bg.lock() {
+                    s.failed_at = Some(s.stage);
                     s.stage = if was_cancelled {
                         PipelineStage::Cancelled
                     } else {

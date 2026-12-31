@@ -8,7 +8,7 @@ use crate::config::LauncherConfig;
 use crate::game_format::zip_import;
 use crate::logging::AppLogger;
 use crate::paths::{AppPaths, DiscoveredToolchain};
-use crate::pipeline::{self, PipelineInput, PipelineRequest};
+use crate::pipeline::{self, PipelineInput, PipelineRequest, PipelineStage};
 use crate::runtime::RuntimeController;
 use std::fs;
 use std::io::{self, Write};
@@ -212,6 +212,7 @@ fn run_pipeline_with_progress(
         return 4;
     }
 
+    let zip = matches!(req.input, PipelineInput::ZipArchive(_));
     let handle = pipeline::start_preparation_async(req, logger.clone());
     let mut last = String::new();
     loop {
@@ -223,6 +224,10 @@ fn run_pipeline_with_progress(
             }
             if !snap.running {
                 if let Some(err) = snap.error {
+                    if let Some(input) = snap.failed_at.and_then(|at| wrong_input(at, zip)) {
+                        println!("wrong-input {input} {}", err.replace(['\n', '\r'], " "));
+                        return 3;
+                    }
                     eprintln!("{err}");
                     return 5;
                 }
@@ -251,6 +256,15 @@ fn run_pipeline_with_progress(
             }
         }
         thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// The input to ask for again when the preparation ends at `stage`. A ZIP holds both files.
+fn wrong_input(stage: PipelineStage, zip: bool) -> Option<&'static str> {
+    match stage {
+        PipelineStage::InputValidation | PipelineStage::GameIdentification => Some("game"),
+        PipelineStage::LicenseValidation => Some(if zip { "game" } else { "rap" }),
+        _ => None,
     }
 }
 
@@ -534,6 +548,14 @@ mod tests {
         assert_eq!(flag_value(&args, "--game").as_deref(), Some("/tmp/game.pkg"));
         assert_eq!(flag_value(&args, "--rap").as_deref(), Some("/tmp/game.rap"));
         assert!(flag_value(&args, "--data").is_none());
+    }
+
+    #[test]
+    fn a_wrong_file_is_asked_for_again() {
+        assert_eq!(wrong_input(PipelineStage::InputValidation, false), Some("game"));
+        assert_eq!(wrong_input(PipelineStage::LicenseValidation, false), Some("rap"));
+        assert_eq!(wrong_input(PipelineStage::LicenseValidation, true), Some("game"));
+        assert_eq!(wrong_input(PipelineStage::ExtractingOrStaging, false), None);
     }
 
     #[test]
