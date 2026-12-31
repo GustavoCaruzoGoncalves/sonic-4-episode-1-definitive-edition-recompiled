@@ -6,7 +6,7 @@
 use crate::catalog::{default_title, GameInstallStatus};
 use crate::config::LauncherConfig;
 use crate::game_format::zip_import;
-use crate::logging::AppLogger;
+use crate::logging::{AppLogger, LogCategory};
 use crate::paths::{AppPaths, DiscoveredToolchain};
 use crate::pipeline::{self, PipelineInput, PipelineRequest, PipelineStage};
 use crate::runtime::RuntimeController;
@@ -282,7 +282,7 @@ fn run_play(args: &[String]) -> i32 {
     let paths = AppPaths::new(data);
     let _ = paths.ensure_base_dirs();
     let logger = AppLogger::new(paths.launcher_logs_dir());
-    let (config, _) = LauncherConfig::load_or_default(&paths.config_file());
+    let (mut config, _) = LauncherConfig::load_or_default(&paths.config_file());
     let title = default_title().title_id;
     let Some(record) = config.installed_games.get(title).cloned().or_else(|| {
         recover_record(&paths)
@@ -295,6 +295,10 @@ fn run_play(args: &[String]) -> i32 {
         return EXIT_NOT_READY;
     }
 
+    // A record recovered from the manifest is not in the configuration yet.
+    config.selected_title_id = title.to_string();
+    config.installed_games.insert(title.to_string(), record.clone());
+
     // The messages above stay in English for the host. The game's trophy text
     // follows the saved preference, then the system language, as in the GUI.
     match config.language.as_deref() {
@@ -304,11 +308,22 @@ fn run_play(args: &[String]) -> i32 {
     let runtime = RuntimeController::new();
     let hardware = crate::hardware::HardwareReport::detect();
     let device = crate::device::Device::detect(&hardware, &config.global_graphics.vulkan_device_override);
-    let measured = crate::auto_graphics::Store::load(&paths, device);
+    let mut measured = crate::auto_graphics::Store::load(&paths, device);
     crate::game_menu::prepare(&paths, &config, &hardware, &runtime, &measured, &logger);
     crate::mods::accept_new(&paths.data_root);
+    let toolchain = DiscoveredToolchain::discover();
+    let mut online = crate::online::Online::new(&paths);
+    online.find_game(&config, &paths);
+    online.game_starting();
+    if let Err(e) = online.describe_to_game(&config, &paths) {
+        logger.warn(LogCategory::Launcher, format!("online: no accounts in the game: {e}"));
+    }
+    let mut variables = crate::auto_graphics::play_variables(&config.global_graphics, &measured.device, &paths);
+    variables.extend(online.game_variables(toolchain.promoted_runtime_exe.as_deref()));
+    runtime.set_extra(variables);
     let mut achievements = config.achievements.clone();
-    achievements.notifications &= !crate::recomp_channel::game_starts(&record, &config, None);
+    let user_data = online.game.as_ref().map(|g| g.user_data.clone());
+    achievements.notifications &= !crate::recomp_channel::game_starts(&record, &config, user_data);
     if let Err(err) = runtime.launch_game(
         &record,
         &config.global_graphics,
@@ -317,15 +332,17 @@ fn run_play(args: &[String]) -> i32 {
         &config.linux_overlay,
         &achievements,
         &paths,
-        &DiscoveredToolchain::discover(),
+        &toolchain,
         &logger,
     ) {
         eprintln!("{err}");
         return EXIT_NOT_STARTED;
     }
+    measured.play_started(&paths);
 
     loop {
         if !runtime.is_running() {
+            measured.tick(&mut config.global_graphics, &paths, false);
             let code = runtime
                 .current_session()
                 .and_then(|s| s.exit_code)

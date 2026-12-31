@@ -13,7 +13,7 @@ and what still depends on a published release or on store approval.
 |---|---|
 | Easy Setup | The player picks the EU PSN `.pkg` plus `.rap`, or a ZIP that contains both. No `.keys` file is requested. |
 | Setup step | `Sonic4RecompLauncher --recomplauncher-prepare` decrypts and prepares the copy with no window, printing `progress` lines. |
-| Play | `--recomplauncher-play` starts the prepared game and waits until it exits. Skip Easy Setup still opens the existing graphical launcher. |
+| Play | `--recomplauncher-play` starts the prepared game and waits until it exits. It starts with the automatic graphics and the player's online account, as from the graphical launcher. Skip Easy Setup still opens the existing graphical launcher. |
 | Settings | RecompLauncher edits `{data}/Config/launcher_config.toml` for display, backend, resolution, V-Sync, anti-aliasing, audio and the gameplay options. |
 | Save backups | PC saves live under `{data}/Games/NPEB00153/Prepared/state/dev_hdd0/home/00000001/savedata`. Android uses the official save door for the private save folder. |
 | Player copy check | `check.ids` is `NPEB00153`. RecompLauncher reads that title ID from the PKG content ID. The prepare step also validates the PKG and RAP locally. |
