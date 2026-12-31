@@ -57,6 +57,10 @@ They were read, and compiled outside of the repository to check the reference; n
 In the third row the reference gets the controls and what the ground did. It takes a speed from the game only where something that is not Mania's
 gave one: a spring, the homing attack, a Drop Dash, a respawn.
 
+Not proved yet: that every act can be finished. A test player that only runs, jumps and looks for a way, restarted from the furthest place it
+stood, got through most of Splash Hill Act 1 (x = 14,343) and long parts of two other acts. It never reached a goal, and in the acts where it was
+tried it got stuck with the original physics as well.
+
 ## Known differences from Sonic Mania
 
 - **Ground, walls and ceilings** are found by this game's collision, with its own sensors. When he loses the ground, or bumps his head, is its decision.
