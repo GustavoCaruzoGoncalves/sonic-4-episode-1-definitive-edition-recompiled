@@ -48,8 +48,8 @@ the mine cart, scripted walks, and the camera. After a spring he steers as in Ma
 |---|---|---|
 | `reference.py` with the functions of Sonic Mania itself, random states (`check_sources.py`) | 1,000,000 | 0 |
 | `classic_rules.h` with `reference.py`, random states (`test_reference.py`) | 200,000 | 0 |
-| The real game with `reference.py` running free beside it (`play_physics.py`) | @BATTERY@ | @BATTERYBAD@ |
-| The option off with the game before this change, five acts, the whole state of the player | @OFF@ | @OFFBAD@ |
+| The real game with `reference.py` running free beside it (`play_physics.py`) | 30,222 | 0 |
+| The option off with the game before this change, five acts, the whole state of the player | 10,633 | 0 |
 
 Sources: the decompilations of Sonic Mania and of its engine, `Rubberduckycooly/Sonic-Mania-Decompilation` and `RSDKModding/RSDKv5-Decompilation`.
 They were read, and compiled outside of the repository to check the reference; none of their code is here.
@@ -66,6 +66,8 @@ gave one: a spring, the homing attack, a Drop Dash, a respawn.
 - Getting up from a crouch takes as long as this game's animation.
 - **Drop Dash and Peel Out** keep their own launch speeds. The Drop Dash uses Mania's numbers, but never slows him down: Mania would bring a landing above
   12 back to 12.
+- The Peel Out needs him to stand still. With these rules he may still be sliding down a slope where this game would have stopped him; the button then
+  makes him jump.
 - The homing attack does not exist in Mania and stays as it is.
 
 ## Results

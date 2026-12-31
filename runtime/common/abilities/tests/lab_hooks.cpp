@@ -70,7 +70,7 @@ void load()
 }
 
 float camera(uint32_t at);
-struct { unsigned seed, mask; int until, seen, lap; double far; } g_bot;
+struct { unsigned seed, mask, way; int until, seen, lap, turn; double far; } g_bot;
 float f32(uint32_t a) { uint32_t v = vm_read32(a); float f; memcpy(&f, &v, 4); return f; }
 
 float camera(uint32_t at)               /* where the picture looks */
@@ -178,9 +178,13 @@ void bot(uint32_t p)
         const int n = g_bot.lap--;
         if (n > 12) next(LEFT, 20 + (int)random(60));
         else if (n > 1) next(n & 1 ? DOWN | JUMP : DOWN, n == 12 ? 30 : 4);
-        else next(RIGHT, 50);
-    } else if (stuck > 200 && random(3) == 0) { g_bot.lap = 13; next(0, 5); }
-    else if (stuck > 30 || random(6) == 0) {
+        else next(RIGHT, 60 + (int)random(180));
+    } else if (stuck > 300) {                       /* the way on may be back and up: looks for it */
+        if (g_step >= g_bot.turn) { g_bot.way = random(5) < 3 ? RIGHT : LEFT; g_bot.turn = g_step + 40 + (int)random(200); }
+        if (g_bot.mask & JUMP) next(g_bot.way, 3 + (int)random(12));
+        else next(g_bot.way | (random(4) ? JUMP : 0), 8 + (int)random(24));
+    } else if (stuck > 120 && random(3) == 0) { g_bot.lap = 13; next(0, 5); }
+    else if (stuck > 30 ? random(3) : random(30) == 0) {
         if (g_bot.mask & JUMP) next(RIGHT, 4 + (int)random(30));
         else next(RIGHT | JUMP, 6 + (int)random(24));
     } else next(RIGHT, 15);
