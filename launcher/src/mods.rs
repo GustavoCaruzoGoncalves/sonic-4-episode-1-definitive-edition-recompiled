@@ -181,8 +181,14 @@ fn roots(names: &[String]) -> BTreeSet<String> {
     if !folders.is_empty() {
         return folders;
     }
+    // Textures for the WiiWare version, in as many folders as whoever made them liked.
+    let textures: Vec<String> = names.iter().filter(|n| sonic4_l10n::wii::is_texture(n)).map(|n| of(n)).collect();
+    if let Some(first) = textures.first() {
+        let common = |a: &str, b: &str| a.split_inclusive('/').zip(b.split_inclusive('/')).take_while(|(x, y)| x == y).map(|(x, _)| x).collect::<String>();
+        return [textures.iter().fold(first.clone(), |a, b| common(&a, b))].into();
+    }
     // Only a patch for the program of the PC version: what is known of those works.
-    names.iter().filter(|n| n.to_ascii_lowercase().ends_with(".ips")).map(|n| of(n)).collect()
+    names.iter().filter(|n| [".ips", ".jvd"].iter().any(|x| n.to_ascii_lowercase().ends_with(x))).map(|n| of(n)).collect()
 }
 
 /// Unpacks the mods of a ZIP, RAR or 7-Zip file and gives their folders. One of the same
@@ -236,6 +242,7 @@ fn unpack(source: impl Read + Seek, file_name: &str, staging: &Path, inner: bool
             let name = files.iter().find(|(j, _)| j == i).map_or("", |(_, n)| n.rsplit('/').next().unwrap_or(n));
             let part = staging.join(format!(".{i}.d"));
             let f = fs::File::open(path).map_err(|e| format!("{name}: {e}"))?;
+            let name = if name.split('.').next().is_some_and(is_wii_id) { file_name } else { name };
             match unpack(std::io::BufReader::new(f), name, &part, false) {
                 Ok(new) => {
                     for own in new {
@@ -252,7 +259,8 @@ fn unpack(source: impl Read + Seek, file_name: &str, staging: &Path, inner: bool
     }
     let mut to = BTreeMap::new();
     for root in &roots {
-        let own = root.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        // The emulator's name for the WiiWare version says nothing.
+        let own = root.split('/').rfind(|p| !p.is_empty() && !is_wii_id(p)).unwrap_or("");
         let name = free_name(tidy(if own.is_empty() { &stem } else { own }), &made);
         let dir = staging.join(&name);
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -271,6 +279,10 @@ fn unpack(source: impl Read + Seek, file_name: &str, staging: &Path, inner: bool
     }
     archive.unpack(&to)?;
     Ok(made)
+}
+
+fn is_wii_id(name: &str) -> bool {
+    name.len() <= 6 && name.get(..3).is_some_and(|n| n.eq_ignore_ascii_case("WSN"))
 }
 
 fn free_name(mut name: String, taken: &[String]) -> String {

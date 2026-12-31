@@ -76,6 +76,8 @@ pub struct LauncherApp {
     pub suggestions: suggestions::Suggestions,
     /// Frames left before the game asked for starts, so that the screen says so first.
     pub launch_in: u8,
+    /// Set by the thread that prepares the mods for the game asked for.
+    pub preparing: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     #[cfg(not(switch))]
     pub auto: crate::auto_graphics::Store,
     pub overlay: crate::perf_overlay::Store,
@@ -213,6 +215,7 @@ impl LauncherApp {
             online,
             suggestions,
             launch_in: 0,
+            preparing: None,
             #[cfg(not(switch))]
             auto,
             overlay,
@@ -320,6 +323,16 @@ impl LauncherApp {
     /// Asks for the game: preparing its texts can take seconds the first time.
     pub fn request_launch(&mut self) {
         self.launch_in = 3;
+        let done = std::sync::Arc::default();
+        let beta = self.config.global_input.gameplay.beta_levels;
+        let ahead = self.selected_game_record().is_some_and(|r| {
+            crate::runtime::prepare_ahead(r, beta, &self.paths, &self.logger, std::sync::Arc::clone(&done))
+        });
+        if ahead {
+            // Where the button says how far it is.
+            self.go_to(NavTab::Home);
+            self.preparing = Some(done);
+        }
     }
 
     fn launch_selected_game(&mut self) {
@@ -695,7 +708,12 @@ impl eframe::App for LauncherApp {
             self.reload_game_artwork(ctx);
         }
 
-        if self.launch_in > 0 {
+        if self.preparing.as_ref().is_some_and(|done| done.load(std::sync::atomic::Ordering::Acquire)) {
+            self.preparing = None;
+        }
+        if self.preparing.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        } else if self.launch_in > 0 {
             self.launch_in -= 1;
             if self.launch_in == 0 {
                 self.launch_selected_game();

@@ -15,9 +15,11 @@ use crate::dds;
 use crate::nn;
 use crate::overlay::{Content, Extras};
 use crate::utf::{Table, Value};
+use crate::wii::Use;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 const SONGS: &str = "SOUND/SONICDL_SNG01";
 
@@ -144,6 +146,8 @@ impl Report {
 enum Source {
     File(PathBuf),
     Bytes(Vec<u8>),
+    /// A picture whose colours go to the one of the game.
+    Colours(PathBuf, &'static [crate::wii::Pair]),
 }
 
 struct Change {
@@ -165,7 +169,7 @@ fn as_is(path: &str) -> Option<&str> {
 impl Change {
     fn load(&self) -> Result<Vec<u8>, String> {
         match &self.source {
-            Source::File(p) => fs::read(p).map_err(|e| format!("{}: {e}", p.display())),
+            Source::File(p) | Source::Colours(p, _) => fs::read(p).map_err(|e| format!("{}: {e}", p.display())),
             Source::Bytes(b) => Ok(b.clone()),
         }
     }
@@ -318,13 +322,41 @@ fn adx(b: &[u8]) -> Option<Adx> {
     (good && real && b.get(audio - 6..audio)? == b"(c)CRI").then_some(a)
 }
 
+/// A mod can take a sound away with an ADX of no samples, which the console's player does not
+/// expect: the shortest silence instead.
+fn silence(mut b: Vec<u8>) -> Vec<u8> {
+    let audio = b.get(2..4).map_or(0, |n| u16::from_be_bytes([n[0], n[1]]) as usize + 4);
+    if b.starts_with(&[0x80, 0]) && b.get(12..16) == Some(&[0; 4]) && b.len() >= audio && (1..=2).contains(&b[7]) {
+        b.truncate(audio);
+        b[15] = 32;
+        b.resize(audio + 18 * b[7] as usize, 0);
+        // What ends the data.
+        b.extend([0x80, 1, 0, 14]);
+        b.extend([0; 14]);
+    }
+    b
+}
+
+/// Files of the mods that are ready and how many there are, for whoever waits for `build`.
+static READY: AtomicUsize = AtomicUsize::new(0);
+static ALL: AtomicUsize = AtomicUsize::new(0);
+
+/// How much of `build` is done, from 0 to 1.
+pub fn progress() -> f32 {
+    READY.load(Relaxed) as f32 / ALL.load(Relaxed).max(1) as f32
+}
+
 /// `dds::fit` for each, on all processors: a mod with hundreds of large pictures would
 /// otherwise take minutes on a phone.
 fn fit_all(list: Vec<(usize, Vec<u8>, usize)>) -> Vec<(usize, Vec<u8>)> {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(list.len());
     let list = std::sync::Mutex::new(list.into_iter());
     let next = || list.lock().ok()?.next();
-    let work = || std::iter::from_fn(next).map(|(at, d, most)| (at, dds::fit(d, most))).collect::<Vec<_>>();
+    let work = || std::iter::from_fn(next).map(|(at, d, most)| {
+        let made = (at, dds::fit(d, most));
+        READY.fetch_add(1, Relaxed);
+        made
+    }).collect::<Vec<_>>();
     std::thread::scope(|s| {
         let others: Vec<_> = (1..threads).filter_map(|_| std::thread::Builder::new().spawn_scoped(s, work).ok()).collect();
         let mut out = work();
@@ -395,6 +427,7 @@ impl Build<'_> {
         let mut large = Vec::new();
         let given: BTreeSet<String> = changes.iter().map(|(want, _)| want.clone()).collect();
         for (want, c) in changes {
+            READY.fetch_add(1, Relaxed);
             let ext = extension(&want);
             let same = leaves.iter().position(|e| key(&e.name) == want);
             let Some(at) = same.or_else(|| by_place(&leaves, &given, &want, c.place)) else {
@@ -416,7 +449,11 @@ impl Build<'_> {
                 continue;
             };
             let before = &old[leaves[at].start..leaves[at].start + leaves[at].len];
-            let data = match if as_is(&c.path).is_some() { Ok(c.load()?) } else { converted(&ext, c.load()?, before) } {
+            let colours = match &c.source {
+                Source::Colours(_, pairs) => Some(crate::wii::colours(before, &c.load()?, pairs).ok_or(Why::Format)),
+                _ => None,
+            };
+            let data = match if let Some(new) = colours { new } else if as_is(&c.path).is_some() { Ok(c.load()?) } else { converted(&ext, c.load()?, before) } {
                 Ok(d) if as_is(&c.path).is_some() => {
                     self.used(&c);
                     self.report.larger |= d.len() > before.len() + before.len() / 8;
@@ -435,6 +472,8 @@ impl Build<'_> {
             let most = (before.len() * ROOM).max(0x1_0000);
             if ext == "DDS" && data.len() > most {
                 *self.report.reduced.entry(self.names[c.owner].clone()).or_default() += 1;
+                // Most of the time goes there.
+                READY.fetch_sub(1, Relaxed);
                 large.push((at, data, most));
             } else if data != before {
                 new.insert(at, data);
@@ -491,7 +530,8 @@ impl Build<'_> {
             let (d, f) = (aax.column("data").ok_or_else(bad)?, aax.column("lpflg").ok_or_else(bad)?);
             let mut mine = false;
             for (flag, c) in list {
-                let new = c.load()?;
+                READY.fetch_add(1, Relaxed);
+                let new = silence(c.load()?);
                 if adx(&new).is_none() {
                     self.skip(&c, Why::Format);
                     continue;
@@ -592,6 +632,16 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
                 }
                 continue;
             }
+            if crate::wii::is_texture(&name) {
+                let to = crate::wii::place(&name);
+                let c = |source| Change { owner, path: name.clone(), source, place: None };
+                match to {
+                    Some(Use::Whole(at)) => drop(changes.insert(key(at), c(Source::File(file)))),
+                    Some(Use::Colours(at, pairs)) => drop(changes.insert(key(at), c(Source::Colours(file, pairs)))),
+                    None => b.skip(&c(Source::Bytes(vec![])), Why::Unknown),
+                }
+                continue;
+            }
             // More than a thousand, and all for the same reason.
             if matches!(extension(&name).as_str(), "VSH" | "PSH") {
                 if !std::mem::replace(&mut shaders, true) {
@@ -629,6 +679,7 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
         .collect();
     let mut by_file: BTreeMap<usize, Vec<(String, Change)>> = BTreeMap::new();
     let mut whole: BTreeMap<usize, Change> = BTreeMap::new();
+    let mut lost = Vec::new();
     for (k, c) in changes {
         if let (Some(_), Some(&e)) = (as_is(&c.path), entries.get(&k)) {
             by_file.entry(e).or_default();
@@ -638,9 +689,30 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
         let home = k.match_indices('/').map(|(i, _)| i).rev().find_map(|i| entries.get(&k[..i]).map(|e| (*e, k[i + 1..].to_string())));
         match home {
             Some((e, inside)) => by_file.entry(e).or_default().push((inside, c)),
-            None => b.skip(&c, missing(&k)),
+            None => lost.push((k, c)),
         }
     }
+    // In another folder than the game has it: the archive with that name, if there is only one.
+    let mut places: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (k, i) in &entries {
+        places.entry(k.rsplit('/').next().unwrap_or(k)).or_default().push(*i);
+    }
+    for (k, c) in lost {
+        let parts: Vec<&str> = k.split('/').collect();
+        let home = (0..parts.len() - 1).find_map(|n| match places.get(parts[n]).map(Vec::as_slice) {
+            Some([one]) => Some((*one, parts[n + 1..].join("/"))),
+            _ => None,
+        });
+        match home {
+            // What is in its right place counts more.
+            Some((e, inside)) if !by_file.get(&e).is_some_and(|l| l.iter().any(|(i, _)| *i == inside)) => {
+                by_file.entry(e).or_default().push((inside, c));
+            }
+            _ => b.skip(&c, missing(&k)),
+        }
+    }
+    READY.store(0, Relaxed);
+    ALL.store(by_file.values().map(Vec::len).sum::<usize>(), Relaxed);
     let mut out = Extras::default();
     for (i, list) in by_file {
         let name = b.cpk.entries[i].path.clone();

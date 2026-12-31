@@ -23,7 +23,9 @@ After a start, the page says how many files of each mod are in use and how many 
 | Pictures (`.PNG`, `.JPG`) that a model names, or with the name of a `.DDS` | converted and used |
 | Whole `.AMB`, `.CSB` and `.CPK` archives of the PC version | everything above that is in them is used |
 | Shaders (`.VSH`, `.PSH`) | left out: they are programs for Direct3D. The model shows with the game's own shaders |
-| `.dll`, `.exe` and patches (`.ips`) of the PC program | left out, except a few known ones that have a replacement here |
+| Changes of the physics: patches (`.ips`) of the PC program and files (`.JVD`) of the [Physics Editor](https://gamebanana.com/tools/25731) | used: both versions have the same 28 numbers for Sonic and for Super Sonic |
+| `.dll`, `.exe` and other patches of the PC program | left out, except a few known ones that have a replacement here |
+| Texture packs for the WiiWare version (`tex1_….png`, as Dolphin takes them) | used, except pictures of screens that only that version has. Its model of the character is another one, so Sonic takes the colours of the body and the shoes, not their drawing |
 | Files with a name that this version of the game does not have | left out |
 
 Textures can be up to twice as wide and high as the game's own. Larger ones are compressed or made smaller when the game starts, so a "4x" pack works

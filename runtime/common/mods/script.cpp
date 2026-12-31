@@ -37,7 +37,12 @@ void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
 #if defined(_WIN32)
 #include <windows.h>
 #elif defined(__SWITCH__)
+/* Both have types of 128 bits with these names. */
+#define u128 nx_u128
+#define s128 nx_s128
 #include <switch.h>
+#undef u128
+#undef s128
 #else
 #include <fcntl.h>
 #include <unistd.h>

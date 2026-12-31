@@ -18,6 +18,7 @@ pub mod raster;
 pub mod style;
 pub mod text;
 pub mod utf;
+pub mod wii;
 
 use std::fs;
 use std::path::{Path, PathBuf};

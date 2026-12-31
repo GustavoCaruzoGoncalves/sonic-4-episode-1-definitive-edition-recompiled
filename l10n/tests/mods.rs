@@ -85,6 +85,42 @@ fn archives_take_more_files() {
     }
 }
 
+/// Files for the console as they are, a folder that the game calls otherwise, and silence.
+#[test]
+fn what_else_a_mod_can_bring() {
+    let Some(path) = cpk() else { return };
+    let dir = std::env::temp_dir().join(format!("s4-mods-more-{}", std::process::id()));
+    let m = dir.join("Mod");
+    let mut c = Cpk::open(&path).unwrap();
+    let mut get = |n: &str| { let i = c.find(n).unwrap(); c.read(i).unwrap() };
+    let tex = get("G_COM/PLY/SON_TEX.AMB");
+    let far = get("G_ZONE1/MAPFAR/ZONE13_MAPFAR.AMB");
+    let list = amb::walk(&tex).unwrap();
+    put(m.join("mod.ini"), b"");
+    // Anything goes there, even what the game could not read.
+    put(m.join("CONSOLE/G_COM/PLY/SON_TEX.AMB").join(&list[0].name), b"anything");
+    put(m.join("console/G_COM/PLY/SSON_TEX.AMB"), &tex);
+    let sky = amb::walk(&far).unwrap().into_iter().find(|e| e.name.ends_with("\\SKY_Y.DDS")).unwrap();
+    let mut new = far[sky.start..sky.start + sky.len].to_vec();
+    *new.last_mut().unwrap() ^= 1;
+    put(m.join("G_ZONE1/MAP/ZONE13_MAPFAR.AMB/MAPFARE_TEX.AMB/SKY_Y.DDS"), &new);
+    let mut none = vec![0x80, 0, 0, 0x20, 3, 18, 4, 1, 0, 0, 0xAC, 0x44, 0, 0, 0, 0, 1, 0xF4, 3, 0];
+    none.resize(30, 0);
+    none.extend(b"(c)CRI\x80\x01\0\x0e");
+    put(m.join("SOUND/SND_FX/Synth/S4FX/S4FX017a_S2_3441_44_aif/Intro.adx"), &none);
+    let (extras, report) = mods::build(&path, &[m]).unwrap();
+    assert_eq!((report.used["Mod"], report.skipped.len()), (4, 0), "{}", report.text());
+    let new_file = |n: &str| extras.files.iter().find(|f| f.0 == n).map(|f| match &f.1 { Content::Bytes(b) => b.clone(), _ => panic!() }).unwrap();
+    let b = new_file("G_COM/PLY/SON_TEX.AMB");
+    let l = amb::walk(&b).unwrap();
+    assert_eq!((l.len(), &b[l[0].start..l[0].start + l[0].len]), (list.len(), &b"anything"[..]));
+    assert!(new_file("G_COM/PLY/SSON_TEX.AMB") == tex);
+    let b = new_file("G_ZONE1/MAPFAR/ZONE13_MAPFAR.AMB");
+    let e = amb::walk(&b).unwrap().into_iter().find(|e| e.name == sky.name).unwrap();
+    assert!(b[e.start..e.start + e.len] == new);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A PC mod with a texture, a jingle, a song and things the console cannot use.
 #[test]
 fn a_mod_changes_the_game() {

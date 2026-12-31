@@ -21,6 +21,7 @@
   "region.europe": "Europa (EU)",
   "region.north_america": "Ameryka Północna (US)",
   "region.japan": "Japonia (JP)",
+  "home.preparing": "Przygotowywanie modów… {part}%",
   "home.play": "GRAJ W SONIC 4",
   "home.import": "Importuj i przygotuj grę",
   "home.stop": "Zatrzymaj grę",

@@ -21,6 +21,7 @@
   "region.europe": "ヨーロッパ (EU)",
   "region.north_america": "北米 (US)",
   "region.japan": "日本 (JP)",
+  "home.preparing": "MODを準備中… {part}%",
   "home.play": "SONIC 4 をプレイ",
   "home.import": "ゲームをインポートして準備",
   "home.stop": "ゲームを停止",

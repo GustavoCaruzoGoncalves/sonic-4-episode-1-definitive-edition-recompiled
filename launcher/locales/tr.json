@@ -21,6 +21,7 @@
   "region.europe": "Avrupa (EU)",
   "region.north_america": "Kuzey Amerika (US)",
   "region.japan": "Japonya (JP)",
+  "home.preparing": "Modlar hazırlanıyor… %{part}",
   "home.play": "SONIC 4 OYNA",
   "home.import": "Oyunu içe aktar ve hazırla",
   "home.stop": "Oyunu durdur",

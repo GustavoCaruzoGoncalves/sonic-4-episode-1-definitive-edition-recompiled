@@ -21,6 +21,7 @@
   "region.europe": "Europa (EU)",
   "region.north_america": "Noord-Amerika (US)",
   "region.japan": "Japan (JP)",
+  "home.preparing": "Mods voorbereiden… {part}%",
   "home.play": "SONIC 4 SPELEN",
   "home.import": "Spel importeren en voorbereiden",
   "home.stop": "Spel stoppen",

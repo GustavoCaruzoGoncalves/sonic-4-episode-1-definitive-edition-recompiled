@@ -22,6 +22,14 @@ common="$arch -O2 -g1 -fPIE -ftls-model=local-exec -ffunction-sections -fdata-se
 export CC_aarch64_unknown_linux_gnu="${bin}gcc" AR_aarch64_unknown_linux_gnu="${bin}ar" CRATE_CC_NO_DEFAULTS=1
 export CFLAGS_aarch64_unknown_linux_gnu="$common -isystem $DEVKITPRO/libnx/include"
 export RUSTFLAGS="--cfg switch" CARGO_TARGET_DIR="$out/target"
+# Only a static library is needed. A dependency (sevenz-rust2) also makes a shared one of itself,
+# which nothing uses and the linker of this computer cannot make.
+cat > "$out/no-link.sh" <<'E'
+#!/bin/sh
+while [ $# -gt 1 ]; do [ "$1" = -o ] && : > "$2"; shift; done
+E
+chmod +x "$out/no-link.sh"
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$out/no-link.sh"
 cargo build --release --target aarch64-unknown-linux-gnu --manifest-path "$repo/launcher/switch/host/Cargo.toml"
 
 # Rust speaks to a C library with Linux's numbers; glc_abi.c is that library.

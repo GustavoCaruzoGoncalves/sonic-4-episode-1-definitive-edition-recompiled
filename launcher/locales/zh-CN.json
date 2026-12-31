@@ -21,6 +21,7 @@
   "region.europe": "欧洲 (EU)",
   "region.north_america": "北美 (US)",
   "region.japan": "日本 (JP)",
+  "home.preparing": "正在准备模组… {part}%",
   "home.play": "开始 SONIC 4",
   "home.import": "导入并准备游戏",
   "home.stop": "停止游戏",

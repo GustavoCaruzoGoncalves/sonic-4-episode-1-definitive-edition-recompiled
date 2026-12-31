@@ -188,7 +188,7 @@ issue or a pull request for one that you need.
 ## What cannot be done
 
 - **Shaders** of the PC version (`.VSH`, `.PSH`) are programs for Direct3D.
-- **`.dll`, `.exe` and `.ips` files** change the PC program, which is not here. A few known ones are recognised and replaced by a script that does the same
+- **`.dll`, `.exe` and `.ips` files** change the PC program, which is not here. Patches of the physics are translated, and a few other known ones are recognised and replaced by a script that does the same
   (`known` in `l10n/src/sdk.rs`). The others have to be written again as a script.
 
 ## How it works

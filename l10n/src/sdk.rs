@@ -444,7 +444,7 @@ fn quoted(s: &str) -> String {
 /// the same here.
 enum Known {
     /// A script.
-    Script(&'static str),
+    Script(String),
     /// This version of the game does not have the fault it corrects.
     NotNeeded,
 }
@@ -475,10 +475,55 @@ game.before('player_step', function(c) mem.u32[c[1] + 0x17C0] = 0 end)
 game.hook('player_reticle', function() end)
 ";
 
+/// Sonic's and Super Sonic's physics: 28 numbers each, the same in both versions. Where they
+/// are in the PC program, and here.
+const PC_PHYSICS: usize = 0x17_FBB0;
+const PHYSICS: usize = 0x25_06EC;
+const PHYSICS_SIZE: usize = 0x68;
+
+/// A byte of the PC program's physics here: numbers have their bytes the other way round.
+fn physics(at: usize) -> Option<usize> {
+    let o = at.checked_sub(PC_PHYSICS).filter(|o| *o < 2 * PHYSICS_SIZE)?;
+    // Four of them have two bytes.
+    let size = if (0x20..0x28).contains(&(o % PHYSICS_SIZE)) { 2 } else { 4 };
+    Some(PHYSICS + (o ^ (size - 1)))
+}
+
+/// Changes of the PC program's bytes, when all of them are physics.
+fn physics_script(changes: &[(usize, Vec<u8>)]) -> Option<String> {
+    let mut out = String::from("-- Physics of the PC version.\n");
+    for (i, b) in changes.iter().flat_map(|(at, all)| all.iter().enumerate().map(move |(i, b)| (at + i, b))) {
+        out += &format!("mem.u8[{:#x}] = {b}\n", physics(i)?);
+    }
+    (!changes.is_empty()).then_some(out)
+}
+
+/// A file of the physics editor for the PC version: names with an address, a type and a value.
+fn jvd(b: &[u8]) -> Option<Vec<(usize, Vec<u8>)>> {
+    let all: serde_json::Value = serde_json::from_slice(b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(b)).ok()?;
+    let one = |v: &serde_json::Value| {
+        let a = v.get("ADRS")?.as_str()?;
+        let at = usize::from_str_radix(a.trim_start_matches("0x").trim_start_matches("0X"), 16).ok()?;
+        let n = v.get("VAL")?.as_i64()?;
+        match v.get("TYPE")?.as_str()? {
+            "INT" => Some((at, i32::try_from(n).ok()?.to_le_bytes().to_vec())),
+            "SHORT" => Some((at, i16::try_from(n).ok()?.to_le_bytes().to_vec())),
+            _ => None,
+        }
+    };
+    all.as_object()?.values().map(one).collect()
+}
+
 fn known(name: &str, b: &[u8]) -> Option<Known> {
+    if mods::extension(name) == "JVD" {
+        return physics_script(&jvd(b)?).map(Known::Script);
+    }
     if let Some(r) = ips(b) {
+        if let Some(s) = physics_script(&r) {
+            return Some(Known::Script(s));
+        }
         let homing = [(0x0E_6684, vec![0xEB]), (0x0E_B46B, vec![0x90; 5]), (0x0F_8EA8, vec![0x11])];
-        return (r == homing).then_some(Known::Script(NO_HOMING));
+        return (r == homing).then(|| Known::Script(NO_HOMING.into()));
     }
     // Enemy Hunter: the count of the save was lost between sessions. Here it is not.
     let file = name.rsplit('/').next().unwrap_or(name);
@@ -493,7 +538,7 @@ fn programs(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
 }
 
 pub(crate) fn is_program(name: &str) -> bool {
-    matches!(mods::extension(name).as_str(), "IPS" | "DLL" | "EXE" | "ASI" | "BPS" | "XDELTA")
+    matches!(mods::extension(name).as_str(), "IPS" | "JVD" | "DLL" | "EXE" | "ASI" | "BPS" | "XDELTA")
 }
 
 /// What becomes of a program of the PC version: `Ok(true)` it works, `Ok(false)` it is not needed.
@@ -740,6 +785,23 @@ when = colour = red
 [patches when hard]
 3C0000: 00 01
 ";
+
+    #[test]
+    fn physics_of_the_pc_version() {
+        // Fields of four bytes and of two, of Sonic and of Super Sonic.
+        assert_eq!(physics(0x17_FBB0), Some(0x25_06EF));
+        assert_eq!(physics(0x17_FBD0), Some(0x25_070D));
+        assert_eq!(physics(0x17_FC18 + 0x22), Some(0x25_06EC + 0x68 + 0x23));
+        assert_eq!((physics(0x17_FBAF), physics(0x17_FC80)), (None, None));
+        let patch = b"PATCH\x17\xFB\xE0\x00\x02\x00\x05EOF";
+        let Some(Known::Script(s)) = known("a/b.ips", patch) else { panic!() };
+        assert_eq!(s.lines().skip(1).collect::<Vec<_>>(), ["mem.u8[0x25071f] = 0", "mem.u8[0x25071e] = 5"]);
+        // One byte anywhere else, and nothing of it is used.
+        assert!(known("b.ips", b"PATCH\x17\xFB\xE0\x00\x01\x00\x00\x00\x01\x00\x01\x00EOF").is_none());
+        let editor = br#"{ "SPD_DEC": { "ADRS": "0x17FBB8", "TYPE": "INT", "VAL": 512, "DEF_VAL": 1024 } }"#;
+        let Some(Known::Script(s)) = known("SON_PARAM.JVD", editor) else { panic!() };
+        assert!(s.contains("mem.u8[0x2506f6] = 2\n") && s.contains("mem.u8[0x2506f7] = 0\n"), "{s}");
+    }
 
     #[test]
     fn what_a_mod_says() {

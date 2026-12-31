@@ -21,6 +21,7 @@
   "region.europe": "유럽 (EU)",
   "region.north_america": "북미 (US)",
   "region.japan": "일본 (JP)",
+  "home.preparing": "모드 준비 중… {part}%",
   "home.play": "SONIC 4 플레이",
   "home.import": "게임 가져오기 및 준비",
   "home.stop": "게임 중지",
