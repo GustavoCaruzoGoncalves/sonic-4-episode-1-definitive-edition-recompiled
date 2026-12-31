@@ -291,7 +291,7 @@ pub fn render_achievements(app: &mut LauncherApp, ui: &mut egui::Ui) {
     let prepared = app
         .selected_game_record()
         .map(|r| PathBuf::from(&r.prepared_dir))
-        .unwrap_or_else(|| app.paths.game_prepared_dir("NPEB00153"));
+        .unwrap_or_else(|| app.paths.game_prepared_dir(&app.config.selected_title_id));
     let config_dir = app.paths.config_dir();
 
     if app.achievements.poll_ra_job(&mut app.config, &config_dir) {

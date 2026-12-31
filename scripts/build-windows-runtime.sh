@@ -2,25 +2,30 @@
 # Cross-build the Windows runtime (ps3-native-module.exe) on Linux.
 # Same steps and options as runtime/windows/build_runtime.ps1, which needs Windows.
 #
-#   scripts/build-windows-runtime.sh [--elf EBOOT.elf] [--build-dir DIR] [--jobs N]
+#   scripts/build-windows-runtime.sh [--elf EBOOT.elf] [--region ID] [--build-dir DIR] [--jobs N]
 #
+# --region: another edition, NPUB30127 (US) or NPJB00035 (Japan), with its own --elf (docs/REGIONS.md).
 # Needs clang, lld-link and llvm-rc, plus a tools folder (TOOLS_DIR) with msvc/, windows-sdk/,
 # vulkan-sdk/, glslang-src/ and SDL2-2.32.8/ (or SDL2_SOURCE). CLANG and CLANG_INCLUDE choose the compiler.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLS_DIR="${TOOLS_DIR:-$REPO_DIR/../tools}"
-BUILD_DIR="$REPO_DIR/build/win-runtime"
+BUILD_DIR=""
+REGION=""
 ELF="${XDG_DATA_HOME:-$HOME/.local/share}/Sonic4Recomp/Games/NPEB00153/Prepared/self/EU_Retail.ELF"
 JOBS="$(nproc)"
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --elf) ELF="$2"; shift 2 ;;
+        --elf) GIVEN_ELF="$2"; shift 2 ;;
+        --region) REGION="$2"; ELF=""; shift 2 ;;
         --build-dir) BUILD_DIR="$2"; shift 2 ;;
         --jobs) JOBS="$2"; shift 2 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done
+BUILD_DIR="${BUILD_DIR:-$REPO_DIR/build/win-runtime${REGION:+-$REGION}}"
+ELF="${GIVEN_ELF:-$ELF}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 newest() { ls -d "$@" 2>/dev/null | sort -V | tail -1; }
@@ -44,53 +49,7 @@ mkdir -p "$BUILD_DIR"
 BUILD_DIR="$(cd "$BUILD_DIR" && pwd)"
 
 echo "== Code recompiled from the game"
-python3 - "$REPO_DIR" "$BUILD_DIR" "$ELF" <<'PY'
-import hashlib, json, os, pathlib, shutil, subprocess, sys
-repo, build, elf = map(pathlib.Path, sys.argv[1:])
-native = repo / "runtime/windows/ps3-native"
-want = json.loads((repo / "runtime/windows/sonic4/expected_hashes.json").read_text())
-
-def check(folder, group):
-    # The recorded hashes come from Windows, where text files end lines with CRLF.
-    for name, expected in want[group].items():
-        data = (folder / name).read_bytes().replace(b"\r\n", b"\n")
-        if expected not in (hashlib.sha256(d).hexdigest() for d in (data, data.replace(b"\n", b"\r\n"))):
-            sys.exit(f"ERROR: {group}/{name} does not match the tested build")
-    print(f"  ok  {group}")
-
-data = elf.read_bytes()
-if hashlib.sha256(data).hexdigest() != want["elf_sha256"]:
-    sys.exit("ERROR: this is not the EU 1.00 game ELF")
-cache = build / "ppu-cache"
-code = subprocess.run([sys.executable, native / "src/ps3native/cli.py", "prepare", elf, "--cache", cache],
-                      stdout=subprocess.DEVNULL).returncode
-if code not in (0, 3):  # 3: code generated, native build still pending
-    sys.exit(f"ERROR: ps3-native prepare failed ({code})")
-gen = next(d for d in cache.iterdir() if (d / "ppu_recomp.c").exists()
-           and json.loads((d / "receipt.json").read_text())["key"]["input_sha256"] == want["elf_sha256"])
-check(gen, "ppu")
-sys.path.insert(0, str(native / "src"))
-from ps3native.boot_subset import select_boot
-s = json.loads((repo / "runtime/windows/sonic4/boot_selection.json").read_text())
-select_boot(str(gen), s["entry"], limit=len(s["selected"]), seeds=s["selected"])
-check(gen / "boot", "boot")
-
-spu, image = build / "spu", want["spu_image"]
-shutil.rmtree(spu, ignore_errors=True)
-spu.mkdir()
-part = data[image["offset"]:image["offset"] + image["size"]]
-if hashlib.sha256(part).hexdigest() != image["sha256"]:
-    sys.exit("ERROR: SPU image does not match")
-(spu / "cri_sr.elf").write_bytes(part)
-subprocess.run([sys.executable, native / "external/ps3recomp/tools/build_spu_workloads.py", "--input", spu / "cri_sr.elf",
-                "--lifted", spu / "aot", "--out", spu / "aot/spu_workloads.c",
-                "--register-fn", "cri_spu_register", "--constructor"], check=True, stdout=subprocess.DEVNULL)
-check(spu / "aot", "spu")
-link = build / "boot"
-if link.is_symlink():
-    link.unlink()
-os.symlink(gen / "boot", link)
-PY
+python3 "$REPO_DIR/tools/regions/game_code.py" --elf "$ELF" --out "$BUILD_DIR" ${REGION:+--region "$REGION"}
 
 echo "== Compiler for Windows"
 SYS="$BUILD_DIR/sysroot"
@@ -162,7 +121,7 @@ cmake -G Ninja -S "$NATIVE" -B "$BUILD_DIR/native" -DCMAKE_TOOLCHAIN_FILE="$SYS/
     -DPS3RECOMP_RSX_VULKAN=ON -DPS3RECOMP_RSX_OPENGL=ON -DPS3RECOMP_ATRAC_LGPL=OFF \
     -DPS3RECOMP_FIBER_BACKEND=ucontext -DPS3RECOMP_BUILD_TESTS=OFF \
     -DPS3RECOMP_VULKAN_INCLUDE_DIR="$VULKAN_SDK/Include" -Dglslang_DIR="$SYS/glslang/lib/cmake/glslang" \
-    -DSONIC4_SDL2_SOURCE="$SDL2_SOURCE" \
+    -DSONIC4_SDL2_SOURCE="$SDL2_SOURCE" ${REGION:+-DSONIC4_REGION_MAP="$REPO_DIR/runtime/regions/$REGION.json"} \
     -DPS3_NATIVE_RECOMP_DIR="$BUILD_DIR/boot" -DPS3_NATIVE_SPU_DIR="$BUILD_DIR/spu/aot"
 ninja -C "$BUILD_DIR/native" -j "$JOBS" ps3-native-module
 

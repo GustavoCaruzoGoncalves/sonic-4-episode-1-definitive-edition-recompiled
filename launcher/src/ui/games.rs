@@ -1,5 +1,5 @@
 use crate::app::{LauncherApp, NavTab};
-use crate::catalog::{default_title, GameInstallStatus};
+use crate::catalog::{default_title, GameInstallStatus, SUPPORTED_TITLES};
 use crate::game_format::{rap, sha256_file};
 use crate::i18n;
 use crate::logging::LogCategory;
@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 pub fn render_games(app: &mut LauncherApp, ui: &mut egui::Ui) {
     theme::section_heading(ui, &i18n::t("settings.game"), "");
 
+    edition_choice(app, ui);
     let rec_opt = app.selected_game_record().cloned();
     if let Some(rec) = rec_opt {
         theme::card(ui, |ui| {
@@ -21,13 +22,21 @@ pub fn render_games(app: &mut LauncherApp, ui: &mut egui::Ui) {
             ui.label(RichText::new(&rec.title).size(17.0).family(theme::bold()));
             ui.horizontal_wrapped(|ui| {
                 theme::status_badge(ui, rec.status.label_pt(), if ready { theme::EMERALD_OK } else { theme::WARN_AMBER });
-                let license = if rec.rap_valid { "games.rap_valid" } else { "games.rap_invalid" };
-                let color = if rec.rap_valid { theme::TEXT_SECONDARY } else { theme::ERR_CRIMSON };
+                let (license, color) = if rec.is_locked_trial() {
+                    ("games.trial", theme::WARN_AMBER)
+                } else if rec.rap_valid {
+                    ("games.rap_valid", theme::TEXT_SECONDARY)
+                } else {
+                    ("games.rap_invalid", theme::ERR_CRIMSON)
+                };
                 let license = format!("{}: {}", i18n::t("games.rap_license"), i18n::t(license));
                 ui.label(RichText::new(license).size(13.0).color(color));
             });
             if let Some(err) = &rec.last_error {
                 ui.label(RichText::new(i18n::tf("home.last_error", &[("err", err)])).color(theme::ERR_CRIMSON));
+            }
+            if rec.is_locked_trial() {
+                ui.label(RichText::new(i18n::t("games.trial_help")).size(13.0).color(theme::TEXT_SECONDARY));
             }
             ui.add_space(6.0);
             detail_row(ui, &i18n::t("games.version"), &match rec.app_version.trim() {
@@ -59,10 +68,13 @@ pub fn render_games(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 {
                     verify_installation(app, &rec.title_id);
                 }
-                if layout::button(ui, i18n::t("games.replace_rap")).clicked() {
+                // The licence of a trial edition comes in a package: it is imported.
+                let trial = rec.spec().is_some_and(|s| s.is_trial());
+                if !trial && layout::button(ui, i18n::t("games.replace_rap")).clicked() {
                     platform::pick(PickKind::ReplaceRap);
                 }
-                if layout::button(ui, i18n::t("games.reimport")).clicked() {
+                let import = if rec.is_locked_trial() { "games.unlock" } else { "games.reimport" };
+                if layout::button(ui, i18n::t(import)).clicked() {
                     app.wizard.handle = None;
                     app.wizard.step = None;
                     app.active_tab = NavTab::ImportWizard;
@@ -175,9 +187,11 @@ pub fn render_games(app: &mut LauncherApp, ui: &mut egui::Ui) {
                             {
                                 app.logger.error(LogCategory::Launcher, e.to_string());
                             }
+                            if let Some(other) = app.config.installed_games.keys().next().cloned() {
+                                app.config.selected_title_id = other;
+                            }
                             app.save_config();
-                            app.icon_texture = None;
-                            app.pic1_texture = None;
+                            app.reload_game_artwork(ui.ctx());
                             app.logger.info(
                                 LogCategory::Launcher,
                                 i18n::tf("games.log_removed", &[("id", &tid)]),
@@ -199,11 +213,30 @@ pub fn render_games(app: &mut LauncherApp, ui: &mut egui::Ui) {
     }
 }
 
+/// Several editions can be installed; each keeps its own files and saves.
+fn edition_choice(app: &mut LauncherApp, ui: &mut egui::Ui) {
+    let installed: Vec<(&str, String)> = SUPPORTED_TITLES
+        .iter()
+        .filter(|s| app.config.installed_games.contains_key(s.title_id))
+        .map(|s| (s.title_id, s.region.display_name()))
+        .collect();
+    if installed.len() < 2 {
+        return;
+    }
+    let selected = app.config.selected_title_id.clone();
+    let mut chosen = selected.as_str();
+    ui.label(RichText::new(i18n::t("games.edition")).size(13.0).color(theme::TEXT_SECONDARY));
+    if layout::segments(ui, &mut chosen, &installed) && !app.runtime.is_running() {
+        app.select_game(ui.ctx(), chosen);
+    }
+    ui.add_space(10.0);
+}
+
 /// Android reinstalls move the native library folder, so its path is resolved now.
-fn runtime_library_path(recorded: &str) -> PathBuf {
+fn runtime_library_path(title_id: &str, recorded: &str) -> PathBuf {
     if HANDHELD {
-        if let Some(lib) = crate::paths::DiscoveredToolchain::discover().promoted_runtime_exe {
-            return lib;
+        if let Some(lib) = crate::paths::DiscoveredToolchain::discover().runtime_for(title_id) {
+            return lib.clone();
         }
     }
     PathBuf::from(recorded)
@@ -226,7 +259,7 @@ fn verify_installation(app: &mut LauncherApp, title_id: &str) {
         return;
     };
     let mut issues = Vec::new();
-    let exe = runtime_library_path(&rec.runtime_exe_path);
+    let exe = runtime_library_path(title_id, &rec.runtime_exe_path);
     let exe = exe.as_path();
     let elf = Path::new(&rec.elf_path);
     // The SD card has no links, so there is one copy: the one the game reads.
@@ -282,8 +315,8 @@ fn verify_installation(app: &mut LauncherApp, title_id: &str) {
 }
 
 pub fn replace_rap(app: &mut LauncherApp, title_id: &str, new_rap: &Path) {
-    let spec = default_title();
-    match rap::validate_rap(new_rap, spec.content_id) {
+    let spec = crate::catalog::find_by_title_id(title_id).unwrap_or_else(default_title);
+    match rap::validate_rap(new_rap, spec) {
         Ok(val) if val.is_valid_structure && val.matches_content_id => {
             let _ = app.paths.ensure_game_dirs(title_id);
             let lic_dest = app

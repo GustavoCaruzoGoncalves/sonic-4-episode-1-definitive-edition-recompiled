@@ -6,7 +6,7 @@
 use crate::catalog::{self, TitleSpec};
 use crate::error::{ErrorKind, PrepError, PrepResult};
 use crate::keys::{KeyStore, PKG_AES_KEY};
-use crate::{pkg, rap, selfdec};
+use crate::{edat, pkg, rap, selfdec};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
@@ -73,6 +73,18 @@ fn find_entry<'a>(c: &'a pkg::PkgContents, name: &str) -> Option<&'a pkg::PkgEnt
     c.entries.iter().find(|e| e.name.eq_ignore_ascii_case(name))
 }
 
+/// One small file of the package, decrypted.
+fn read_entry(f: &mut File, contents: &pkg::PkgContents, entry: &pkg::PkgEntry, key: &[u8; 16]) -> PrepResult<Vec<u8>> {
+    use aes::cipher::{KeyIvInit, StreamCipher, StreamCipherSeek};
+    let mut data = vec![0u8; entry.data_size as usize];
+    f.seek(SeekFrom::Start(contents.header.data_offset + entry.data_offset)).map_err(|e| PrepError::io("PKG", e))?;
+    f.read_exact(&mut data).map_err(|e| PrepError::io(format!("read {}", entry.name), e))?;
+    let mut c = ctr::Ctr128BE::<aes::Aes128>::new(key.into(), (&contents.header.iv).into());
+    c.seek(entry.data_offset);
+    c.apply_keystream(&mut data);
+    Ok(data)
+}
+
 /// Header + entry table + support/required-file checks. Needs `PKG_AES_KEY` for full validation.
 pub fn inspect_pkg(pkg_path: &Path, keys: Option<&KeyStore>) -> PrepResult<Inspected> {
     inspect_pkg_file(&mut open_pkg(pkg_path)?, keys)
@@ -90,9 +102,10 @@ pub fn inspect_pkg_file(f: &mut File, keys: Option<&KeyStore>) -> PrepResult<Ins
         PrepError::new(
             ErrorKind::UnsupportedGame,
             format!(
-                "unsupported package {} ({}). Only Sonic the Hedgehog 4: Episode I EU (NPEB00153) is supported",
+                "unsupported package {} ({}). Supported: Sonic the Hedgehog 4: Episode I, {}",
                 header.content_id,
-                catalog::title_id_from_content_id(&header.content_id)
+                catalog::title_id_from_content_id(&header.content_id),
+                catalog::SUPPORTED.iter().map(|t| t.title_id).collect::<Vec<_>>().join(", ")
             ),
         )
     })?;
@@ -129,14 +142,14 @@ pub fn inspect_pkg_file(f: &mut File, keys: Option<&KeyStore>) -> PrepResult<Ins
 }
 
 /// Decrypts `USRDIR/EBOOT.BIN` straight from the package and checks it against the catalog hash.
-pub fn decrypt_eboot(pkg_path: &Path, insp: &Inspected, rap_bytes: &[u8; 16], keys: &KeyStore) -> PrepResult<selfdec::DecryptedElf> {
+pub fn decrypt_eboot(pkg_path: &Path, insp: &Inspected, rap_bytes: Option<&[u8; 16]>, keys: &KeyStore) -> PrepResult<selfdec::DecryptedElf> {
     decrypt_eboot_file(&mut open_pkg(pkg_path)?, insp, rap_bytes, keys)
 }
 
 pub fn decrypt_eboot_file(
     f: &mut File,
     insp: &Inspected,
-    rap_bytes: &[u8; 16],
+    rap_bytes: Option<&[u8; 16]>,
     keys: &KeyStore,
 ) -> PrepResult<selfdec::DecryptedElf> {
     let key = keys.require16(PKG_AES_KEY)?;
@@ -145,15 +158,7 @@ pub fn decrypt_eboot_file(
     if entry.data_size > 256 * 1024 * 1024 {
         return Err(PrepError::new(ErrorKind::InvalidSelf, "EBOOT.BIN is unexpectedly large"));
     }
-    let mut eboot = vec![0u8; entry.data_size as usize];
-    f.seek(SeekFrom::Start(insp.contents.header.data_offset + entry.data_offset)).map_err(|e| PrepError::io("PKG", e))?;
-    f.read_exact(&mut eboot).map_err(|e| PrepError::io("read EBOOT.BIN", e))?;
-    {
-        use aes::cipher::{KeyIvInit, StreamCipher, StreamCipherSeek};
-        let mut c = ctr::Ctr128BE::<aes::Aes128>::new((&key).into(), (&insp.contents.header.iv).into());
-        c.seek(entry.data_offset);
-        c.apply_keystream(&mut eboot);
-    }
+    let eboot = read_entry(f, &insp.contents, entry, &key)?;
 
     let info = selfdec::inspect(&eboot)?;
     if let Some(npd) = &info.npdrm {
@@ -168,15 +173,15 @@ pub fn decrypt_eboot_file(
     if !missing.is_empty() {
         return Err(PrepError::new(ErrorKind::MissingKeys, format!("the platform crypto material is missing: {}", missing.join(", "))));
     }
-    let klic = rap::rap_to_klicensee(rap_bytes, keys)?;
-    let elf = selfdec::decrypt(&eboot, Some(&klic), keys)?;
+    let klic = rap_bytes.map(|rap| rap::rap_to_klicensee(rap, keys)).transpose()?;
+    let elf = selfdec::decrypt(&eboot, klic.as_ref(), keys)?;
     selfdec::validate_ppc64_elf(&elf.bytes)?;
     if !elf.sha256.eq_ignore_ascii_case(insp.spec.expected_elf_sha256) {
         return Err(PrepError::new(
             ErrorKind::HashMismatch,
             format!(
-                "the decrypted EBOOT (SHA-256 {}) is not the EU retail build the runtime was recompiled from",
-                elf.sha256
+                "the decrypted EBOOT (SHA-256 {}) is not the {} build the runtime was recompiled from",
+                elf.sha256, insp.spec.title_id
             ),
         ));
     }
@@ -187,7 +192,7 @@ pub fn decrypt_eboot_file(
 pub fn decrypt_eboot_with_keys(
     pkg_path: &Path,
     insp: &Inspected,
-    rap_bytes: &[u8; 16],
+    rap_bytes: Option<&[u8; 16]>,
     keys: Option<&KeyStore>,
 ) -> PrepResult<selfdec::DecryptedElf> {
     let keys = keys.ok_or_else(|| PrepError::new(ErrorKind::MissingKeys, "platform crypto material required for EBOOT decryption"))?;
@@ -220,10 +225,11 @@ fn symlink(target: &Path, link: &Path) -> std::io::Result<()> {
     fs::copy(target, link).map(|_| ())
 }
 
-/// Full preparation into `layout`. `progress(stage, fraction 0..1, detail)`.
+/// Full preparation into `layout`. `rap_bytes` is the licence of the game itself; a trial
+/// edition takes none, and [`install_unlock`] turns it into the full game. `progress(stage, fraction 0..1, detail)`.
 pub fn prepare<F>(
     pkg_path: &Path,
-    rap_bytes: &[u8; 16],
+    rap_bytes: Option<&[u8; 16]>,
     rap_file_name: &str,
     keys: &KeyStore,
     layout: &OutputLayout,
@@ -239,7 +245,7 @@ where
 /// Full preparation with optional keys (for import pipeline)
 pub fn prepare_with_keys<F>(
     pkg_path: &Path,
-    rap_bytes: &[u8; 16],
+    rap_bytes: Option<&[u8; 16]>,
     rap_file_name: &str,
     keys: Option<&KeyStore>,
     layout: &OutputLayout,
@@ -255,7 +261,7 @@ where
 /// Same as [`prepare`] on an already open package.
 pub fn prepare_file<F>(
     f: &mut File,
-    rap_bytes: &[u8; 16],
+    rap_bytes: Option<&[u8; 16]>,
     rap_file_name: &str,
     keys: Option<&KeyStore>,
     layout: &OutputLayout,
@@ -274,7 +280,7 @@ where
         return Err(PrepError::new(ErrorKind::MissingKeys, "platform crypto material required for initial game import"));
     };
     let (elf_sha256, self_key_revision) = {
-        progress(Stage::DecryptingEboot, 0.05, "Decrypting EBOOT.BIN with the .rap license");
+        progress(Stage::DecryptingEboot, 0.05, if rap_bytes.is_some() { "Decrypting EBOOT.BIN with the .rap license" } else { "Decrypting EBOOT.BIN" });
         let elf = decrypt_eboot_file(f, &insp, rap_bytes, keys)?;
 
         progress(Stage::Extracting, 0.10, "Extracting game files");
@@ -318,19 +324,21 @@ where
          * (rap2rifkey / klicensee) as a sidecar. Without it the guest opens
          * ciphertext, gsTrial stays in DEMO/BUY_SCREEN, and SurMixer never
          * reaches a valid AUDIO_KEY session (mute title + black New Game). */
-        let klic = rap::rap_to_klicensee(rap_bytes, keys)?;
-        for dir in [&usrdir, &hdd_usrdir] {
-            if dir.join("key.edat").is_file() {
-                fs::write(dir.join("key.edat.rifkey"), klic)
-                    .map_err(|e| PrepError::io(format!("write {}.rifkey", dir.join("key.edat").display()), e))?;
+        if let Some(rap_bytes) = rap_bytes {
+            let klic = rap::rap_to_klicensee(rap_bytes, keys)?;
+            for dir in [&usrdir, &hdd_usrdir] {
+                if dir.join("key.edat").is_file() {
+                    fs::write(dir.join("key.edat.rifkey"), klic)
+                        .map_err(|e| PrepError::io(format!("write {}.rifkey", dir.join("key.edat").display()), e))?;
+                }
             }
+            fs::write(home.join("exdata").join(insp.spec.expected_rap_filename), rap_bytes)
+                .map_err(|e| PrepError::io("install .rap", e))?;
         }
         let sfo = layout.ps3_game_dir.join("PARAM.SFO");
         if sfo.is_file() {
             fs::copy(&sfo, hdd_game.join("PARAM.SFO")).map_err(|e| PrepError::io("copy PARAM.SFO", e))?;
         }
-        fs::write(home.join("exdata").join(insp.spec.expected_rap_filename), rap_bytes)
-            .map_err(|e| PrepError::io("install .rap", e))?;
         (elf.sha256.clone(), elf.info.key_revision)
     };
 
@@ -345,4 +353,47 @@ where
     };
     progress(Stage::Done, 1.0, "Ready");
     Ok(game)
+}
+
+/// Which trial edition the open package unlocks, if it is one of those packages.
+pub fn unlock_target(f: &mut File) -> PrepResult<Option<&'static TitleSpec>> {
+    Ok(catalog::find_by_unlock_content_id(&pkg::read_header(f)?.content_id))
+}
+
+/// Installs the licence that turns a trial edition into the full game, as the console does:
+/// `<content id>.edat` in `exdata`, here with the key derived from the buyer's `.rap` beside
+/// it, because the runtime cannot derive one. The runtime decrypts it on every start. A
+/// `.rap` that does not open this licence is refused before anything is written.
+pub fn install_unlock(f: &mut File, rap_bytes: &[u8; 16], keys: &KeyStore, spec: &TitleSpec, hdd0_dir: &Path) -> PrepResult<()> {
+    let content_id = spec
+        .unlock_content_id
+        .ok_or_else(|| PrepError::new(ErrorKind::UnsupportedGame, format!("{} is already the full game", spec.title_id)))?;
+    let key = keys.require16(PKG_AES_KEY)?;
+    let contents = pkg::read_contents(f, &key)?;
+    if !contents.header.content_id.eq_ignore_ascii_case(content_id) {
+        return Err(PrepError::new(
+            ErrorKind::UnsupportedGame,
+            format!("{} does not unlock {}", contents.header.content_id, spec.title_id),
+        ));
+    }
+    let name = format!("{content_id}.edat");
+    let entry = find_entry(&contents, &name)
+        .ok_or_else(|| PrepError::new(ErrorKind::MissingFiles, format!("the package is missing {name}")))?;
+    if entry.data_size > 1024 * 1024 {
+        return Err(PrepError::new(ErrorKind::InvalidPkg, "the licence file is unexpectedly large"));
+    }
+    let edat = read_entry(f, &contents, entry, &key)?;
+    let klic = rap::rap_to_klicensee(rap_bytes, keys)?;
+    if !edat::opens_with(&edat, content_id, &klic)? {
+        return Err(PrepError::new(ErrorKind::RapMismatch, format!("the .rap licence does not open {name}")));
+    }
+    let exdata = hdd0_dir.join("home").join("00000001").join("exdata");
+    fs::create_dir_all(&exdata).map_err(|e| PrepError::io("create exdata", e))?;
+    // The licence itself goes last: without it, what is there is still a trial.
+    for (file, bytes) in
+        [(spec.expected_rap_filename.to_string(), &rap_bytes[..]), (format!("{name}.rifkey"), &klic[..]), (name, &edat[..])]
+    {
+        fs::write(exdata.join(&file), bytes).map_err(|e| PrepError::io(format!("install {file}"), e))?;
+    }
+    Ok(())
 }

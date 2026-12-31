@@ -31,7 +31,7 @@ impl super::Online {
     /// Before a start of the game. Without it the game runs the same, only without the panel.
     pub fn describe_to_game(&self, config: &LauncherConfig, paths: &AppPaths) -> std::io::Result<()> {
         let art = super::gamedata(config).map(|(prepared, _)| {
-            let game = Path::new("dev_hdd0/game/NPEB00153/USRDIR/data.cpk");
+            let game = Path::new("dev_hdd0/game").join(&config.selected_title_id).join("USRDIR/data.cpk");
             crate::platform::prepared::state_dir(&prepared).join(game)
         });
         #[cfg(switch)]

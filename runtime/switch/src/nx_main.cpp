@@ -14,6 +14,11 @@
 #include <sys/stat.h>
 #include <vector>
 
+/* The edition this runtime was compiled for: runtime/regions/Region.cmake. */
+#ifndef SONIC4_TITLE_ID
+#define SONIC4_TITLE_ID "NPEB00153"
+#endif
+
 #ifndef NX_APP_ROOT
 #define NX_APP_ROOT "/switch/sonic4-probe"
 #endif
@@ -117,7 +122,7 @@ static std::string whole(const std::string& path)
 static void back_up_save(const std::string& root)
 {
     const char* const player = getenv("PS3_SAVEDATA_ROOT");
-    const std::string save = (player && *player ? std::string(player) : root + "/gamedata/dev_hdd0/home/00000001/savedata") + "/NPEB00153_0";
+    const std::string save = (player && *player ? std::string(player) : root + "/gamedata/dev_hdd0/home/00000001/savedata") + "/" SONIC4_TITLE_ID "_0";
     // Each player and each of their games has copies of its own: Backups/saves/profiles-<id>-slots-<n>/1
     std::string base = root + "/Backups/saves";
     mkdir((root + "/Backups").c_str(), 0777); mkdir(base.c_str(), 0777);
@@ -221,7 +226,7 @@ int main(int argc, char** argv)
     fallback("PS3_LANG", "en");
     fallback("PS3_ENTER_BUTTON", "cross");
     fallback("PS3_PRIO_START", "1");
-    fallback("PS3_NATIVE_CONTENT_ID", "NPEB00153");
+    fallback("PS3_NATIVE_CONTENT_ID", SONIC4_TITLE_ID);
     fallback("PS3_TITLE", "Sonic the Hedgehog 4 Episode I");
     for (const char* t : {"TILES", "TILE5", "TILE7", "TILE9", "TILE10"})
         fallback((std::string("PS3RECOMP_RSX_EXPERIMENTAL_LINEAR_") + t).c_str(), "1");

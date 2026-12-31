@@ -4,10 +4,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum GameRegion {
     Europe,
-    #[allow(dead_code)]
     NorthAmerica,
-    #[allow(dead_code)]
     Japan,
+    /// Known, and named when it is refused: its program has not been recompiled yet.
+    #[allow(dead_code)]
+    Asia,
 }
 
 impl GameRegion {
@@ -16,6 +17,7 @@ impl GameRegion {
             GameRegion::Europe => crate::i18n::t("region.europe"),
             GameRegion::NorthAmerica => crate::i18n::t("region.north_america"),
             GameRegion::Japan => crate::i18n::t("region.japan"),
+            GameRegion::Asia => crate::i18n::t("region.asia"),
         }
     }
 
@@ -25,6 +27,7 @@ impl GameRegion {
             GameRegion::Europe => "EU",
             GameRegion::NorthAmerica => "US",
             GameRegion::Japan => "JP",
+            GameRegion::Asia => "AS",
         }
     }
 }
@@ -41,7 +44,10 @@ pub struct SupportedTitleSpec {
     pub region: GameRegion,
     #[allow(dead_code)]
     pub release_label: &'static str,
+    /// The licence of the game or, in a trial edition, of the package that unlocks it.
     pub expected_rap_filename: &'static str,
+    /// Trial editions (docs/REGIONS.md): the package that makes them the full game.
+    pub unlock_content_id: Option<&'static str>,
     pub expected_elf_sha256: &'static str,
     pub promoted_runtime_sha256: &'static str,
     pub expected_audio_notify_key: &'static str,
@@ -49,6 +55,27 @@ pub struct SupportedTitleSpec {
     pub required_relative_files: &'static [&'static str],
     #[allow(dead_code)]
     pub optional_relative_files: &'static [&'static str],
+}
+
+impl SupportedTitleSpec {
+    /// The package opens without a licence and is a trial until it is unlocked.
+    pub fn is_trial(&self) -> bool {
+        self.unlock_content_id.is_some()
+    }
+
+    /// What the `.rap` of this edition is for.
+    pub fn licensed_content_id(&self) -> &'static str {
+        self.unlock_content_id.unwrap_or(self.content_id)
+    }
+
+    pub fn is_unlock_package(&self, content_id: &str) -> bool {
+        self.unlock_content_id.is_some_and(|u| u.eq_ignore_ascii_case(content_id.trim()))
+    }
+
+    /// "Sonic the Hedgehog 4: Episode I · Japan (NPJB00035)"
+    pub fn edition_name(&self) -> String {
+        format!("{} · {} ({})", self.display_title, self.region.display_name(), self.title_id)
+    }
 }
 
 pub const SONIC4_EU_RETAIL: SupportedTitleSpec = SupportedTitleSpec {
@@ -59,6 +86,7 @@ pub const SONIC4_EU_RETAIL: SupportedTitleSpec = SupportedTitleSpec {
     region: GameRegion::Europe,
     release_label: "EU Retail (NPEB00153)",
     expected_rap_filename: "EP0177-NPEB00153_00-SONICDL000000000.rap",
+    unlock_content_id: None,
     expected_elf_sha256: "d212badebbeb2eb0ea0f08604fb44a7c7fb1953d69f7a4b58879cec54e7221ce",
     // Set by packaging/package_windows.ps1 from the runtime it bundles.
     promoted_runtime_sha256: match option_env!("SONIC4_RUNTIME_SHA256") {
@@ -76,7 +104,39 @@ pub const SONIC4_EU_RETAIL: SupportedTitleSpec = SupportedTitleSpec {
     ],
 };
 
-pub const SUPPORTED_TITLES: &[SupportedTitleSpec] = &[SONIC4_EU_RETAIL];
+pub const SONIC4_US: SupportedTitleSpec = SupportedTitleSpec {
+    title_id: "NPUB30127",
+    content_id: "UP0177-NPUB30127_00-SONICDLTRIAL0000",
+    subtitle: "US — PlayStation 3 Recompilation",
+    region: GameRegion::NorthAmerica,
+    release_label: "US (NPUB30127)",
+    expected_rap_filename: "UP0177-NPUB30127_00-SONICDLLICENSE00.rap",
+    unlock_content_id: Some("UP0177-NPUB30127_00-SONICDLLICENSE00"),
+    expected_elf_sha256: "bc9c54860945c4f5e8d6f318348ee786465f5f780003b664f59a8a6117d9df69",
+    promoted_runtime_sha256: match option_env!("SONIC4_RUNTIME_SHA256_NPUB30127") {
+        Some(sha) => sha,
+        None => "",
+    },
+    ..SONIC4_EU_RETAIL
+};
+
+pub const SONIC4_JP: SupportedTitleSpec = SupportedTitleSpec {
+    title_id: "NPJB00035",
+    content_id: "JP0177-NPJB00035_00-SONICDLTRIAL0000",
+    subtitle: "Japan — PlayStation 3 Recompilation",
+    region: GameRegion::Japan,
+    release_label: "Japan (NPJB00035)",
+    expected_rap_filename: "JP0177-NPJB00035_00-SONICDLLICENSE00.rap",
+    unlock_content_id: Some("JP0177-NPJB00035_00-SONICDLLICENSE00"),
+    expected_elf_sha256: "eaccd5aca3dc673b435ce5c93a3c2853fa050385ac700f89967967bc6f2900e3",
+    promoted_runtime_sha256: match option_env!("SONIC4_RUNTIME_SHA256_NPJB00035") {
+        Some(sha) => sha,
+        None => "",
+    },
+    ..SONIC4_EU_RETAIL
+};
+
+pub const SUPPORTED_TITLES: &[SupportedTitleSpec] = &[SONIC4_EU_RETAIL, SONIC4_US, SONIC4_JP];
 
 pub fn find_by_title_id(title_id: &str) -> Option<&'static SupportedTitleSpec> {
     let norm = title_id.trim().to_ascii_uppercase();
@@ -90,6 +150,19 @@ pub fn find_by_content_id(content_id: &str) -> Option<&'static SupportedTitleSpe
     SUPPORTED_TITLES
         .iter()
         .find(|spec| spec.content_id.eq_ignore_ascii_case(&norm))
+}
+
+/// The edition a package belongs to, whether it is the game or what unlocks it. Another
+/// package of the same title (a theme, a demo that is not listed) is not either.
+pub fn find_by_package(content_id: &str) -> Option<&'static SupportedTitleSpec> {
+    find_by_content_id(content_id).or_else(|| SUPPORTED_TITLES.iter().find(|s| s.is_unlock_package(content_id)))
+}
+
+/// "Europe (NPEB00153), ...", for the texts that say what can be imported.
+pub fn supported_editions() -> String {
+    let names: Vec<String> =
+        SUPPORTED_TITLES.iter().map(|s| format!("{} ({})", s.region.display_name(), s.title_id)).collect();
+    names.join(", ")
 }
 
 pub fn default_title() -> &'static SupportedTitleSpec {
@@ -147,4 +220,44 @@ pub struct InstalledGameRecord {
     pub last_error: Option<String>,
     pub icon_path: Option<String>,
     pub pic1_path: Option<String>,
+}
+
+impl InstalledGameRecord {
+    pub fn spec(&self) -> Option<&'static SupportedTitleSpec> {
+        find_by_title_id(&self.title_id)
+    }
+
+    /// A trial edition nobody has unlocked here.
+    pub fn is_locked_trial(&self) -> bool {
+        !self.rap_valid && self.spec().is_some_and(SupportedTitleSpec::is_trial)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The launcher and the preparation library must agree about every edition.
+    #[test]
+    fn editions_match_the_preparation_library() {
+        assert_eq!(SUPPORTED_TITLES.len(), sonic4_prep::catalog::SUPPORTED.len());
+        for (a, b) in SUPPORTED_TITLES.iter().zip(sonic4_prep::catalog::SUPPORTED) {
+            assert_eq!(
+                (a.title_id, a.content_id, a.expected_elf_sha256, a.expected_rap_filename, a.unlock_content_id),
+                (b.title_id, b.content_id, b.expected_elf_sha256, b.expected_rap_filename, b.unlock_content_id)
+            );
+            assert_eq!(a.region.short_code(), b.region_code);
+        }
+    }
+
+    #[test]
+    fn a_package_is_the_game_or_its_key_or_nothing() {
+        let us = find_by_package("UP0177-NPUB30127_00-SONICDLLICENSE00").unwrap();
+        assert_eq!(us.title_id, "NPUB30127");
+        assert!(us.is_unlock_package("up0177-npub30127_00-sonicdllicense00"));
+        assert!(!us.is_unlock_package(us.content_id));
+        assert!(find_by_package("UP0177-NPUB30127_00-SONICTHEME000000").is_none());
+        assert!(!SONIC4_EU_RETAIL.is_trial());
+        assert_eq!(SONIC4_EU_RETAIL.licensed_content_id(), SONIC4_EU_RETAIL.content_id);
+    }
 }

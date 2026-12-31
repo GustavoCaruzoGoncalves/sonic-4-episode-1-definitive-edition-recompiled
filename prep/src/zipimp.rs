@@ -26,7 +26,8 @@ pub struct ZipPick {
 #[derive(Debug, Clone)]
 pub struct ZipInspection {
     pub pkg: ZipPick,
-    pub rap: ZipPick,
+    /// None in a trial edition, whose package needs no licence.
+    pub rap: Option<ZipPick>,
     pub content_id: String,
     pub spec: &'static TitleSpec,
     pub entry_count: usize,
@@ -108,16 +109,16 @@ pub fn inspect<R: Read + Seek>(reader: R) -> PrepResult<ZipInspection> {
         0 => {
             return Err(PrepError::new(
                 ErrorKind::UnsupportedGame,
-                format!(
-                    "unsupported package ({}). Only Sonic the Hedgehog 4: Episode I EU (NPEB00153) is supported",
-                    seen_ids.join(", ")
-                ),
+                seen_ids.iter().map(|id| catalog::unsupported_message(id)).collect::<Vec<_>>().join("; "),
             ))
         }
         1 => supported.remove(0),
         _ => return Err(zerr("the ZIP has more than one supported .pkg; keep only one")),
     };
 
+    if spec.is_trial() {
+        return Ok(ZipInspection { pkg, rap: None, content_id, spec, entry_count: n });
+    }
     if raps.is_empty() {
         return Err(PrepError::new(
             ErrorKind::InvalidRap,
@@ -142,7 +143,7 @@ pub fn inspect<R: Read + Seek>(reader: R) -> PrepResult<ZipInspection> {
         1 => matching.remove(0),
         _ => return Err(zerr("the ZIP has more than one matching .rap; keep only one")),
     };
-    Ok(ZipInspection { pkg, rap, content_id, spec, entry_count: n })
+    Ok(ZipInspection { pkg, rap: Some(rap), content_id, spec, entry_count: n })
 }
 
 /// Extracts the chosen PKG (streamed to `pkg_out`) and returns the RAP bytes.
@@ -152,18 +153,19 @@ pub fn extract<R, F>(
     pkg_out: &Path,
     cancel: &AtomicBool,
     mut progress: F,
-) -> PrepResult<(PathBuf, [u8; 16])>
+) -> PrepResult<(PathBuf, Option<[u8; 16]>)>
 where
     R: Read + Seek,
     F: FnMut(u64, u64),
 {
     let mut ar = ZipArchive::new(reader).map_err(|e| zerr(e.to_string()))?;
-    let rap_bytes = {
-        let mut e = ar.by_index(insp.rap.index).map_err(|e| zerr(e.to_string()))?;
+    let mut rap_bytes = None;
+    if let Some(rap) = &insp.rap {
+        let mut e = ar.by_index(rap.index).map_err(|e| zerr(e.to_string()))?;
         let mut buf = Vec::new();
         (&mut e).take(64).read_to_end(&mut buf).map_err(|e| PrepError::io("read .rap", e))?;
-        rap::validate_structure(&buf)?
-    };
+        rap_bytes = Some(rap::validate_structure(&buf)?);
+    }
     let mut e = ar.by_index(insp.pkg.index).map_err(|e| zerr(e.to_string()))?;
     let mut out = File::create(pkg_out).map_err(|e| PrepError::io("create temporary PKG", e))?;
     let mut buf = vec![0u8; 1024 * 1024];

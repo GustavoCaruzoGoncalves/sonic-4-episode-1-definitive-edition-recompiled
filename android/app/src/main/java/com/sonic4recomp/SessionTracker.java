@@ -37,7 +37,7 @@ final class SessionTracker {
                     .put("state", state)
                     .put("started_at", startedAt)
                     .put("ended_at", endedAt)
-                    .put("title_id", "NPEB00153")
+                    .put("title_id", Sonic4Activity.installedEdition(context))
                     .put("pid", Process.myPid());
             try (FileOutputStream out = new FileOutputStream(partial)) {
                 out.write(session.toString().getBytes(StandardCharsets.UTF_8));

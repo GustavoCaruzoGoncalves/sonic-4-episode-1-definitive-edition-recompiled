@@ -82,8 +82,13 @@ impl GameFiles {
         Some(Self {
             prepared,
             user_data: Profiles::game_data(profile, &root),
-            slots: slots::of(profile, profiles, &root, &paths.backups_dir().join("Online")),
+            slots: slots::of(profile, profiles, &root, &paths.backups_dir().join("Online"), &config.selected_title_id),
         })
+    }
+    /// The account has one progress and the rankings are of the European edition. What another
+    /// edition does stays on this device: a trial must not write over a whole game.
+    pub fn has_account(&self) -> bool {
+        self.slots.title_id == crate::catalog::default_title().title_id
     }
     /// The game that is being played, of the player's several.
     pub fn save(&self) -> LocalSave {
@@ -382,16 +387,17 @@ impl Online {
                 .filter(|p| p.is_file())
         };
         let Some(library) = library else { return out };
+        let account = self.game.as_ref().is_none_or(GameFiles::has_account);
         out.extend([
             ("SONIC4_ONLINE_LIB", library.to_string_lossy().into_owned()),
             ("SONIC4_ONLINE_DIR", self.data_dir.to_string_lossy().into_owned()),
-            ("SONIC4_ONLINE_AUTO", if self.settings.send_results { "1" } else { "0" }.to_string()),
+            ("SONIC4_ONLINE_AUTO", if self.settings.send_results && account { "1" } else { "0" }.to_string()),
             ("SONIC4_GAME_VERSION", env!("CARGO_PKG_VERSION").to_string()),
             ("SONIC4_ACCOUNTS_FILE", in_game::file(&self.data_dir).to_string_lossy().into_owned()),
         ]
         .map(|(k, v)| (k.to_string(), v)));
         // Without a server the title screen still says who plays and has the saved games.
-        out.extend(self.client.server().map(|s| ("SONIC4_ONLINE_API".to_string(), s.to_string())));
+        out.extend(self.client.server().filter(|_| account).map(|s| ("SONIC4_ONLINE_API".to_string(), s.to_string())));
         out
     }
 
@@ -481,7 +487,7 @@ impl Online {
         if self.sync.is_some() || !self.signed_in() {
             return;
         }
-        let Some(game) = self.game.clone() else { return };
+        let Some(game) = self.game.clone().filter(GameFiles::has_account) else { return };
         self.next_sync = Instant::now() + SYNC_EVERY;
         self.sync_error = None;
         let (client, playing, ctx) = (self.client.clone(), self.playing.clone(), ctx.clone());
@@ -624,7 +630,7 @@ impl Online {
             ctx.request_repaint_after(Duration::from_secs(1));
         }
         self.tick_results(ctx, running, log);
-        if self.settings.auto_sync && self.game.is_some() && !running && !self.syncing() {
+        if self.settings.auto_sync && self.game.as_ref().is_some_and(GameFiles::has_account) && !running && !self.syncing() {
             if now >= self.next_sync {
                 self.synchronize(ctx, Mode::Automatic);
             } else {

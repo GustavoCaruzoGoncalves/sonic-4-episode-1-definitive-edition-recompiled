@@ -446,3 +446,53 @@ s32 sceNpDrmIsAvailable2(const u8* k_licensee, const char* drm_path)
 {
     return np_drm_is_available(k_licensee, drm_path);
 }
+
+/* Trial editions (the US and Japanese Episode I) ask this at start: is there a licence that turns this copy into the
+ * full game? On the console the unlock package installs <content id>.edat in exdata, encrypted for the
+ * owner of the .rap. It is decrypted here every time, with the key the launcher derived from the player's
+ * .rap; each block carries a hash, so a file that is missing, changed or for someone else's licence does not pass and the
+ * game stays a trial. */
+#define NP_DRM_ERROR_LICENSE_NOT_FOUND ((s32)0x80029521)
+#define NP_DRM_ERROR_INVALID_PARAM     ((s32)0x80029502)
+#define GAME_ERROR_CANNOT_PURCHASE     ((s32)0x80028F81)   /* "this game cannot be bought here" */
+
+static s32 np_drm_verify_upgrade(const char* content_id)
+{
+    const char* cid = GUEST_PTR(content_id, const char*);
+    const char* hdd0 = getenv("PS3_HDD0_ROOT");
+    char id[0x31], edat[1100], dec[1200];
+    size_t n = 0;
+    if (!cid) return NP_DRM_ERROR_INVALID_PARAM;
+    while (n < 0x30 && cid[n]) {
+        const char c = cid[n];
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')) return NP_DRM_ERROR_INVALID_PARAM;
+        id[n++] = c;
+    }
+    id[n] = 0;
+    if (n != 36) return NP_DRM_ERROR_INVALID_PARAM;
+    s32 result = NP_DRM_ERROR_LICENSE_NOT_FOUND;
+    if (hdd0 && *hdd0 &&
+        (size_t)snprintf(edat, sizeof edat, "%s/home/00000001/exdata/%s.edat", hdd0, id) < sizeof edat) {
+        snprintf(dec, sizeof dec, "%s.dec", edat);
+        if (edat_is_npd(edat) && edat_decrypt_file(edat, dec) == 0) result = CELL_OK;
+    }
+    fprintf(stderr, "[sceNp] full game licence %s: %s\n", id, result == CELL_OK ? "valid" : "not found, trial");
+    return result;
+}
+
+s32 sceNpDrmVerifyUpgradeLicense(const char* content_id)
+{
+    return np_drm_verify_upgrade(content_id);
+}
+
+s32 sceNpDrmVerifyUpgradeLicense2(const char* content_id)
+{
+    return np_drm_verify_upgrade(content_id);
+}
+
+/* "Unlock Full Version" of a trial leaves for the PlayStation Store. There is none here. */
+s32 sceNpDrmExecuteGamePurchase(void)
+{
+    fprintf(stderr, "[sceNp] there is no store: add the unlock package in the launcher\n");
+    return GAME_ERROR_CANNOT_PURCHASE;
+}

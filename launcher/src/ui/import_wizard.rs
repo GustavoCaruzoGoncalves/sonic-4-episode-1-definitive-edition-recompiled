@@ -1,5 +1,5 @@
 use crate::app::{LauncherApp, NavTab};
-use crate::catalog::default_title;
+use crate::catalog::{default_title, supported_editions, SupportedTitleSpec};
 use crate::game_format::zip_import::{self, ZipInspectionResult};
 use crate::game_format::{inspect_game_source, rap, DetectedGameSource};
 use crate::i18n;
@@ -108,18 +108,31 @@ impl ImportWizardState {
         self.selected_rap_path = Some(path.clone());
         self.rap_error = None;
         self.rap_validation = None;
-        let expected_cid = self
-            .detected_game
-            .as_ref()
-            .and_then(|d| d.supported_spec.map(|s| s.content_id))
-            .unwrap_or_else(|| default_title().content_id);
-        match rap::validate_rap(&path, expected_cid) {
+        match rap::validate_rap(&path, self.edition()) {
             Ok(val) => {
                 self.rap_validation = Some(val);
             }
             Err(err) => {
                 self.rap_error = Some(err);
             }
+        }
+    }
+
+    /// The edition of the chosen package.
+    fn edition(&self) -> &'static SupportedTitleSpec {
+        self.detected_game.as_ref().and_then(|d| d.supported_spec).unwrap_or_else(default_title)
+    }
+
+    /// A trial edition by itself has no licence to ask for.
+    fn needs_rap(&self) -> bool {
+        self.detected_game.as_ref().is_none_or(DetectedGameSource::needs_rap)
+    }
+
+    /// The edition the chosen files are for, in either mode.
+    fn chosen(&self) -> &'static SupportedTitleSpec {
+        match (self.mode, &self.zip_inspection) {
+            (ImportMode::ZipBundle, Some(zip)) => zip.pkg.supported_spec.unwrap_or_else(default_title),
+            _ => self.edition(),
         }
     }
 
@@ -153,6 +166,12 @@ pub fn render_import_wizard(app: &mut LauncherApp, ui: &mut egui::Ui) {
     let steps: &[(WizardStep, &str)] = if app.wizard.mode == ImportMode::ZipBundle {
         &[
             (WizardStep::SelectGame, "import.step_zip"),
+            (WizardStep::ReviewAndRun, "import.step_review_zip"),
+            (WizardStep::RunningOrDone, "import.step_prep_zip"),
+        ]
+    } else if !app.wizard.needs_rap() {
+        &[
+            (WizardStep::SelectGame, "import.step_game"),
             (WizardStep::ReviewAndRun, "import.step_review_zip"),
             (WizardStep::RunningOrDone, "import.step_prep_zip"),
         ]
@@ -202,7 +221,7 @@ fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 .family(theme::bold()),
         );
         ui.label(
-            RichText::new(i18n::t("import.zip_help"))
+            RichText::new(i18n::tf("import.zip_help", &[("editions", &supported_editions())]))
                 .size(13.0)
                 .color(theme::TEXT_SECONDARY),
         );
@@ -308,21 +327,21 @@ fn render_step_select_zip(app: &mut LauncherApp, ui: &mut egui::Ui) {
                         ),
                     ],
                 ));
-                ui.label(i18n::tf(
-                    "import.rap_found",
-                    &[
-                        ("path", &info.rap.candidate.archive_path),
-                        ("bytes", &info.rap.candidate.size.to_string()),
-                    ],
-                ));
-                ui.label(
-                    RichText::new(i18n::tf(
-                        "import.rap_status",
-                        &[("note", &info.rap.status_note)],
-                    ))
-                    .size(12.0)
-                    .color(theme::TEXT_SECONDARY),
-                );
+                if let Some(rap) = &info.rap {
+                    ui.label(i18n::tf(
+                        "import.rap_found",
+                        &[
+                            ("path", &rap.candidate.archive_path),
+                            ("bytes", &rap.candidate.size.to_string()),
+                        ],
+                    ));
+                    ui.label(
+                        RichText::new(i18n::tf("import.rap_status", &[("note", &rap.status_note)]))
+                            .size(12.0)
+                            .color(theme::TEXT_SECONDARY),
+                    );
+                }
+                package_note(ui, info.pkg.is_unlock() || info.unlock.is_some(), info.rap.is_none());
                 if info.extra_files_count > 0 {
                     ui.label(
                         RichText::new(i18n::tf(
@@ -361,7 +380,7 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 .family(theme::bold()),
         );
         ui.label(
-            RichText::new(i18n::t("import.pkg_help"))
+            RichText::new(i18n::tf("import.pkg_help", &[("editions", &supported_editions())]))
                 .size(13.0)
                 .color(theme::TEXT_SECONDARY),
         );
@@ -446,10 +465,13 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
                 } else {
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new(i18n::t("import.unsupported_help")).color(theme::ERR_CRIMSON),
+                        RichText::new(i18n::tf("import.unsupported_help", &[("editions", &supported_editions())])).color(theme::ERR_CRIMSON),
                     );
                 }
 
+                if det.supported_spec.is_some() {
+                    package_note(ui, det.is_unlock(), !det.needs_rap());
+                }
                 if !det.missing_files.is_empty() {
                     ui.add_space(6.0);
                     ui.label(
@@ -471,18 +493,26 @@ fn render_step_select_game_manual(app: &mut LauncherApp, ui: &mut egui::Ui) {
             .map(|d| d.is_supported_and_valid())
             .unwrap_or(false);
         ui.add_enabled_ui(can_next, |ui| {
-            let next = i18n::t("import.next_rap");
+            let rap = app.wizard.needs_rap();
+            let next = i18n::t(if rap { "import.next_rap" } else { "import.next_review" });
             let size = layout::action_size(ui, Vec2::new(220.0, 40.0));
                 if layout::main_button(ui, theme::gold_button(&next, size)).clicked()
             {
-                app.wizard.step = Some(WizardStep::SelectRap);
+                app.wizard.step = Some(if rap { WizardStep::SelectRap } else { WizardStep::ReviewAndRun });
             }
         });
     });
 }
 
+/// What the package is, when it is not simply the whole game.
+fn package_note(ui: &mut Ui, unlocks: bool, trial: bool) {
+    let key = if unlocks { "import.unlock_note" } else if trial { "import.trial_note" } else { return };
+    ui.add_space(4.0);
+    ui.label(RichText::new(i18n::t(key)).size(13.0).color(theme::RING_GOLD));
+}
+
 fn render_step_select_rap(app: &mut LauncherApp, ui: &mut egui::Ui) {
-    let expected_rap = default_title().expected_rap_filename;
+    let expected_rap = app.wizard.edition().expected_rap_filename;
     theme::card(ui, |ui| {
         ui.label(
             RichText::new(i18n::t("import.rap_title"))
@@ -609,10 +639,9 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     "import.inner_pkg",
                     &[("path", &info.pkg.candidate.archive_path)],
                 ));
-                ui.label(i18n::tf(
-                    "import.inner_rap",
-                    &[("path", &info.rap.candidate.archive_path)],
-                ));
+                if let Some(rap) = &info.rap {
+                    ui.label(i18n::tf("import.inner_rap", &[("path", &rap.candidate.archive_path)]));
+                }
                 ui.label(RichText::new(i18n::t("import.precheck_ok")).color(theme::EMERALD_OK));
             }
         } else {
@@ -626,7 +655,7 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
                     &[("path", &platform::display_path(&det.path))],
                 ));
             }
-            if let Some(ref rap) = app.wizard.rap_validation {
+            if let Some(rap) = app.wizard.rap_validation.as_ref().filter(|_| app.wizard.needs_rap()) {
                 ui.label(i18n::tf("import.rap_review", &[("name", &rap.filename)]));
             }
         }
@@ -636,13 +665,14 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
             "import.dest",
             &[(
                 "path",
-                &app.paths.game_prepared_dir("NPEB00153").display().to_string(),
+                &app.paths.game_prepared_dir(app.wizard.chosen().title_id).display().to_string(),
             )],
         ));
         }
 
         ui.add_space(10.0);
-        if app.toolchain.promoted_runtime_exe.is_none() {
+        let can_run = app.toolchain.runtime_for(app.wizard.chosen().title_id).is_some();
+        if !can_run {
             ui.label(
                 RichText::new(i18n::t("import.need_runtime_folder")).color(theme::ERR_CRIMSON),
             );
@@ -651,14 +681,13 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
         ui.add_space(14.0);
         layout::actions(ui, |ui| {
             if layout::button(ui, i18n::t("import.back")).clicked() {
-                app.wizard.step = Some(if app.wizard.mode == ImportMode::ZipBundle {
+                app.wizard.step = Some(if app.wizard.mode == ImportMode::ZipBundle || !app.wizard.needs_rap() {
                     WizardStep::SelectGame
                 } else {
                     WizardStep::SelectRap
                 });
             }
             layout::gap(ui);
-            let can_run = app.toolchain.promoted_runtime_exe.is_some();
             let confirm = i18n::t("import.confirm");
             let width = layout::action_size(ui, Vec2::new(260.0, 44.0)).x;
             layout::fit(ui, width);
@@ -671,16 +700,14 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
                         .zip_inspection
                         .clone()
                         .map(PipelineInput::ZipArchive)
-                } else if let (Some(src), Some(rap)) = (
-                    app.wizard.selected_source_path.clone(),
-                    app.wizard.selected_rap_path.clone(),
-                ) {
-                    Some(PipelineInput::Manual {
-                        source_path: src,
-                        rap_path: rap,
-                    })
                 } else {
-                    None
+                    let rap_path = app.wizard.selected_rap_path.clone().filter(|_| app.wizard.needs_rap());
+                    let complete = rap_path.is_some() || !app.wizard.needs_rap();
+                    app.wizard
+                        .selected_source_path
+                        .clone()
+                        .filter(|_| complete)
+                        .map(|source_path| PipelineInput::Manual { source_path, rap_path })
                 };
 
                 if let Some(input) = input_opt {
@@ -688,6 +715,7 @@ fn render_step_review(app: &mut LauncherApp, ui: &mut egui::Ui) {
                         input,
                         paths: app.paths.clone(),
                         toolchain: app.toolchain.clone(),
+                        installed: app.config.installed_games.clone(),
                     };
                     app.logger.info(
                         LogCategory::Import,
@@ -721,6 +749,10 @@ fn render_step_running(app: &mut LauncherApp, ui: &mut egui::Ui) {
 
     if !snap.running && !app.wizard.applied_result {
         if let Some(ref rec) = snap.result {
+            if platform::HANDHELD {
+                // The folder of the game has room for one edition; the import replaced the other.
+                app.config.installed_games.clear();
+            }
             app.config
                 .installed_games
                 .insert(rec.title_id.clone(), rec.clone());

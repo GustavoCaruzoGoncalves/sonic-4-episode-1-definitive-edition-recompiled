@@ -31,6 +31,11 @@
 #include "../../../common/controls/press_latch.h"
 #include "ultrawide.h"
 
+/* The edition this runtime was compiled for: runtime/regions/Region.cmake. */
+#ifndef SONIC4_TITLE_ID
+#define SONIC4_TITLE_ID "NPEB00153"
+#endif
+
 extern "C" int main(int argc, char** argv);
 
 namespace {
@@ -291,7 +296,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char** 
     set_default("SONIC4_CONFIG_FILE", path);
     snprintf(path, sizeof path, "%s/glyphs.conf", root);
     set_default("SONIC4_GLYPHS_CONF", path);
-    set_default("PS3_NATIVE_CONTENT_ID", "NPEB00153");
+    set_default("PS3_NATIVE_CONTENT_ID", SONIC4_TITLE_ID);
     set_default("PS3_TITLE", "Sonic the Hedgehog 4 Episode I");
     set_default("PAD_NO_HOST", "1");
     snprintf(path, sizeof path, "%s/sonic4.log", root);

@@ -284,6 +284,7 @@ extern "C" void ps3_native_hle_gate(uint32_t nid, ppu_context* ctx) {
                                     "cellSysutilEnableBgmPlaybackEx", "cellSysutilDisableBgmPlaybackEx", "cellSysutilSetBgmPlaybackExtraParam",
                                     "cellSysutilGetBgmPlaybackStatus",
                                     "sceNpDrmIsAvailable2",
+                                    "sceNpDrmVerifyUpgradeLicense2", "sceNpDrmExecuteGamePurchase",   // the trial editions
                                     "cellSysutilGetSystemParamInt",
                                     "cellRtcGetCurrentTick", "cellRtcGetCurrentClockLocalTime", "cellRtcGetDayOfWeek",
                                     "cellPadInit", "cellPadEnd",
@@ -534,6 +535,13 @@ extern "C" void ps3_native_hle_gate(uint32_t nid, ppu_context* ctx) {
         const uint32_t percentage = (uint32_t)ctx->gpr[5];
         if ((percentage & 3u) || !guest_backed(percentage, 4)) {
             std::fprintf(stderr, "[native-blocked] trophy progress percentage=0x%08X\n", percentage);
+            std::fflush(stderr); ps3_native_stop();
+        }
+    }
+    if (nid == cached_nid("sceNpDrmVerifyUpgradeLicense2")) {
+        const uint32_t id = (uint32_t)ctx->gpr[3];
+        if (!id || id > UINT32_MAX - 0x30u || !guest_backed(id, 0x30)) {
+            std::fprintf(stderr, "[native-blocked] sceNpDrmVerifyUpgradeLicense2 id=0x%08X\n", id);
             std::fflush(stderr); ps3_native_stop();
         }
     }

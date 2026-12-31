@@ -13,7 +13,10 @@ use serde::{Deserialize, Serialize};
 use sonic4_online_contracts::api::SAVE_SLOTS;
 use std::path::{Path, PathBuf};
 
-const SAVE_FOLDER: &str = "dev_hdd0/home/00000001/savedata/NPEB00153_0";
+/// Every edition of the game (docs/REGIONS.md) names its folder after its title ID.
+fn save_folder(title_id: &str) -> String {
+    format!("dev_hdd0/home/00000001/savedata/{title_id}_0")
+}
 
 #[derive(Serialize, Deserialize, Default)]
 struct State {
@@ -27,6 +30,7 @@ pub struct Slots {
     /// `Profiles::game_data`.
     pub data: PathBuf,
     pub backups: PathBuf,
+    pub title_id: String,
 }
 
 impl Slots {
@@ -52,7 +56,7 @@ impl Slots {
     }
     pub fn save(&self, slot: u8) -> LocalSave {
         let backups = if slot == 0 { self.backups.clone() } else { self.backups.join(format!("slot-{slot}")) };
-        LocalSave { slot, dir: self.save_root(slot).join(SAVE_FOLDER), backups }
+        LocalSave { slot, dir: self.save_root(slot).join(save_folder(&self.title_id)), backups }
     }
     pub fn exists(&self, slot: u8) -> bool {
         self.save(slot).exists()
@@ -82,10 +86,11 @@ impl Slots {
 }
 
 /// `backups`: the folder for all profiles.
-pub fn of(profile: &str, profiles: &crate::profiles::Profiles, gamedata: &Path, backups: &Path) -> Slots {
+pub fn of(profile: &str, profiles: &crate::profiles::Profiles, gamedata: &Path, backups: &Path, title_id: &str) -> Slots {
     Slots {
         dir: profiles.dir(profile),
         data: crate::profiles::Profiles::game_data(profile, gamedata),
         backups: if profile == crate::profiles::MAIN { backups.to_path_buf() } else { backups.join(profile) },
+        title_id: title_id.to_string(),
     }
 }

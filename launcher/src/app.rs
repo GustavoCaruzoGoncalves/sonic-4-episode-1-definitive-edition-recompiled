@@ -233,6 +233,16 @@ impl LauncherApp {
             .get(&self.config.selected_title_id)
     }
 
+    /// Everything that belongs to a game (saves, art, accounts) follows the selected one.
+    pub fn select_game(&mut self, ctx: &egui::Context, title_id: &str) {
+        if self.config.selected_title_id == title_id || !self.config.installed_games.contains_key(title_id) {
+            return;
+        }
+        self.config.selected_title_id = title_id.to_string();
+        self.save_config();
+        self.reload_game_artwork(ctx);
+    }
+
     /// The archive of the selected game.
     pub fn selected_cpk(&self) -> Option<PathBuf> {
         let r = self.selected_game_record()?;

@@ -23,6 +23,12 @@ stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
 app="$stage$root"
 mkdir -p "$app/game" "$app/LICENSES" "$out"
 cp "$card"/sonic4-{launcher,game}.nro "$app/"
+# Other editions, from NX_REGION=... scripts/build-switch.sh, built with the same NX_APP_ROOT (docs/REGIONS.md).
+for f in "$card"/sonic4-game-NP*.nro; do
+    [[ -f "$f" ]] || continue
+    grep -aq "$root" "$f" || { echo "ERROR: $f was not built for $root (NX_APP_ROOT)" >&2; exit 1; }
+    cp "$f" "$app/"
+done
 [[ ! -f "$card/game/pipeline_seed.list" ]] || cp "$card/game/pipeline_seed.list" "$app/game/"
 sed "s/@VERSION@/$version/" "$repo/packaging/switch/README.txt" > "$stage/README.txt"
 cp "$repo/LICENSE" "$app/LICENSES/LICENSE.txt"

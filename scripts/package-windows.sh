@@ -65,6 +65,8 @@ cp "$LAUNCHER_EXE" "$STAGE/Sonic4RecompLauncher.exe"
 cp "$REPO_DIR/recomplauncher.json" "$STAGE/recomplauncher.json"
 cp "$RUNTIME_EXE" "$STAGE/Runtime/ps3-native-module.exe"
 cp "$ONLINE_LIB" "$STAGE/Runtime/sonic4_online.dll"
+# Other editions, from scripts/build-windows-runtime.sh --region: REGIONS="NPUB30127 NPJB00035" (docs/REGIONS.md).
+for id in ${REGIONS:-}; do cp "$REPO_DIR/build/win-runtime-$id/out/ps3-native-module.exe" "$STAGE/Runtime/ps3-native-module-$id.exe"; done
 [[ -f "$SPIRV_DLL" ]] || { echo "ERROR: spirv-cross-c-shared.dll not found (set SPIRV_DLL)" >&2; exit 1; }
 cp "$SPIRV_DLL" "$STAGE/Runtime/spirv-cross-c-shared.dll"
 python3 "$REPO_DIR/scripts/neutral_paths.py" "$STAGE/Sonic4RecompLauncher.exe" "$STAGE/Runtime/sonic4_online.dll"

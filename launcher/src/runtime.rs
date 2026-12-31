@@ -260,7 +260,7 @@ impl RuntimeController {
 
         // Pre-launch integrity checks + auto-sync the runtime bundled with this launcher if it changed
         let exe_path = PathBuf::from(&record.runtime_exe_path);
-        if let Some(ref bundled_exe) = toolchain.promoted_runtime_exe {
+        if let Some(bundled_exe) = toolchain.runtime_for(&record.title_id) {
             if bundled_exe.is_file() && bundled_exe != &exe_path {
                 let needs_sync = match (fs::metadata(bundled_exe), fs::metadata(&exe_path)) {
                     (Ok(src_m), Ok(dst_m)) => {
@@ -396,10 +396,9 @@ impl RuntimeController {
         let runtime_ini = paths.platform_runtime_ini();
         let keys = sonic4_prep::keyvault::load_with_runtime_ini(&paths.platform_cache_dir(), &runtime_ini, None)
             .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
-        let spec = crate::catalog::default_title();
         let rap_path = paths
             .game_license_dir(&record.title_id)
-            .join(spec.expected_rap_filename);
+            .join(record.spec().unwrap_or_else(default_title).expected_rap_filename);
         if rap_path.is_file() {
             if let Ok(rap_raw) = fs::read(&rap_path) {
                 if let Ok(rap) = sonic4_prep::rap::validate_structure(&rap_raw) {
@@ -696,7 +695,7 @@ impl RuntimeController {
         let target_h = graphics.height;
         let want_resize =
             graphics.display_mode == DisplayMode::Windowed && (target_w != 1280 || target_h != 720);
-        let expected_key = default_title().expected_audio_notify_key.to_string();
+        let expected_key = record.spec().unwrap_or_else(default_title).expected_audio_notify_key.to_string();
 
         thread::spawn(move || {
             let start = Instant::now();
@@ -855,7 +854,11 @@ impl RuntimeController {
         let logs = {
             let dir = match self.current_session() {
                 Some(session) => Some(session.run_dir),
-                None => latest_run_dir(&paths.game_logs_dir(default_title().title_id)),
+                // Whichever edition was played last.
+                None => crate::catalog::SUPPORTED_TITLES
+                    .iter()
+                    .filter_map(|s| latest_run_dir(&paths.game_logs_dir(s.title_id)))
+                    .max_by_key(|d| d.file_name().map(|n| n.to_owned())),
             };
             dir.map(|d| vec![d.join("stderr.log"), d.join("stdout.log")])
                 .unwrap_or_default()

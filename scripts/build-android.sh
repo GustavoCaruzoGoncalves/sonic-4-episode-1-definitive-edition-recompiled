@@ -8,6 +8,8 @@
 #
 # Optional:
 #   AOT_BOOT / AOT_SPU           Existing PPU/SPU AOT directories
+#   REGIONS                      Other editions to include, such as "NPUB30127 NPJB00035" (docs/REGIONS.md).
+#                                Their code: tools/regions/game_code.py --android --region ID --out build/android-aot-ID
 #   BUILD_DIR                    Default: build/android
 #   JOBS                         Default: nproc
 set -euo pipefail
@@ -80,14 +82,21 @@ if [[ ! -d "$GLSLANG_INSTALL/lib/cmake/glslang" ]]; then
 fi
 
 MAIN_BUILD="$BUILD_DIR/native"
-cmake -S "$REPO_DIR/runtime/android/ps3-native" -B "$MAIN_BUILD" "${COMMON[@]}" \
+native() { # <build folder> <boot> <spu> [option...]
+cmake -S "$REPO_DIR/runtime/android/ps3-native" -B "$1" "${COMMON[@]}" \
     -DPS3RECOMP_FIBER_BACKEND=aarch64 -DPS3RECOMP_RSX_VULKAN=ON -DPS3RECOMP_BUILD_TESTS=OFF \
     -DPS3RECOMP_ATRAC_LGPL=OFF \
     -DPS3RECOMP_VULKAN_INCLUDE_DIR="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" \
     -DSDL2_DIR="$SDL2_INSTALL/lib/cmake/SDL2" \
     -Dglslang_DIR="$GLSLANG_INSTALL/lib/cmake/glslang" \
-    -DPS3_NATIVE_RECOMP_DIR="$AOT_BOOT" -DPS3_NATIVE_SPU_DIR="$AOT_SPU"
-cmake --build "$MAIN_BUILD" --target ps3-native-module --parallel "$JOBS"
+    -DPS3_NATIVE_RECOMP_DIR="$2" -DPS3_NATIVE_SPU_DIR="$3" "${@:4}"
+cmake --build "$1" --target ps3-native-module --parallel "$JOBS"
+}
+native "$MAIN_BUILD" "$AOT_BOOT" "$AOT_SPU"
+for id in ${REGIONS:-}; do
+    code="$REPO_DIR/build/android-aot-$id"
+    native "$BUILD_DIR/native-$id" "$code/boot" "$code/spu/aot" -DSONIC4_REGION_MAP="$REPO_DIR/runtime/regions/$id.json"
+done
 
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android29-clang"
 # ring/cc look for aarch64-linux-android-clang. NDK 28 only ships API-level wrappers.
@@ -103,6 +112,8 @@ LAUNCHER_SO="$REPO_DIR/android/launcher/target/aarch64-linux-android/release/lib
 JNI="$BUILD_DIR/jniLibs/arm64-v8a"
 mkdir -p "$JNI"
 "$NDK_BIN/llvm-strip" --strip-debug -o "$JNI/libmain.so" "$MAIN_BUILD/libmain.so"
+rm -f "$JNI"/libmain_*.so
+for id in ${REGIONS:-}; do "$NDK_BIN/llvm-strip" --strip-debug -o "$JNI/libmain_$id.so" "$BUILD_DIR/native-$id/libmain.so"; done
 "$NDK_BIN/llvm-strip" --strip-unneeded -o "$JNI/libSDL2.so" "$SDL2_INSTALL/lib/libSDL2.so"
 rm -f "$JNI/libsonic4prep.so" # shipped up to 0.9.0-beta.2
 "$NDK_BIN/llvm-strip" --strip-unneeded -o "$JNI/libsonic4launcher.so" "$LAUNCHER_SO"

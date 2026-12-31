@@ -42,7 +42,8 @@ while the game is in front.
 ## Requirements
 
 - A legal copy of Sonic the Hedgehog 4: Episode I EU (`NPEB00153`): the `.pkg`
-  and its `.rap`.
+  and its `.rap`. The setup of RecompLauncher installs this edition only
+  ([REGIONS.md](REGIONS.md)).
 - A RecompLauncher release that actually contains `recomplauncher.json`.
   Windows and Linux portable archives ship the file next to the executable.
   The AppImage ships it at the AppDir root.

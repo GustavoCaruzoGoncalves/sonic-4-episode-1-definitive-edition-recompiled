@@ -143,7 +143,7 @@ fn prepare_from_zip(
 ) -> i32 {
     progress(0.08, "Reading the ZIP");
     match zip_import::inspect_game_zip(zip_path) {
-        Ok(info) if info.is_ready_to_import() => {
+        Ok(info) if info.is_ready_to_import() && info.pkg.title_id == default_title().title_id => {
             run_pipeline_with_progress(
                 paths,
                 logger,
@@ -174,12 +174,25 @@ fn prepare_from_files(
         println!("wrong-input rap A .pkg needs its matching .rap licence.");
         return 3;
     };
+    // recomplauncher.json names the files of the European edition; the others are imported in the
+    // launcher itself (docs/REGIONS.md).
+    match crate::game_format::inspect_game_source(pkg, None) {
+        Ok(found) if found.content_id == default_title().content_id => {}
+        Ok(found) => {
+            println!("wrong-input game That is {}. This setup takes the EU copy ({}).", found.title_id, default_title().title_id);
+            return 3;
+        }
+        Err(err) => {
+            println!("wrong-input game {err}");
+            return 3;
+        }
+    }
     run_pipeline_with_progress(
         paths,
         logger,
         PipelineInput::Manual {
             source_path: pkg.to_path_buf(),
-            rap_path,
+            rap_path: Some(rap_path),
         },
         stamp_path,
         pkg,
@@ -206,6 +219,8 @@ fn run_pipeline_with_progress(
         input,
         paths: paths.clone(),
         toolchain: DiscoveredToolchain::discover(),
+        // Setup there installs a game; it does not unlock a trial.
+        installed: Default::default(),
     };
     if req.toolchain.promoted_runtime_exe.is_none() {
         eprintln!("The native runtime is missing from this install.");

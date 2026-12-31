@@ -152,6 +152,9 @@ s32 sceNpManagerGetNetworkTime(u32 pTick);
  * decrypts that title's files on open. Always CELL_OK (licence present). */
 s32 sceNpDrmIsAvailable(const u8* k_licensee, const char* drm_path);
 s32 sceNpDrmIsAvailable2(const u8* k_licensee, const char* drm_path);
+s32 sceNpDrmVerifyUpgradeLicense(const char* content_id);
+s32 sceNpDrmVerifyUpgradeLicense2(const char* content_id);
+s32 sceNpDrmExecuteGamePurchase(void);
 
 /* Set the fake PSN username (call before sceNpInit if desired) */
 void sceNpSetFakeUsername(const char* username);

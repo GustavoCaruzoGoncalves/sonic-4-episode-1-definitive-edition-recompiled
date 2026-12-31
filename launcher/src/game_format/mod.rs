@@ -1,7 +1,7 @@
 pub mod rap;
 pub mod zip_import;
 
-use crate::catalog::{find_by_content_id, find_by_title_id, SupportedTitleSpec};
+use crate::catalog::{find_by_package, SupportedTitleSpec};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,16 @@ pub struct DetectedGameSource {
 }
 
 impl DetectedGameSource {
+    /// This package is not the game: it unlocks the trial edition already installed.
+    pub fn is_unlock(&self) -> bool {
+        self.supported_spec.is_some_and(|s| s.is_unlock_package(&self.content_id))
+    }
+
+    /// The trial editions open without a licence.
+    pub fn needs_rap(&self) -> bool {
+        self.is_unlock() || !self.supported_spec.is_some_and(SupportedTitleSpec::is_trial)
+    }
+
     pub fn is_supported_and_valid(&self) -> bool {
         self.supported_spec.is_some() && self.missing_files.is_empty()
     }
@@ -41,7 +51,7 @@ pub fn inspect_game_source(
     })?;
     let header = sonic4_prep::pkg::read_header(&mut f).map_err(String::from)?;
     let title_id = sonic4_prep::catalog::title_id_from_content_id(&header.content_id);
-    let spec = find_by_content_id(&header.content_id).or_else(|| find_by_title_id(&title_id));
+    let spec = find_by_package(&header.content_id);
 
     let mut det = DetectedGameSource {
         path: path.to_path_buf(),
@@ -56,7 +66,7 @@ pub fn inspect_game_source(
         file_count: header.item_count as usize,
     };
 
-    if let (Some(ks), Some(_)) = (keys, spec) {
+    if let (Some(ks), Some(_), false) = (keys, spec, det.is_unlock()) {
         let insp = sonic4_prep::prepare::inspect_pkg_file(&mut f, Some(ks)).map_err(String::from)?;
         det.title = insp.title;
         det.app_version = insp.app_version;

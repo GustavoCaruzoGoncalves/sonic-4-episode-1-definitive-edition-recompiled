@@ -5,6 +5,7 @@
 //! time. The user supplies only the PKG and the RAP (see `docs/KEYS.md`).
 
 pub mod catalog;
+pub mod edat;
 pub mod error;
 pub mod keys;
 pub mod keyvault;

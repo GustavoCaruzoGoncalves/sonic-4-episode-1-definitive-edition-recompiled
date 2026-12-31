@@ -22,7 +22,7 @@ def pointer_table_seeds(elf):
     return sorted(seeds)
 
 
-def select_boot(directory, entry, limit=256, seeds=(), pages=(), apply_sonic4_patches=True):
+def select_boot(directory, entry, limit=256, seeds=(), pages=(), apply_sonic4_patches=True, region_map=None):
     directory = Path(directory)
     index, calls, preamble = {}, {}, None
     pattern = re.compile(r'^void func_([0-9A-F]{8})\(ppu_context\* ctx\) \{', re.M)
@@ -78,7 +78,7 @@ def select_boot(directory, entry, limit=256, seeds=(), pages=(), apply_sonic4_pa
         if not path.exists() or path.read_text(encoding='utf-8') != text:
             path.write_text(text, encoding='utf-8', newline='\n')
     if apply_sonic4_patches:
-        apply_sonic4_boot_patches(output)
+        apply_sonic4_boot_patches(output, region_map=region_map)
     external = set().union(*(calls[a] for a in selected)) - selected
     chunks.append('extern "C" void ppu_unlifted_stub(uint64_t, ppu_context*);')
     for address in sorted(external):

@@ -1,8 +1,11 @@
 //! Developer CLI for the preparation pipeline.
 //!
 //! sonic4-prep inspect  --pkg <file.pkg>
-//! sonic4-prep eboot    --pkg <file.pkg> --rap <file.rap> --out <EBOOT.elf>
-//! sonic4-prep prepare  (--pkg <file.pkg> --rap <file.rap> | --zip <file.zip>) --out <dir> [--android]
+//! sonic4-prep eboot    --pkg <file.pkg> [--rap <file.rap>] --out <EBOOT.elf>
+//! sonic4-prep prepare  (--pkg <file.pkg> [--rap <file.rap>] | --zip <file.zip>) --out <dir> [--android]
+//! sonic4-prep unlock   --pkg <unlock.pkg> --rap <file.rap> --out <dev_hdd0>
+//!
+//! A trial edition (US, Japan) takes no --rap; `unlock` then makes it the full game.
 
 use sonic4_prep::keyvault;
 use sonic4_prep::prepare::{self, CpkPlacement, OutputLayout};
@@ -12,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 fn usage() -> ! {
-    eprintln!("usage: sonic4-prep <inspect|eboot|prepare> [--pkg F] [--rap F] [--zip F] [--out P] [--android]");
+    eprintln!("usage: sonic4-prep <inspect|eboot|prepare|unlock> [--pkg F] [--rap F] [--zip F] [--out P] [--android]");
     std::process::exit(2)
 }
 
@@ -49,6 +52,10 @@ fn read_rap(p: &Path) -> sonic4_prep::PrepResult<[u8; 16]> {
     rap::validate_structure(&b)
 }
 
+fn optional_rap(opts: &HashMap<String, String>) -> sonic4_prep::PrepResult<Option<[u8; 16]>> {
+    opts.get("rap").map(|p| read_rap(Path::new(p))).transpose()
+}
+
 fn run(cmd: &str, opts: &HashMap<String, String>, android: bool) -> sonic4_prep::PrepResult<()> {
     let keys = keyvault::load(&keyvault::default_cache_dir(), None)?;
     match cmd {
@@ -62,7 +69,7 @@ fn run(cmd: &str, opts: &HashMap<String, String>, android: bool) -> sonic4_prep:
         "eboot" => {
             let pkg = path(opts, "pkg");
             let insp = prepare::inspect_pkg(&pkg, Some(&keys))?;
-            let elf = prepare::decrypt_eboot(&pkg, &insp, &read_rap(&path(opts, "rap"))?, &keys)?;
+            let elf = prepare::decrypt_eboot(&pkg, &insp, optional_rap(opts)?.as_ref(), &keys)?;
             std::fs::write(path(opts, "out"), &elf.bytes).map_err(|e| sonic4_prep::PrepError::io("write ELF", e))?;
             println!("key_revision={:04X}", elf.info.key_revision);
             println!("elf_sha256={}", elf.sha256);
@@ -74,14 +81,13 @@ fn run(cmd: &str, opts: &HashMap<String, String>, android: bool) -> sonic4_prep:
             let (pkg, rap_bytes, rap_name) = if let Some(z) = opts.get("zip") {
                 let open = || std::fs::File::open(z).map_err(|e| sonic4_prep::PrepError::io("open ZIP", e));
                 let insp = zipimp::inspect(open()?)?;
-                println!("zip: pkg={} rap={}", insp.pkg.path, insp.rap.path);
+                println!("zip: pkg={} rap={}", insp.pkg.path, insp.rap.as_ref().map_or("none", |r| r.path.as_str()));
                 let tmp = out.join("import.pkg.tmp");
                 let (p, r) = zipimp::extract(open()?, &insp, &tmp, &cancel, |_, _| {})?;
-                (p, r, insp.rap.file_name.clone())
+                (p, r, insp.rap.map(|r| r.file_name).unwrap_or_default())
             } else {
-                let rp = path(opts, "rap");
-                let name = rp.file_name().unwrap_or_default().to_string_lossy().to_string();
-                (path(opts, "pkg"), read_rap(&rp)?, name)
+                let name = opts.get("rap").and_then(|p| Path::new(p).file_name()).unwrap_or_default().to_string_lossy().to_string();
+                (path(opts, "pkg"), optional_rap(opts)?, name)
             };
             let layout = if android {
                 OutputLayout {
@@ -99,7 +105,7 @@ fn run(cmd: &str, opts: &HashMap<String, String>, android: bool) -> sonic4_prep:
                 }
             };
             let mut last = String::new();
-            let game = prepare::prepare(&pkg, &rap_bytes, &rap_name, &keys, &layout, &cancel, |st, f, _| {
+            let game = prepare::prepare(&pkg, rap_bytes.as_ref(), &rap_name, &keys, &layout, &cancel, |st, f, _| {
                 let s = format!("{} {:>3}%", st.code(), (f * 100.0) as u32);
                 if s != last {
                     eprintln!("{s}");
@@ -111,6 +117,14 @@ fn run(cmd: &str, opts: &HashMap<String, String>, android: bool) -> sonic4_prep:
             }
             keys.write_ini(&out.join("platform_runtime.ini"))?;
             println!("{}", serde_json::to_string_pretty(&game).unwrap());
+        }
+        "unlock" => {
+            let mut pkg = std::fs::File::open(path(opts, "pkg")).map_err(|e| sonic4_prep::PrepError::io("open PKG", e))?;
+            let spec = prepare::unlock_target(&mut pkg)?.ok_or_else(|| {
+                sonic4_prep::PrepError::new(sonic4_prep::error::ErrorKind::UnsupportedGame, "this package does not unlock a supported game")
+            })?;
+            prepare::install_unlock(&mut pkg, &read_rap(&path(opts, "rap"))?, &keys, spec, &path(opts, "out"))?;
+            println!("unlocked={}", spec.title_id);
         }
         _ => usage(),
     }
