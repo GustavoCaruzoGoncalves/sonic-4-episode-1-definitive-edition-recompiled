@@ -290,6 +290,7 @@ fn kind_from(code: jint) -> Option<PickKind> {
         PickKind::DiagnosticsZip,
         PickKind::Prototype,
         PickKind::Mod,
+        PickKind::PhoneApp,
     ]
     .into_iter()
     .find(|k| *k as jint == code)

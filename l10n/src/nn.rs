@@ -68,6 +68,46 @@ pub fn textures(b: &[u8]) -> Vec<String> {
     names().unwrap_or_default()
 }
 
+/// A model of the console for textures that have light and shadow painted in: the parts
+/// that get a second texture with steps of light (`..toon..`) and whose own one is in
+/// `painted` show it as it is. Gives the model and the names of those second textures,
+/// which have to be black for this.
+pub fn painted(b: &[u8], painted: impl Fn(&str) -> bool) -> Option<(Vec<u8>, BTreeSet<String>)> {
+    if !b.starts_with(b"NCIF") {
+        return None;
+    }
+    let u = |o: usize| Some(u32::from_be_bytes(b.get(o..o.checked_add(4)?)?.try_into().ok()?) as usize);
+    let at = |o: usize| u(o)?.checked_add(BASE);
+    let list = chunks(b)?;
+    let main = |id: &[u8; 4]| at(list.iter().find(|c| c.0 == *id)?.1);
+    let (names, model) = (main(b"NCTL")?, main(b"NCOB")?);
+    let name = |i: usize| {
+        let s = b.get(at(at(names + 4)?.checked_add(i.checked_mul(20)?)? + 4)?..)?;
+        Some(String::from_utf8_lossy(&s[..s.iter().position(|c| *c == 0)?]).to_ascii_uppercase())
+    };
+    let (mut out, mut steps) = (b.to_vec(), BTreeSet::new());
+    for i in 0..u(model + 16)?.min(4096) {
+        let m = at(at(model + 20)? + 8 * i + 4)?;
+        if u(m + 20)? != 2 {
+            continue;
+        }
+        let (tex, colour) = (at(m + 24)?, at(m + 8)?);
+        let (own, second) = (name(u(tex + 4)?)?, name(u(tex + 64 + 4)?)?);
+        if !second.contains("TOON") || !painted(&own) {
+            continue;
+        }
+        // Ambient, diffuse (its fourth is how solid it is), specular, and what it has
+        // without any light.
+        for (o, v) in [(4, 0f32), (20, 0.), (36, 0.), (52, 1.)] {
+            for c in 0..3 {
+                out.get_mut(colour + o + 4 * c..colour + o + 4 * c + 4)?.copy_from_slice(&v.to_be_bytes());
+            }
+        }
+        steps.insert(second);
+    }
+    (!steps.is_empty()).then_some((out, steps))
+}
+
 /// Animations have the same layout in both versions: only the byte order changes.
 fn motion(b: &[u8], list: &[([u8; 4], usize, usize)]) -> Option<Vec<u8>> {
     let &(id, at, len) = list.iter().find(|c| matches!(&c.0, b"NZMO" | b"NZMA" | b"NZCA" | b"NZLI" | b"NZMC"))?;

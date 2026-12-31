@@ -9,6 +9,8 @@
 - **Mods of the PC version**, on every platform: install them from a ZIP in *Settings > Mods*, as they are. Textures, models, animations,
   effects, music and sounds are used; the shaders and programs of the PC version are left out. Textures can be up to twice as wide and high as the game's own; larger ones are
   made smaller, and the page says how many. See [docs/MODS.md](docs/MODS.md).
+- **iPhone Textures**, on every platform: Sonic, the enemies and the bosses with the painted textures of the iPhone and iPad version, and
+  sharper item boxes. You need your own copy of version 1.5.2 as an `.ipa` file; see [docs/PHONE_TEXTURES.md](docs/PHONE_TEXTURES.md).
 - **RecompLauncher**: a Mods tab, more settings (anti-aliasing, gameplay options), clear messages when the game cannot start, and reports of the
   game's trophies for Recomp Achievements. See [docs/RECOMPLAUNCHER.md](docs/RECOMPLAUNCHER.md).
 

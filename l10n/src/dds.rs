@@ -152,7 +152,7 @@ pub fn from_picture(d: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The largest picture of a file that passed `playable`, whatever its format.
-fn pixels(d: &[u8], w: usize, h: usize) -> Option<Image> {
+pub(crate) fn pixels(d: &[u8], w: usize, h: usize) -> Option<Image> {
     let mut out = Image::new(w, h);
     let p = &d[128..];
     let code = &d[84..88];
@@ -222,7 +222,7 @@ fn half(img: &Image) -> Image {
 }
 
 /// A DXT1 file, or DXT5 if anything in the picture is transparent.
-fn compressed(img: &Image, mips: usize) -> Vec<u8> {
+pub(crate) fn compressed(img: &Image, mips: usize) -> Vec<u8> {
     let clear = img.px.iter().any(|p| p[3] < 255);
     let size = if clear { 16 } else { 8 };
     let levels = mips.min(img.w.max(img.h).ilog2() as usize + 1);
@@ -266,6 +266,30 @@ fn compressed(img: &Image, mips: usize) -> Vec<u8> {
         }
     }
     d
+}
+
+/// Where a file says that it wants the transparency of the one it replaces: a part of the
+/// header that nothing else uses.
+const KEEP_ALPHA: (std::ops::Range<usize>, &[u8]) = (32..36, b"S4KA");
+
+pub(crate) fn keep_alpha(d: &mut [u8]) {
+    d[KEEP_ALPHA.0].copy_from_slice(KEEP_ALPHA.1);
+}
+
+/// `new` with the transparency of `old` if it asks for it and both have the same size.
+/// Only the blocks are put together, so nothing is compressed twice.
+pub(crate) fn take_alpha(new: Vec<u8>, old: &[u8]) -> Vec<u8> {
+    let plain = |d: &[u8], kind: &[u8]| playable(d) && d[84..88] == *kind && le(d, 28) <= 1;
+    let same = plain(&new, b"DXT1") && plain(old, b"DXT5") && new[12..20] == old[12..20];
+    if new.get(KEEP_ALPHA.0) != Some(KEEP_ALPHA.1) || !same {
+        return new;
+    }
+    let mut out = old[..128].to_vec();
+    for (color, block) in new[128..].chunks_exact(8).zip(old[128..].chunks_exact(16)) {
+        out.extend_from_slice(&block[..8]);
+        out.extend_from_slice(color);
+    }
+    out
 }
 
 /// Replaces the pixels, keeping the header and therefore size and format.
@@ -421,6 +445,13 @@ fn encode_block(px: &[[u8; 4]; 16]) -> [u8; 16] {
     let idx = best.0.iter().enumerate().fold(0u32, |v, (i, &k)| v | (k as u32) << (2 * i));
     out[12..16].copy_from_slice(&idx.to_le_bytes());
     out
+}
+
+/// The same picture all black.
+pub(crate) fn black(d: &[u8]) -> Option<Vec<u8>> {
+    let mut out = d.to_vec();
+    out.get_mut(128..).filter(|_| d.get(84..88) == Some(b"DXT1"))?.fill(0);
+    Some(out)
 }
 
 #[cfg(test)]

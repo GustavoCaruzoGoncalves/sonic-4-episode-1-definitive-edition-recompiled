@@ -82,8 +82,10 @@ pub enum PickKind {
     DiagnosticsZip,
     /// The package of the prototype, or a ZIP with it. 
     Prototype,
-    /// A mod in a ZIP. New ones go last: Android counts them.
+    /// A mod in a ZIP.
     Mod,
+    /// The iPhone version, for its textures. New ones go last: Android counts them.
+    PhoneApp,
 }
 
 #[derive(Debug, Clone)]

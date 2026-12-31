@@ -568,6 +568,9 @@ impl LauncherApp {
                 PickEvent::Picked(PickKind::Mod, path) => {
                     crate::mods::start_install(path, self.paths.data_root.clone(), self.logger.clone())
                 }
+                PickEvent::Picked(PickKind::PhoneApp, path) => {
+                    crate::phone_textures::start_import(path, self.paths.data_root.clone(), self.logger.clone())
+                }
                 PickEvent::Picked(PickKind::DataDir, dir) => games::change_data_dir(self, dir),
                 PickEvent::Picked(PickKind::DiagnosticsZip, dest) => {
                     diagnostics_view::export_to(self, &dest)
