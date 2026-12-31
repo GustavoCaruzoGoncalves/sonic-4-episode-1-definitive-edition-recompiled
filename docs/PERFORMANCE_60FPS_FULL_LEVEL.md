@@ -276,6 +276,26 @@ da mesma versão e com o código antigo. A causa não é conhecida. Por isso as 
 caminho, e a gravação da fase inteira não chega ao chefe final: a repetição `full-hot2-1` ficou no primeiro chefe
 (59,9 FPS, sem erros). **O chefe final ainda não foi medido com estas mudanças.**
 
+### A lista de pipelines tinha envelhecido (30/12/2026)
+
+Um jogador com Moto G75 relatou 23 a 25 FPS com CPU e GPU folgadas. No G9 Play, a mesma gravação da fase 1 deu 59,0 FPS na 1.1.0 e
+na 1.1.1 (duas rodadas de cada, GPU 10,8 e 10,4 ms): a 1.1.1 não perdeu desempenho ali. O que apareceu foi a lista dos pacotes, gravada
+antes da correção do teste de alfa: dos 35 pipelines da fase 1, 15 estavam nela.
+
+- Os registradores do teste de alfa saíram da identificação do pipeline: o teste está no texto do shader.
+- `tools/perf/pipeline_list.py alpha` acrescenta a versão com teste de cada pipeline; `merge` junta listas; `cover` diz quanto uma lista cobre.
+- Dos 471 pipelines de partidas reais no Switch, a lista do Android 1.1.1 tinha 21, a do Switch 1.1.1 tinha 370, e a nova tem todos.
+- O Android leva a mesma lista do Switch (820; eram 50), e o Switch passa a usar o mesmo arquivo
+  (`android/app/src/main/assets/pipeline_seed.list`, que fica fora do repositório por conter textos de shaders do jogo).
+
+| G9 Play, fase 1, sem nenhum cache | FPS | Fora da lista, dos 35 |
+|---|--:|--:|
+| Sem lista | 54,9 | 35 |
+| Lista da 1.1.1, duas rodadas | 58,3 e 58,0 | 20 |
+| Lista nova, duas rodadas | 59,2 e 59,1 | 0 |
+
+Se era esta a causa no aparelho dele não foi conferido: falta o log. Em outro Moto G75 a 1.1.1 rodou bem, segundo o autor.
+
 ## Um defeito encontrado no caminho
 
 A tela de carregamento da fase podia ficar infinita. As threads de som têm uma prioridade que o sistema não

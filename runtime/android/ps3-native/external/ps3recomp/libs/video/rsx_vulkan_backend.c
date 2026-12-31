@@ -7175,6 +7175,13 @@ static int vk_pl_first(u64 sum)         /* s_pl.mu held */
 }
 static void vk_pl_path(char* out, size_t n) { snprintf(out, n, "%s.list", vk_pipe_cache_path()); }
 
+/* The alpha test is in the pixel shader's text; its registers build nothing. Left in,
+ * they named one pipeline many times and hid a listed one. */
+static void vk_pl_plain(vk_pl_rec* q)
+{
+    q->rs.alpha_test_enable = q->rs.alpha_func = q->rs.alpha_ref_raw = q->rs.alpha_ref_format = 0;
+}
+
 /* Called while drawing, so no file and no shader text here: opening one took 58 ms on an SD card. */
 static void vk_pl_note(const vk_eng_pipe* P, u32 variant)
 {
@@ -7182,6 +7189,7 @@ static void vk_pl_note(const vk_eng_pipe* P, u32 variant)
     memset(&q, 0, sizeof q);
     q.variant = variant; q.nslots = P->nslots; q.stride = P->stride; q.rt_count = P->rt_count;
     q.rt_fmt = (u32)P->rt_fmt; q.cube_mask = P->cube_mask; q.rs_bytes = (u32)sizeof q.rs; q.rs = P->rs;
+    vk_pl_plain(&q);
     u32 found = 0;
     pthread_mutex_lock(&s_sm_mu);
     for (u32 i = 0; i < s_sm_n; i++) {
@@ -7294,7 +7302,9 @@ static u32 vk_pl_build(const char* path, u32* spv)
             vk_pl_rec q;
             memcpy(&q, data, sizeof q);
             for (u32 i = 0; i < n_now; i++)
-                if (now[i].from == q.vs) { q.vs = now[i].to; h.sum = vk_pl_sum(&q, sizeof q); break; }
+                if (now[i].from == q.vs) { q.vs = now[i].to; break; }
+            vk_pl_plain(&q);
+            h.sum = vk_pl_sum(&q, sizeof q);
             vk_eng_pipe P;
             memset(&P, 0, sizeof P);
             pthread_mutex_lock(&s_sm_mu);

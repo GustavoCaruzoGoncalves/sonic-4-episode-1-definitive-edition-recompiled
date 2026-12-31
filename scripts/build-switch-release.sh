@@ -15,7 +15,8 @@ wait "$launcher" || { grep -E "^error|undefined" "$log/launcher.log" | head; ech
 [[ $game == 0 ]] || { grep -E "error|undefined" "$log/game.log" | cut -c1-300 | head -5; echo "game failed: $log/game.log" >&2; exit 1; }
 cp "$out/launcher/sonic4-launcher.nro" "$repo/build/switch/sonic4-game.nro" "$card/"
 # Pipelines to prepare while the game starts, so the first run does not stop for them.
-if [[ -n "${NX_PIPELINE_SEED:-}" ]]; then cp "$NX_PIPELINE_SEED" "$card/game/pipeline_seed.list"; else rm -f "$card/game/pipeline_seed.list"; fi
+seed="${NX_PIPELINE_SEED:-$repo/android/app/src/main/assets/pipeline_seed.list}"     # not in the repository
+if [[ -f "$seed" ]]; then cp "$seed" "$card/game/pipeline_seed.list"; else echo "no pipeline list: the first run will stutter" >&2; rm -f "$card/game/pipeline_seed.list"; fi
 for f in sonic4-launcher sonic4-game; do grep -a -q "$root" "$card/$f.nro" || { echo "$f does not know $root" >&2; exit 1; }; done
 python3 "$repo/scripts/neutral_paths.py" "$card"/*.nro
 (cd "$card" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)

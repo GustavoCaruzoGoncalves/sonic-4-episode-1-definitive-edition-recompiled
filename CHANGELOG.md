@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.2
+
+### Fixed
+
+- **Android and Nintendo Switch: stutter the first time each place is seen after installing.** The packages bring a list of the game's
+  shaders to prepare while it starts. The list was older than a correction of transparent objects in 1.0.0 and hardly matched any more:
+  Android also had only a small part of it. The new one covers everything seen in full playthroughs.
+
 ## 1.1.1
 
 ### Fixed
