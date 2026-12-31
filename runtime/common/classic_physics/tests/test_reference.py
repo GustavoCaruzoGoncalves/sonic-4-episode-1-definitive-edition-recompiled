@@ -14,7 +14,7 @@ import reference as ref
 def cases(count, seed=4):
     rnd = random.Random(seed)
     for _ in range(count):
-        sim = ref.Mania(rnd.random() < .3, rnd.random() < .3, rnd.random() < .2)
+        sim = ref.Mania(rnd.random() < .3, rnd.random() < .3, rnd.random() < .2, rnd.random() < .5)
         px = 0x10000
         spread = rnd.choice((0.02, 0.6, 2.8, 7, 20))
 
@@ -45,7 +45,7 @@ def main():
         lines.append(" ".join(str(int(x)) for x in (
             sim.g, sim.vx, sim.vy, sim.angle, sim.side, sim.lock, max(sim.spin, 0), rolling, sim.jumping,
             sim.first_air)))
-        lines[-1] = "%s %d %d %d %d %d " % (op, sim.super, sim.water, sim.shoes,
+        lines[-1] = "%s %d %d %d %d %d %d " % (op, sim.adapted, sim.super, sim.water, sim.shoes,
                                               keys.left | keys.right << 1 | keys.down << 2 | keys.held << 3, pressed) + lines[-1]
         before, moved, fields = lines[-1], None, "g vx vy angle lock"
         change = 0
@@ -79,7 +79,7 @@ def main():
             fields = "spin"
         elif op == "release":
             sim.left_facing = False
-            sim.g = ((sim.spin >> 1) & 0x7FFF8000) + (0xB0000 if sim.super else 0x80000)
+            sim.g = ((sim.spin >> 1) & 0x7FFF8000) + sim.spin_base
             fields = "g"
         elif op == "water":
             sim.surface(pressed)

@@ -59,7 +59,7 @@ enum : uint32_t {
 enum kind { OTHER, WALK, ROLL, SPIN, AIR, THROWN };
 
 struct {
-    bool on;                /* for this step: the menu may change it at any moment */
+    int mode;               /* the choice, for this step: the menu may change it at any moment */
     bool active;            /* he is on foot and in control: the classic rules apply */
     bool moved;             /* and this step used them; what he touches comes next   */
     bool jumped;
@@ -179,7 +179,7 @@ void choose_numbers(player p)
         if (g_c.know_ground) write_ground(p); else write_air(p);
     }
     g_c.water = wet;
-    g_c.n = pick(vm_read8(p.at + P_CHARACTER) == 1, wet, p.u32(P_SHOES_TIMER) != 0);
+    g_c.n = pick(g_c.mode == 2, vm_read8(p.at + P_CHARACTER) == 1, wet, p.u32(P_SHOES_TIMER) != 0);
 }
 
 void set_sequence(guest_call& call, player p, uint32_t seq) { call(func_0009ADDC, p.at, seq); }
@@ -335,18 +335,18 @@ extern "C" void sonic4_classic_created(void)
 extern "C" void sonic4_classic_before_decide(ppu_context* ctx, uint32_t at)
 {
     const player p{ at };
-    const bool on = sonic4_classic_physics() != 0;
+    const int mode = sonic4_classic_physics();
     /* A new attempt starts its clock at zero; one that goes on from a checkpoint is still the same result. */
     if (vm_read32(GAME_STATE + 0x28) == 0) sonic4_classic_physics_reset_used();
-    if (on != g_c.on) {
-        g_c.on = on;
+    if (mode != g_c.mode) {
+        g_c.mode = mode;
         g_c.know_ground = g_c.know_air = false;
         g_c.rest_x = g_c.rest_y = 0;
     }
     g_c.moved = g_c.jumped = false;
     g_c.at = at;
     LAB(g_row.steps++; g_row.open = false; g_row.carry[0] = g_row.carry[1] = 0; g_taken = 0;)
-    g_c.active = on && vm_read8(at + P_CHARACTER) < 2 && !(p.u32(P_FLAGS) & FLAG_NOT_HIS_OWN)
+    g_c.active = mode && vm_read8(at + P_CHARACTER) < 2 && !(p.u32(P_FLAGS) & FLAG_NOT_HIS_OWN)
               && p.u32(P_GIMMICK) == 0 && p.u16(P_GRAVITY_TURN) == 0;
     rules_of_sequences(p, g_c.active);
     if (!g_c.active) { g_c.know_ground = g_c.know_air = false; g_c.b.lock = 0; g_c.water = -1; return; }

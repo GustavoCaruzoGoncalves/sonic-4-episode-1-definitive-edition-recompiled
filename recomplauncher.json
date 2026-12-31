@@ -339,6 +339,12 @@
           "set": {
             "global_input.gameplay/physics": "\"Mania\""
           }
+        },
+        {
+          "label": "Adapted",
+          "set": {
+            "global_input.gameplay/physics": "\"Adapted\""
+          }
         }
       ],
       "defaults": {

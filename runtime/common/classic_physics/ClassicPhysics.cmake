@@ -17,7 +17,7 @@ sonic4_add_guest_hooks("${SONIC4_CLASSIC_PHYSICS_DIR}/guest_hooks.cpp")
 function(sonic4_classic_physics_tests)
     add_executable(test_classic_physics "${SONIC4_CLASSIC_PHYSICS_DIR}/tests/test_classic_physics.cpp"
         "${SONIC4_CLASSIC_PHYSICS_DIR}/classic_physics.c")
-    foreach(mode IN ITEMS off mania wrong bench)
+    foreach(mode IN ITEMS off mania adapted wrong bench)
         add_test(NAME classic_physics_${mode} COMMAND test_classic_physics ${mode})
     endforeach()
     # The rules against the separate reference, on random states and on whole runs.

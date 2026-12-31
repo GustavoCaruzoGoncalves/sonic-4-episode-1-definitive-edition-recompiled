@@ -1,6 +1,6 @@
 /* test_classic_physics.cpp -- the choice and the rules, without the game.
  *
- *   test_classic_physics off|mania|wrong|bench
+ *   test_classic_physics off|mania|adapted|wrong|bench
  *   test_classic_physics batch < cases       one step per line, for test_reference.py
  */
 #include "../classic_physics.h"
@@ -28,7 +28,7 @@ static void set(const char* name, const char* value)
 static void known()
 {
     const int32_t px = 0x10000;
-    const numbers n = pick(false, false, false);
+    const numbers n = pick(false, false, false, false);
     body b{};
     keys right{}; right.right = true;
     int steps = 0;
@@ -64,15 +64,15 @@ static void known()
 static int batch()
 {
     char op[16];
-    int super, water, shoes, held, pushed;
+    int adapted, super, water, shoes, held, pushed;
     body b{};
-    while (scanf("%15s %d %d %d %d %d", op, &super, &water, &shoes, &held, &pushed) == 6) {
+    while (scanf("%15s %d %d %d %d %d %d", op, &adapted, &super, &water, &shoes, &held, &pushed) == 7) {
         int angle, side, rolling, jumping, once;
         if (scanf("%d %d %d %d %d %d %d %d %d %d", &b.g, &b.vx, &b.vy, &angle, &side, &b.lock, &b.spin,
                   &rolling, &jumping, &once) != 10) return 1;
         b.angle = (uint8_t)angle; b.side = (uint8_t)side; b.dx = b.dy = 0;
         b.jumping = jumping; b.no_air_control_once = once;
-        const numbers n = pick(super, water, shoes);
+        const numbers n = pick(adapted, super, water, shoes);
         const keys k = { (held & 1) != 0, (held & 2) != 0, (held & 4) != 0, (held & 8) != 0 };
         int r = 0;
         const auto is = [&](const char* s) { return !strcmp(op, s); };
@@ -105,6 +105,24 @@ int main(int argc, char** argv)
         CHECK(sonic4_classic_physics() == 1);           /* until the menu says so */
         sonic4_classic_physics_reload();
         CHECK(sonic4_classic_physics() == 0);
+    }
+    else if (is("adapted")) {
+        set("SONIC4_PHYSICS", "adapted"); CHECK(sonic4_classic_physics() == 2);
+        const numbers n = pick(true, false, false, false);
+        body b{};
+        for (int i = 0; i < 400; i++) walk(b, keys{ false, true, false, false }, n);
+        CHECK(b.g == 0x90000);                          /* the 9 of this game */
+        b.g = 0x1FFFF; b.angle = 0x80; b.side = ROOF;    /* upside down under 2 px/step he falls, at 2 he does not */
+        CHECK(walk(b, keys{}, n) == change::FALL);
+        b.g = 0x22000; b.angle = 0x80; b.side = ROOF;
+        CHECK(walk(b, keys{}, n) != change::FALL);
+        b = {}; b.angle = 0x2E; b.side = RIGHT_WALL; b.g = 0x1200;   /* a ball pushed uphill rolls down all the same */
+        for (int i = 0; i < 60; i++) roll(b, keys{ true, false, false, false }, n);
+        CHECK(b.g > 0x30000);
+        b = {};
+        b.vx = 0x90000; b.vy = -0x20000;                 /* the air keeps his speed */
+        air(b, keys{}, n);
+        CHECK(b.vx == 0x90000);
     }
     else if (is("wrong")) { set("SONIC4_PHYSICS", "Mania"); CHECK(sonic4_classic_physics() == 0); }
     else if (is("bench")) { set("SONIC4_PHYSICS", "mania"); set("PS3RECOMP_AUTO_BENCH", "1"); CHECK(sonic4_classic_physics() == 0); }

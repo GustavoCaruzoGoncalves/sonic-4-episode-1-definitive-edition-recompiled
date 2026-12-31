@@ -59,7 +59,7 @@ def compare(path):
         except (TypeError, ValueError):
             break                               # the last line of a run that was stopped
         kind = row["kind"]
-        sim = sim or ref.Mania()
+        sim = sim or ref.Mania(adapted=row["profile"] == 2)
         keys = ref.Keys(*(bool(row["keys"] >> i & 1) for i in range(4)))
         pressed = bool(row["push"])
         if water is not None and water != row["water"] and not row["taken"]:
@@ -84,6 +84,8 @@ def compare(path):
                 sim.angle, sim.air = angle, False
                 sim.vx, sim.vy = (sim.cos(angle) * sim.g) >> 8, (sim.sin(angle) * sim.g) >> 8
                 sim.roll = kind == ROLL
+                if kind not in (SPIN, RELEASE):
+                    sim.spin = -1           # something of the game ended the charge
                 sim.side = ref.FLOOR
                 sim.change_side()
             else:
@@ -177,9 +179,9 @@ def wander(stage, seed, steps, first=100, bias=RIGHT):
     return sorted(out, key=lambda m: m[0])
 
 
-def runs():
+def runs(physics):
     out = []
-    env = {"SONIC4_PHYSICS": "mania"}
+    env = {"SONIC4_PHYSICS": physics}
     become = [(20, "emeralds"), (20, "rings", 900), (30, "hold", JUMP, 20), (45, "hold", TRIANGLE, 4)]
     out.append(moves("level ground", 4, env, (560, 2098), flat()))
     out.append(moves("super", 4, env, (560, 2098), become + [(m[0] + 260, *m[1:]) for m in flat()]))
@@ -197,6 +199,7 @@ def main():
     for n in ("--game", "--prepared", "--keys"):
         p.add_argument(n, required=True)
     p.add_argument("--state")
+    p.add_argument("--physics", default="mania", choices=("mania", "adapted"))
     p.add_argument("--out", default="physics_play")
     p.add_argument("--jobs", type=int, default=3)
     p.add_argument("--limit", type=int, default=240)
@@ -205,7 +208,7 @@ def main():
     for name in ("game", "prepared", "keys", "state", "out"):
         if getattr(args, name):
             setattr(args, name, os.path.abspath(os.path.expanduser(getattr(args, name))))
-    chosen = [r for r in runs() if not args.only or any(o in r.name for o in args.only)]
+    chosen = [r for r in runs(args.physics) if not args.only or any(o in r.name for o in args.only)]
     total, bad = {}, 0
 
     def play(run):

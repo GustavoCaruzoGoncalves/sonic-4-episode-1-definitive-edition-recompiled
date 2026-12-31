@@ -9,7 +9,7 @@
  *
  * Commands: hold <mask> <steps>, pos <x> <y>, speed <px/step>, fall <px/step>,
  * rings <n>, hurt, face <l|r>, objects <radius>, emeralds (all seven), on, off (both abilities, as
- * the settings menu does it), bot <seed> (plays on its own until the goal), shoes <steps>, physics <0 the game's, 1 Mania>, quit.
+ * the settings menu does it), bot <seed> (plays on its own until the goal), shoes <steps>, physics <0 the game's, 1 Mania, 2 adapted>, tilted <px/step> <degrees> (his speed, once, when the ground is next that steep), quit.
  * In the menus the input goes in where a pad's would. In the act it goes in where
  * the player reads it, step by step, so that two runs of a script are the same
  * however busy the computer is; everything else the game does by itself.
@@ -70,6 +70,7 @@ void load()
 }
 
 float camera(uint32_t at);
+double g_tilted = -1, g_tilt;
 struct { unsigned seed, mask, way; int until, seen, lap, turn; double far; } g_bot;
 float f32(uint32_t a) { uint32_t v = vm_read32(a); float f; memcpy(&f, &v, 4); return f; }
 
@@ -129,10 +130,11 @@ void run(ppu_context* ctx, uint32_t p, const command& c)
     else if (is("hurt")) hurt(ctx, p);
     else if (is("on")) { setenv("SONIC4_DROP_DASH", "square", 1); setenv("SONIC4_PEEL_OUT", "1", 1); sonic4_abilities_reload(); }
     else if (is("off")) { unsetenv("SONIC4_DROP_DASH"); unsetenv("SONIC4_PEEL_OUT"); sonic4_abilities_reload(); }
+    else if (is("tilted")) { g_tilted = c.a; g_tilt = c.b; }
     else if (is("bot")) g_bot.seed = (unsigned)c.a;
     else if (is("shoes")) vm_write32(p + 0x1790, (uint32_t)(int32_t)(c.a * 4096));
     else if (is("physics")) {
-        setenv("SONIC4_PHYSICS", c.a ? "mania" : "original", 1);
+        setenv("SONIC4_PHYSICS", c.a == 2 ? "adapted" : c.a ? "mania" : "original", 1);
         sonic4_classic_physics_reload();
     }
     else if (is("quit")) { if (g_trace) fclose(g_trace); fflush(stderr); _exit(0); }
@@ -203,6 +205,11 @@ extern "C" void sonic4_lab_step(ppu_context* ctx, uint32_t p)
     load();
     while (g_next < g_script.size() && g_script[g_next].step <= g_step) run(ctx, p, g_script[g_next++]);
     bot(p);
+    if (g_tilted >= 0 && (vm_read32(p + 0x38) & 1) && abs((int16_t)vm_read16(p + 0x58)) * 360.0 / 65536 >= g_tilt) {
+        const int32_t v = (int32_t)(g_tilted * 4096);
+        vm_write32(p + 0xE0, (uint32_t)((int32_t)vm_read32(p + 0xE0) < 0 ? -v : v));
+        g_tilted = -1;
+    }
     if (g_trace) {
         int drop, peel;
         sonic4_lab_state(&drop, &peel);

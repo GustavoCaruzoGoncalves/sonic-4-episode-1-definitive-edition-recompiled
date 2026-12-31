@@ -1043,7 +1043,7 @@ mod tests {
         assert_eq!(find("mute").values.iter().map(|v| v.env[0].as_str()).collect::<Vec<_>>(), ["-PS3_MUTE", "PS3_MUTE=1"]);
         assert_eq!(find("drop_dash").values[2].env, ["SONIC4_DROP_DASH=jump"]);
         assert_eq!(find("peel_out").values[0].env, ["-SONIC4_PEEL_OUT"]);
-        assert_eq!(find("physics").values.iter().map(|v| v.env[0].as_str()).collect::<Vec<_>>(), ["-SONIC4_PHYSICS", "SONIC4_PHYSICS=mania"]);
+        assert_eq!(find("physics").values.iter().map(|v| v.env[0].as_str()).collect::<Vec<_>>(), ["-SONIC4_PHYSICS", "SONIC4_PHYSICS=mania", "SONIC4_PHYSICS=adapted"]);
     }
 
     /// The runtime puts these names in front of the player's eyes only if the launcher spells them so.

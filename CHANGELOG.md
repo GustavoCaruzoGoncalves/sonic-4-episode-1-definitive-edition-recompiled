@@ -9,8 +9,8 @@
 - **Mods of the PC version**, on every platform: install them from a ZIP in *Settings > Mods*, as they are. Textures, models, animations,
   effects, music and sounds are used; the shaders and programs of the PC version are left out. Textures can be up to twice as wide and high as the game's own; larger ones are
   made smaller, and the page says how many. See [docs/MODS.md](docs/MODS.md).
-- **Classic physics**, off by default: Sonic runs, rolls, jumps and falls by the rules of Sonic Mania. He is slower on level ground than in this game and
-  gains more from slopes. Results with it are not sent to the online rankings. See [docs/CLASSIC_PHYSICS.md](docs/CLASSIC_PHYSICS.md).
+- **Classic physics**, off by default, in two choices. *Sonic Mania*: Sonic runs, rolls, jumps and falls exactly by its rules, slower on level ground than
+  in this game. *Adapted*: the same momentum at the speed of this game. With both he slides or falls off a wall when he is slow. Results with them are not sent to the online rankings. See [docs/CLASSIC_PHYSICS.md](docs/CLASSIC_PHYSICS.md).
 - **RecompLauncher**: a Mods tab, more settings (anti-aliasing, gameplay options), clear messages when the game cannot start, and reports of the
   game's trophies for Recomp Achievements. See [docs/RECOMPLAUNCHER.md](docs/RECOMPLAUNCHER.md).
 

@@ -1,4 +1,5 @@
-/* classic_rules.h -- how Sonic moves in Sonic Mania.
+/* classic_rules.h -- how Sonic moves in Sonic Mania, and the same rules with
+ * numbers for the acts of this game.
  *
  * Pure functions on whole numbers, so they can be tested without the game. They
  * work in Mania's own units, because the last bit matters: 1/65536 pixel per
@@ -21,6 +22,9 @@ struct numbers {
     int32_t air_accel;
     int32_t gravity, jump, release_cap; /* letting go of jump leaves at most this much upward speed */
     int32_t spin_base;                  /* spin dash without a charge */
+    /* Mania's to the last bit: the air takes speed near the top of a jump, and a push
+     * against a slow ball turns it round, which can hold it still on a wall. */
+    bool exact;
 };
 
 struct keys { bool left, right, down, jump_held; };
@@ -62,8 +66,25 @@ inline void along_ground(body& b)
 }
 
 /* ---- the tables of numbers ----------------------------------------------- */
-inline numbers pick(bool super, bool water, bool shoes)
+/* Mania's rules for the acts of Sonic 4, which are drawn for running at 9 (Super
+ * 15): he runs, jumps in water and leaves a spin dash as fast as here, keeps his
+ * speed in the air, and stops twice as soon as in Mania. Slopes, the ball and
+ * falling off a wall are Mania's, but no push holds the ball still on a slope. */
+inline numbers pick_adapted(bool super, bool water, bool shoes)
 {
+    numbers n = { super ? 0xF0000 : shoes ? 0xC0000 : 0x90000, super ? 0x3000 : shoes ? 0x1800 : 0xC00, super ? 0x10000 : 0x8000,
+                  0x1800, 0x600, 0, 0x3800, super ? 0x80000 : 0x68000, -0x40000, super ? 0xB0000 : 0x90000, false };
+    if (water) {
+        n.top = n.top * 2 / 3; n.accel >>= 1; n.brake >>= 1; n.friction >>= 1; n.roll_friction >>= 1;
+        n.gravity = 0x1000; n.jump = 0x40000; n.release_cap = -0x20000;
+    }
+    n.air_accel = n.accel * 2;
+    return n;
+}
+
+inline numbers pick(bool adapted, bool super, bool water, bool shoes)
+{
+    if (adapted) return pick_adapted(super, water, shoes);
     static const int32_t rows[8][6] = {     /* top, accel, brake, roll friction, jump, cap */
         { 0x60000, 0xC00, 0x8000, 0x600, 0x68000, -0x40000 }, { 0x30000, 0x600, 0x4000, 0x300, 0x38000, -0x20000 },
         { 0xA0000, 0x3000, 0x10000, 0x600, 0x80000, -0x40000 }, { 0x50000, 0x1800, 0x8000, 0x300, 0x38000, -0x20000 },
@@ -71,7 +92,7 @@ inline numbers pick(bool super, bool water, bool shoes)
         { 0xC0000, 0x1800, 0x8000, 0x600, 0x80000, -0x40000 }, { 0x60000, 0xC00, 0x4000, 0x300, 0x38000, -0x20000 } };
     const int32_t* r = rows[(water ? 1 : 0) | (super ? 2 : 0) | (shoes ? 4 : 0)];
     return { r[0], r[1], r[2], r[1] >> (shoes ? 1 : super ? 2 : 0), r[3], r[1] * 2,
-             water ? 0x1000 : 0x3800, r[4], r[5], super ? 0xB0000 : 0x80000 };
+             water ? 0x1000 : 0x3800, r[4], r[5], super ? 0xB0000 : 0x80000, true };
 }
 
 /* ---- the steps ----------------------------------------------------------- */
@@ -144,8 +165,8 @@ inline change roll(body& b, const keys& k, const numbers& n)
 {
     const int32_t before = b.g, s = sine(b.angle);
     change c = change::NONE;
-    if (k.right && b.g < 0) b.g += 0x2000;
-    if (k.left && b.g > 0)  b.g -= 0x2000;
+    if (k.right && b.g < 0) b.g = n.exact || b.g < -0x2000 ? b.g + 0x2000 : 0;
+    if (k.left && b.g > 0)  b.g = n.exact || b.g > 0x2000 ? b.g - 0x2000 : 0;
     if (b.g < 0) {
         b.g += n.roll_friction + s * (s >= 0 ? 0x14 : 0x50);
         if (b.g < -ROLL_MAX) b.g = -ROLL_MAX;
@@ -193,7 +214,7 @@ inline void leave(body& b)
 
 inline void air_control(body& b, const keys& k, const numbers& n)
 {
-    if (b.vy > -0x40000 && b.vy < 0) b.vx -= shr(b.vx, 5);
+    if (n.exact && b.vy > -0x40000 && b.vy < 0) b.vx -= shr(b.vx, 5);
     if (k.left && b.vx > -n.top)  b.vx -= n.air_accel;
     if (k.right && b.vx < n.top)  b.vx += n.air_accel;
 }
@@ -204,7 +225,7 @@ inline void air(body& b, const keys& k, const numbers& n)
     b.no_air_control_once = false;
     b.vy += n.gravity;
     if (b.jumping && b.vy < n.release_cap && !k.jump_held) {
-        b.vx -= shr(b.vx, 5);
+        if (n.exact) b.vx -= shr(b.vx, 5);
         b.vy = n.release_cap;
     }
     b.dx = b.vx; b.dy = b.vy;

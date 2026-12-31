@@ -139,8 +139,8 @@ int main(void)
         } else if (ground) { if (wall) P.groundVel = 0; P.angle = angle; %(sides)s }
         else { if (wall) P.groundVel = 0; path_grip_lost(&P); }
         if (P.onGround) { P.velocity.x = P.groundVel * cos256[P.angle & 255] >> 8; P.velocity.y = P.groundVel * sin256[P.angle & 255] >> 8; }
-        printf("%%d %%d %%d %%d %%d %%d %%d %%d %%d %%d %%d %%d\n", P.groundVel, P.velocity.x, P.velocity.y, P.angle, P.collisionMode, P.controlLock,
-               !P.onGround, P.onGround && P.state == S_ROLL, P.state == S_SPINDASH ? P.abilityTimer : -1, dx, dy, P.state == S_CROUCH);
+        printf("%%d %%d %%d %%d %%d %%d %%d %%d %%d %%d %%d %%d %%d\n", P.groundVel, P.velocity.x, P.velocity.y, P.angle, P.collisionMode, P.controlLock,
+               !P.onGround, P.onGround && P.state == S_ROLL, P.state == S_SPINDASH ? P.abilityTimer : -1, dx, dy, P.state == S_CROUCH, P.direction == FLIP_X);
     }
     return 0;
 }
@@ -216,8 +216,8 @@ def check_mania(folder, cases, seed):
         before = dict(vars(sim))
         dx, dy = sim.begin(keys, pressed)
         sim.end(contact)
-        want = dict(zip("g vx vy angle side lock air roll spin dx dy crouch".split(), map(int, line.split())))
-        have = dict(g=sim.g, vx=sim.vx, vy=sim.vy, angle=sim.angle, side=sim.side, lock=sim.lock, air=int(sim.air), roll=int(sim.roll), spin=sim.spin, dx=dx, dy=dy, crouch=int(sim.crouch))
+        want = dict(zip("g vx vy angle side lock air roll spin dx dy crouch facing".split(), map(int, line.split())))
+        have = dict(g=sim.g, vx=sim.vx, vy=sim.vy, angle=sim.angle, side=sim.side, lock=sim.lock, air=int(sim.air), roll=int(sim.roll), spin=sim.spin, dx=dx, dy=dy, crouch=int(sim.crouch), facing=int(sim.left_facing))
         skip = {"g", "crouch"} if sim.air else {"crouch"} if before["crouch"] and not keys.down else set()
         if sim.air or what == "spin dash":
             skip |= {"spin"} if sim.air else set()

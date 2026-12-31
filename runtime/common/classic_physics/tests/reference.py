@@ -24,7 +24,14 @@ class Mania:
             (0xC0000, 0x1800, 0x3000, 0x8000, 0x600, 0x68000, -0x40000), (0x60000, 0xC00, 0x1800, 0x4000, 0x300, 0x38000, -0x20000),
             (0xC0000, 0x1800, 0x3000, 0x8000, 0x600, 0x80000, -0x40000), (0x60000, 0xC00, 0x1800, 0x4000, 0x300, 0x38000, -0x20000)]
 
-    def __init__(self, super_=False, water=False, shoes=False):
+    # The same rules with other numbers: top, acceleration, in the air, braking, rolling friction, jump, cut to.
+    ADAPTED = [(0x90000, 0xC00, 0x1800, 0x8000, 0x600, 0x68000, -0x40000), (0x60000, 0x600, 0xC00, 0x4000, 0x300, 0x40000, -0x20000),
+               (0xF0000, 0x3000, 0x6000, 0x10000, 0x600, 0x80000, -0x40000), (0xA0000, 0x1800, 0x3000, 0x8000, 0x300, 0x40000, -0x20000),
+               (0xC0000, 0x1800, 0x3000, 0x8000, 0x600, 0x68000, -0x40000), (0x80000, 0xC00, 0x1800, 0x4000, 0x300, 0x40000, -0x20000),
+               (0xF0000, 0x3000, 0x6000, 0x10000, 0x600, 0x80000, -0x40000), (0xA0000, 0x1800, 0x3000, 0x8000, 0x300, 0x40000, -0x20000)]
+
+    def __init__(self, super_=False, water=False, shoes=False, adapted=False):
+        self.adapted = adapted
         self.g = self.vx = self.vy = 0
         self.air = self.roll = self.jumping = False
         self.first_air = False      # the step after rolling off an edge
@@ -40,8 +47,11 @@ class Mania:
     def configure(self, super_, water, shoes):
         self.super, self.water, self.shoes = super_, water, shoes
         row = (1 if water else 0) + (2 if super_ else 0) + (4 if shoes else 0)
-        self.top, self.acc, self.air_acc, self.skid, self.roll_fric, self.power, self.cap = self.ROWS[row]
+        self.top, self.acc, self.air_acc, self.skid, self.roll_fric, self.power, self.cap = (self.ADAPTED if self.adapted else self.ROWS)[row]
         self.slow = self.acc >> (1 if shoes else 2 if super_ else 0)
+        if self.adapted:
+            self.slow = 0xC00 if water else 0x1800
+        self.spin_base = 0xB0000 if super_ else 0x90000 if self.adapted else 0x80000
         self.gravity = 0x1000 if water else 0x3800
 
     def sin(self, a):
@@ -98,7 +108,7 @@ class Mania:
         self.spin = min(self.spin + 0x20000, 0x90000) if pressed else self.spin - (self.spin >> 5)
         if keys.down:
             return
-        speed = ((self.spin >> 1) & 0x7FFF8000) + (0xB0000 if self.super else 0x80000)
+        speed = ((self.spin >> 1) & 0x7FFF8000) + self.spin_base
         self.g = -speed if self.left_facing else speed
         self.roll, self.spin = True, SPIN_NONE
 
@@ -123,6 +133,8 @@ class Mania:
             self.g += slope
         else:
             if keys.left:
+                if self.side == FLOOR and self.g > 0x40000:
+                    self.left_facing = False      # he skids
                 if self.g > -self.top:
                     if self.g <= 0:
                         self.g -= self.acc
@@ -131,6 +143,8 @@ class Mania:
                 if self.g <= 0:
                     self.left_facing = True
             if keys.right:
+                if self.side == FLOOR and self.g < -0x40000:
+                    self.left_facing = True      # he skids
                 if self.g < self.top:
                     if self.g >= 0:
                         self.g += self.acc
@@ -157,9 +171,9 @@ class Mania:
     def roll_deceleration(self, keys):
         was, s = self.g, self.sin(self.angle)
         if keys.right and self.g < 0:
-            self.g += 0x2000
+            self.g = min(self.g + 0x2000, 0) if self.adapted else self.g + 0x2000
         if keys.left and self.g > 0:
-            self.g -= 0x2000
+            self.g = max(self.g - 0x2000, 0) if self.adapted else self.g - 0x2000
         if self.g < 0:
             self.g = max(self.g + self.roll_fric + ((0x1400 if s >= 0 else 0x5000) * s >> 8), -0x120000)
         elif self.g > 0:
@@ -174,17 +188,20 @@ class Mania:
             self.roll = False
 
     def air_friction(self, keys):
-        if -0x40000 < self.vy < 0:
+        if -0x40000 < self.vy < 0 and not self.adapted:
             self.vx -= self.vx >> 5
-        if keys.left and self.vx > -self.top:
-            self.vx -= self.air_acc
-        if keys.right and self.vx < self.top:
-            self.vx += self.air_acc
+        if keys.left:
+            self.vx -= self.air_acc if self.vx > -self.top else 0
+            self.left_facing = True
+        if keys.right:
+            self.vx += self.air_acc if self.vx < self.top else 0
+            self.left_facing = False
 
     def air_movement(self, keys):
         self.vy += self.gravity
         if self.vy < self.cap and self.jumping and not keys.held:
-            self.vx -= self.vx >> 5
+            if not self.adapted:
+                self.vx -= self.vx >> 5
             self.vy = self.cap
 
     def end(self, contact):

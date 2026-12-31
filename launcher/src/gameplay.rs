@@ -28,17 +28,21 @@ pub enum SuperMusic {
 pub enum Physics {
     #[default]
     Original,
+    /// The rules and the numbers of Sonic Mania.
     Mania,
+    /// Its rules with numbers for the acts of this game.
+    Adapted,
 }
 
 impl Physics {
-    pub const ALL: [Self; 2] = [Self::Original, Self::Mania];
+    pub const ALL: [Self; 3] = [Self::Original, Self::Mania, Self::Adapted];
 
     /// Names of games are the same in every language.
     pub fn name(self) -> String {
         match self {
-            Self::Original => crate::i18n::t("gameplay.mode_original"),
+            Self::Original => "Sonic 4".into(),
             Self::Mania => "Sonic Mania".into(),
+            Self::Adapted => crate::i18n::t("gameplay.physics_adapted"),
         }
     }
 }
@@ -115,6 +119,7 @@ impl GameplayConfig {
         match self.physics {
             Physics::Original => {}
             Physics::Mania => list.push(("SONIC4_PHYSICS", "mania")),
+            Physics::Adapted => list.push(("SONIC4_PHYSICS", "adapted")),
         }
         list
     }
@@ -168,8 +173,10 @@ mod tests {
             assert!(runtime.contains(&format!("\"{name}\"")) && runtime.contains(&format!("\"{value}\"")), "{name}={value}");
         }
         let runtime = include_str!("../../runtime/common/classic_physics/classic_physics.c");
-        for (name, value) in (GameplayConfig { physics: Physics::Mania, ..GameplayConfig::original() }).variables() {
-            assert!(runtime.contains(&format!("getenv(\"{name}\")")) && runtime.contains(&format!("strcmp(v, \"{value}\")")), "{name}={value}");
+        for physics in [Physics::Mania, Physics::Adapted] {
+            for (name, value) in (GameplayConfig { physics, ..GameplayConfig::original() }).variables() {
+                assert!(runtime.contains(&format!("getenv(\"{name}\")")) && runtime.contains(&format!("strcmp(v, \"{value}\")")), "{name}={value}");
+            }
         }
     }
 
