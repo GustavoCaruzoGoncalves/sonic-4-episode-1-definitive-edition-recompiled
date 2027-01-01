@@ -3529,7 +3529,7 @@ dependencies = [
 
 [[package]]
 name = "sonic4-launcher"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "ash",
  "cc",
@@ -3592,7 +3592,7 @@ dependencies = [
 
 [[package]]
 name = "sonic4-prep"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "aes",
  "cbc",
