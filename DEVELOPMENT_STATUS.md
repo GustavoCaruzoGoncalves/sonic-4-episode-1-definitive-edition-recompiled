@@ -42,6 +42,15 @@ Run with the final packages, unless noted. The four editions of the game have th
 | Title screen, menus, Splash Hill 1 | yes, four editions | yes, four editions | yes, four editions | yes, four editions |
 | Quick menu | not in this round | yes, four editions | not in this round | yes, four editions |
 
+| New option, each played in an act | Windows (Wine 9) | Linux | Android (Moto G9 Play) | Switch V1 |
+|---|---|---|---|---|
+| Classic physics, Sonic Mania and Adapted | yes | yes | yes | yes |
+| Run with Arms Back | yes | yes | yes | yes |
+| A mod from a RAR file, and one with a script | yes | yes | yes | yes |
+| Phone Version Textures | yes | yes | yes | yes |
+| Classic iPhone Sonic, with his way of waiting | yes; the last correction not seen here | yes | yes | yes |
+| Beta Levels: Casino Street 2, Lost Labyrinth 2 | yes, the start of both | yes, the start of both | yes, the start of both | yes, the start of both |
+
 - **Android:** tested with a build of the same libraries under another package name, signed with a test key.
 - **Switch:** the same code, built for a test folder of the card. The European edition was imported from its PKG and RAP, and the others from a ZIP.
 - The last correction of the import was checked with two editions on Linux, one on Windows, one on Android and three on the Switch.
@@ -49,7 +58,7 @@ Run with the final packages, unless noted. The four editions of the game have th
   Not tested with the official server.
 - **Black picture on phones with more than 8 swapchain pictures:** the correction was not tested on a Mali-G615, the GPU of the report. On Windows
   this code ran only under Wine.
-- Automatic tests: launcher 175, translation and mods 52, import 19, online client 9, client with a local server 17.
+- Automatic tests: launcher 175, translation and mods 53, import 19, online client 9, client with a local server 17.
 
 ## Validation of 1.1.0
 
@@ -137,8 +146,8 @@ Five different things, not to be confused:
 - Windows was tested only under Wine. Wine 9 loses key presses when the game runs slowly there; that is Wine's, not the game's.
 - Windows 10 older than version 1903: the data folder must not have accents or letters of another alphabet in its path.
 - Controllers were tested with virtual devices; few physical models were tried.
-- Cheaper phones and old notebooks stay below 60 FPS. Mali graphics chips were not tested. On Android, thin horizontal lines
-  can appear in the water of the map.
+- Cheaper phones and old notebooks stay below 60 FPS. Mali graphics chips were not tested. On Android and on the Switch,
+  thin horizontal lines can appear in the water of the map.
 - Leaderboards inside the game: names are cut at 16 characters, and without a connection the game returns to the title screen without
   a message.
 - Android: the faster shaders of 1.0.1 for animated models are used only on older Adreno drivers (Vulkan below 1.2).

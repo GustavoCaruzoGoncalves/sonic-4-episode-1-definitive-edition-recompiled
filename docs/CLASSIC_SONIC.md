@@ -21,7 +21,7 @@ in the copy is run. The option can be turned off and on, and *Remove Classic Son
 ## What changes
 
 - Sonic and Super Sonic, with their ball, everywhere in the game: 4 models, 209 animations and their textures.
-- Both ways of waiting become the ones with the phone.
+- All three ways of waiting become the one with the phone. He takes it out once and goes on dancing.
 
 What to know:
 
@@ -40,6 +40,7 @@ prepared, from the player's own game.
   those numbers.
 - **The phone.** The iPhone version swaps the whole model while he waits. Here both pairs of hands are in one model, on bones of their own.
   At rest the hands with the phone have no size, and the waiting animations turn the sizes round. The game's program is not changed.
+  The hands are numbered right after the arm they hang from: the game goes through the tracks of an animation once, in the order of the bones.
 - **Light.** He uses the console's material. His own is made for another light and leaves him too dark.
 
 ## Tests

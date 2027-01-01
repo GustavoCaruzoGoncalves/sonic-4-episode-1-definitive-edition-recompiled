@@ -103,7 +103,7 @@ fn write_patch(path: &Path, patch: &overlay::Patch) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
     let at = |e: String| format!("{}: {e}", path.display());
     let file = fs::File::create(&tmp).map_err(|e| at(e.to_string()))?;
-    patch.write(&mut std::io::BufWriter::new(mods::Counted::new(file, patch.size().map_err(at)?))).map_err(at)?;
+    patch.write(&mut std::io::BufWriter::with_capacity(1 << 20, mods::Counted::new(file, patch.size().map_err(at)?))).map_err(at)?;
     fs::rename(&tmp, path).map_err(|e| at(e.to_string()))
 }
 

@@ -55,14 +55,17 @@ fn mover(bone: usize) -> usize {
     }
 }
 
-/// Where an old bone is in the new model.
+/// Where an old bone is in the new model: after the console's, and after the hands of
+/// the arms that come before it.
 fn moved(old: usize) -> usize {
-    if old < 2 { old } else { BONES + old - 2 }
+    if old < 2 { old } else { BONES + old - 2 + 2 * HANDS.iter().filter(|h| old > **h).count() }
 }
 
-/// The hands as they are, and those with the phone.
-const PLAIN: [usize; 2] = [BONES + 15, BONES + 16];
-const PHONE: [usize; 2] = [BONES + 17, BONES + 18];
+/// The hands as they are, and those with the phone. Each follows the bone it hangs from:
+/// the game goes from a bone to its children and through the tracks of an animation by
+/// number, once, so hands at the end would take it past the other arm and the head.
+const PLAIN: [usize; 2] = [BONES + 11, BONES + 16];
+const PHONE: [usize; 2] = [BONES + 12, BONES + 17];
 
 type Matrix = [[f64; 4]; 4];
 
@@ -323,12 +326,15 @@ fn model(old: &[u8], with: Option<&[u8]>, own: &[u8], file: &str) -> Option<(Vec
             last = last.max(matrix + 1);
             bones.push(read(&old, i, matrix, moved(PARENTS[i] as usize) as i16)?);
         }
-        for (k, i) in HANDS.iter().chain(&HANDS).enumerate() {
+        let mut hands = Vec::new();
+        for (k, (i, to)) in HANDS.iter().chain(&HANDS).zip(PLAIN.iter().chain(&PHONE)).enumerate() {
             let mut b = read(&old, *i, last + k as i16, moved(*i) as i16)?;
             b.flags = b.flags & !0x7 | if k < 2 { 7 } else { 3 };
             (b.at, b.turn, b.size) = ([0.0; 3], [0; 3], if k < 2 { 1.0 } else { 0.0 });
-            bones.push(b);
+            hands.push((*to, b));
         }
+        hands.sort_by_key(|h| h.0);
+        hands.into_iter().for_each(|(to, b)| bones.insert(to, b));
     } else {
         if old.bones()? != own.bones()? {
             return None;
@@ -571,6 +577,8 @@ fn motion(b: &[u8], phone: bool, file: &str) -> Option<Vec<u8>> {
             }
         }
     }
+    // By bone, as the game reads them.
+    tracks.sort_by_key(|t| t.0[2]);
     let rows = o.b.len();
     for (row, to) in &tracks {
         row.iter().for_each(|v| o.u(*v));
@@ -592,7 +600,10 @@ fn motion(b: &[u8], phone: bool, file: &str) -> Option<Vec<u8>> {
 fn stands_for(name: &str) -> Vec<String> {
     if let Some((who, part)) = name.split_once("_FWWAIT") {
         let who = who.trim_end_matches("_TO");
-        let part = if part.ends_with("_02") { "02" } else { "01" };
+        // His second and third ways of waiting follow the first without a passage, so there he
+        // goes on dancing. Super Sonic has only one, which begins when he stands.
+        let goes_on = who == "SON" && (part.starts_with('1') || part.starts_with('2'));
+        let part = if goes_on || part.ends_with("_02") { "02" } else { "01" };
         return vec![format!("{who}_FWWAIT0_I_{part}"), format!("SON_FWWAIT0_I_{part}")];
     }
     let plain = name.replacen("_TO_", "_", 1);
@@ -742,12 +753,32 @@ mod tests {
         assert_eq!(new.last(), Some(&(BONES + 18)));
     }
 
+    /// Going from each bone to its children never comes back to a lower number.
+    #[test]
+    fn bones_in_the_order_the_game_takes_them() {
+        let mut parents = BTreeMap::new();
+        (2..PARENTS.len()).for_each(|i| drop(parents.insert(moved(i), moved(PARENTS[i] as usize))));
+        for (hands, k) in [(PLAIN, 0), (PLAIN, 1), (PHONE, 0), (PHONE, 1)] {
+            assert!(parents.insert(hands[k], moved(HANDS[k])).is_none());
+        }
+        let all: Vec<usize> = parents.keys().copied().collect();
+        assert_eq!(all, (BONES..BONES + PARENTS.len() + 2).collect::<Vec<_>>());
+        let (mut seen, mut left) = (vec![], vec![moved(2)]);
+        while let Some(b) = left.pop() {
+            seen.push(b);
+            left.extend(parents.iter().rev().filter(|(_, p)| **p == b).map(|(b, _)| *b));
+        }
+        assert_eq!(seen, all);
+    }
+
     #[test]
     fn animations_by_name() {
         let first = |n: &str| stands_for(n)[0].clone();
         assert_eq!(first("SON_WALK"), "SON_WALK");
         assert_eq!(first("SON_FWWAIT2_02"), "SON_FWWAIT0_I_02");
         assert_eq!(first("SSON_FWWAIT1_01"), "SSON_FWWAIT0_I_01");
+        assert_eq!(first("SON_TO_FWWAIT0_01"), "SON_FWWAIT0_I_01");
+        assert_eq!([first("SON_FWWAIT1_01"), first("SON_FWWAIT2_01")], ["SON_FWWAIT0_I_02", "SON_FWWAIT0_I_02"]);
         assert!(stands_for("SON_TO_WALK").contains(&"SON_WALK".to_string()));
         assert!(stands_for("SSON_TO_RUN").contains(&"SON_RUN".to_string()));
         assert_eq!(stands_for("SON_LOOK").last().unwrap(), "SON_FW");
@@ -782,6 +813,8 @@ mod tests {
             // Times and angles are turned one by one.
             let keys = u(first + 36) as usize;
             assert_eq!([u(keys), u(keys + 4)], [0x0002_0004, 0x0006_fffe]);
+            let bones: Vec<u32> = (0..tracks as usize).map(|t| u(first + 40 * t + 8)).collect();
+            assert!(bones.windows(2).all(|b| b[0] <= b[1]), "{bones:?}");
             if phone {
                 let last = first + 40 * 12;
                 assert_eq!((u(last + 8), u(u(last + 36) as usize + 4)), (PHONE[1] as u32, 1f32.to_bits()));

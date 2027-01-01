@@ -55,11 +55,12 @@ Results with mods, Beta Levels or classic physics are not sent to the online ran
 
 # What was tested
 
-These are the checks made on this version, which is why they name only the first act.
+These are the checks made on this version, so they name few acts. Of the Beta Levels, only the start was played.
 
 | | Windows | Linux | Android | Switch |
 |---|---|---|---|---|
 | Import of the game, menus and Splash Hill 1 | yes, **under Wine only** | yes (AppImage) | yes, on a Moto G9 Play and a Moto G42 | yes, four editions, on a V1 |
+| Each new option, played in an act | yes, **under Wine only** | yes | yes, on the Moto G9 Play | yes |
 
 - The four editions passed the same checks on Linux: every ability, the classic physics compared step by step with its reference, a mod, the
   phone textures, the Classic iPhone Sonic, both Beta Levels, and Splash Hill 1 to the goal with trophies and rankings.
@@ -74,6 +75,8 @@ These are the checks made on this version, which is why they name only the first
 - Windows was tested under Wine, not on a Windows PC. Reports are welcome.
 - Android and Nintendo Switch keep one edition of the game at a time: importing another one replaces it.
 - Cheaper phones run below 60 FPS.
+- Android and Nintendo Switch: thin horizontal lines can appear in the water of the map. They were there in earlier versions too.
+- Nintendo Switch: with the textures of the phone version, the first start of the game takes some minutes to prepare them.
 - Switch: only the first model (V1) was tested, and not in a real dock.
 - The new translations were not reviewed by native speakers.
 
