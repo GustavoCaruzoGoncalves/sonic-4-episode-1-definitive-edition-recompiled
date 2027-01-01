@@ -6,6 +6,7 @@
 //!   sonic4-l10n mod-check <folder> [data.cpk]       what is wrong with it; with the game, also its files
 //!   sonic4-l10n mod-pack  <folder> <out.zip>
 //!   sonic4-l10n extract   <data.cpk> <folder> [part of a path]   files of the game, laid out as in a mod
+//!   sonic4-l10n phone   <resources.dz or .obb> <folder>  its textures as two mod folders
 //!   sonic4-l10n preview <data.cpk> <lang> <folder>
 //!   sonic4-l10n fit     <data.cpk> <lang>        texts that had to be narrowed
 //!   sonic4-l10n matrix  <out.csv>
@@ -64,6 +65,15 @@ fn run(a: &[&str]) -> Result<(), String> {
         ["mod-pack", dir, out] => sdk::pack(Path::new(dir), Path::new(out))?,
         ["extract", cpk, dir, only @ ..] => {
             println!("{} files", sdk::extract(Path::new(cpk), Path::new(dir), only.first().copied().unwrap_or(""))?);
+        }
+        ["phone", package, out] => {
+            let from = fs::File::open(package).map_err(io)?;
+            sonic4_l10n::mobile::convert(from, Path::new(out)).map_err(|e| format!("{e:?}"))?;
+            println!("{:?} textures", sonic4_l10n::mobile::count());
+        }
+        ["classic", ply, out] => {
+            let read = |n: &str| fs::read(Path::new(ply).join(n.rsplit('/').next().unwrap_or(n))).ok();
+            sonic4_l10n::classic::extract(read, Path::new(out)).map_err(|e| format!("{e:?}"))?;
         }
         ["preview", cpk, lang, dir] => {
             fs::create_dir_all(dir).map_err(io)?;

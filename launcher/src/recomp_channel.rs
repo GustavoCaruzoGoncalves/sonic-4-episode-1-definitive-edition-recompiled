@@ -68,7 +68,9 @@ pub fn game_starts(record: &InstalledGameRecord, config: &LauncherConfig, user_d
     let folder = user_data.unwrap_or_else(|| {
         crate::platform::prepared::state_dir(Path::new(&record.prepared_dir)).join("gamedata")
     });
-    play(&folder, config.global_input.gameplay.beta_levels.then_some("beta levels"));
+    let gameplay = &config.global_input.gameplay;
+    let physics = (gameplay.physics != crate::gameplay::Physics::Original).then_some("changed physics");
+    play(&folder, gameplay.beta_levels.then_some("beta levels").or(physics));
     quiet(Duration::from_millis(1500))
 }
 

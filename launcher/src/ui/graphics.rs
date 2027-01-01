@@ -59,6 +59,8 @@ pub fn render_graphics(app: &mut LauncherApp, ui: &mut Ui) {
     group(ui, "graphics.section_output", |ui| changed |= output_rows(g, &gpus, &caps, ui));
     group(ui, "graphics.section_pacing", |ui| changed |= pacing_rows(g, &caps, &mut clear_cache, ui));
     group(ui, "graphics.section_rpcs3", |ui| changed |= renderer_rows(g, &caps, ui));
+    crate::ui::phone_textures::card(app, ui);
+    crate::ui::classic_sonic::card(app, ui);
     #[cfg(all(target_os = "linux", not(switch)))]
     {
         changed |= mangohud_card(app, ui);

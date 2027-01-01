@@ -6,14 +6,18 @@
 
 pub mod amb;
 pub mod catalog;
+pub mod classic;
 pub mod cpk;
 pub mod dds;
 pub mod glyphs;
 mod layla;
+mod lzma;
+pub mod mobile;
 pub mod mods;
 pub mod nn;
 pub mod sdk;
 pub mod overlay;
+mod pvr;
 pub mod raster;
 pub mod style;
 pub mod text;

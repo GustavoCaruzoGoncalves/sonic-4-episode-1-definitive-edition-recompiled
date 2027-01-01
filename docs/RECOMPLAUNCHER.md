@@ -30,7 +30,7 @@ public RPCS3 `key_vault` sources. Later imports reuse the local cache under
 
 When RecompLauncher gives an address in `RL_SESSION`, `launcher/src/recomp_channel.rs` connects to it and reports each trophy of the game with
 its PlayStation 3 id (`native` messages). Trophies earned before are reported as such. While RecompLauncher shows the messages, the game does not
-show its own. With *Beta Levels* on, the session is marked as casual, because two acts are not those of the final game. Without `RL_SESSION` nothing
+show its own. The session is marked as casual with *Beta Levels* on, because two acts are not those of the final game, with other physics, and with mods that change the play. Without `RL_SESSION` nothing
 of this runs. The trophies in the game and in its own online service work as before.
 
 The list has to be hosted by RecompLauncher: [recompachievements.json](recompachievements.json) is ready to be sent to its developer hub. Until

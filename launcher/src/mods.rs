@@ -77,9 +77,12 @@ pub fn accept_new(data_root: &Path) {
     }
 }
 
-/// The folders for the game, in the order that `sonic4_l10n::prepare_mods` takes.
+/// The folders for the game, in the order that `sonic4_l10n::prepare_mods` takes. The
+/// first Sonic of the phone version and its textures go last: a mod that changes the same
+/// things counts more.
 pub fn active(data_root: &Path) -> Vec<PathBuf> {
-    list(data_root).into_iter().filter(|i| i.on).map(|i| folder(data_root).join(i.info.folder)).collect()
+    let phone = crate::classic_sonic::active(data_root).into_iter().chain(crate::phone_textures::active(data_root));
+    list(data_root).into_iter().filter(|i| i.on).map(|i| folder(data_root).join(i.info.folder)).chain(phone).collect()
 }
 
 /// The options of the mods, with what the player chose. A value that is the default is not

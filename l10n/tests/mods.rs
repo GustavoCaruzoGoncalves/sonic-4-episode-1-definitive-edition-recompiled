@@ -278,3 +278,64 @@ fn only_mods_that_change_the_play_say_so() {
     assert_eq!([told(&whole), told(&whole), told(&same), told(&script)], [true, true, false, true]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Textures with light and shadow painted in: the model goes with them, unless another mod
+/// changes the same character.
+#[test]
+fn painted_textures_and_a_mod() {
+    let Some(path) = cpk() else { return };
+    let dir = std::env::temp_dir().join(format!("s4-painted-{}", std::process::id()));
+    let (phone, other) = (dir.join("phone"), dir.join("other"));
+    let mut c = Cpk::open(&path).unwrap();
+    let i = c.find("G_COM/PLY/SON_TEX.AMB").unwrap();
+    let tex = c.read(i).unwrap();
+    let leaves = amb::walk(&tex).unwrap();
+    let leaf = |n: &str| leaves.iter().find(|l| l.name.eq_ignore_ascii_case(n)).map(|l| {
+        let mut b = tex[l.start..l.start + l.len].to_vec();
+        *b.last_mut().unwrap() ^= 1;
+        b
+    }).unwrap();
+    let body = "CHR_SONIC_BODY01_DIF.DDS";
+    put(phone.join(mods::PAINTED), b"");
+    put(phone.join("G_COM/PLY/SON_TEX.AMB").join(body), &leaf(body));
+    let changed = |folders: &[PathBuf]| mods::build(&path, folders).unwrap().0.files.into_iter().map(|f| f.0).collect::<Vec<_>>();
+    let both = ["G_COM/PLY/SON_MDL.AMB", "G_COM/PLY/SON_TEX.AMB"];
+    let mut files = changed(&[phone.clone()]);
+    files.sort();
+    assert_eq!(files, both);
+    put(other.join("G_COM/PLY/SON_TEX.AMB/CHR_SONIC_SHOES_DIF.DDS"), &leaf("CHR_SONIC_SHOES_DIF.DDS"));
+    assert_eq!(changed(&[other, phone]), both[1..]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The first Sonic of the phone version goes in whole, before its textures and never with a
+/// mod for Sonic. S4_CLASSIC=<the folder of an import>
+#[test]
+fn classic_sonic_and_others() {
+    let (Some(path), Some(classic)) = (cpk(), std::env::var_os("S4_CLASSIC").map(PathBuf::from)) else { return };
+    let dir = std::env::temp_dir().join(format!("s4-classic-{}", std::process::id()));
+    let (phone, other) = (dir.join("phone"), dir.join("other"));
+    let build = |folders: &[&PathBuf]| {
+        let mut files: Vec<_> = mods::build(&path, &folders.iter().map(|p| p.to_path_buf()).collect::<Vec<_>>()).unwrap().0.files.into_iter().map(|f| f.0).collect();
+        files.sort();
+        files
+    };
+    let own = ["G_COM/PLY/SON_MDL.AMB", "G_COM/PLY/SON_MTN.AMB", "G_COM/PLY/SON_TEX.AMB", "G_COM/PLY/SSON_MDL.AMB", "G_COM/PLY/SSON_TEX.AMB"];
+    assert_eq!(build(&[&classic]), own);
+    assert!(!mods::build(&path, &[classic.clone()]).unwrap().1.plays, "only a look");
+    let mut c = Cpk::open(&path).unwrap();
+    let mut leaf = |archive: &str| {
+        let b = c.read(c.find(archive).unwrap()).unwrap();
+        let e = amb::walk(&b).unwrap().into_iter().find(|e| e.name.to_ascii_uppercase().ends_with(".DDS")).unwrap();
+        let mut d = b[e.start..e.start + e.len].to_vec();
+        *d.last_mut().unwrap() ^= 1;
+        (format!("{archive}/{}", e.name), d)
+    };
+    let (name, data) = leaf("G_COM/PLY/SON_TEX.AMB");
+    put(phone.join(mods::PAINTED), b"");
+    put(phone.join(&name), &data);
+    assert_eq!(build(&[&classic, &phone]), own);
+    put(other.join(&name), &data);
+    assert_eq!(build(&[&other, &classic, &phone]), own[2..3]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

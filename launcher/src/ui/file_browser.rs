@@ -31,6 +31,7 @@ fn extensions(kind: PickKind) -> &'static [&'static str] {
         PickKind::GameZip | PickKind::DiagnosticsZip => &["zip"],
         PickKind::Mod => &["zip", "rar", "7z"],
         PickKind::GamePkg => &["pkg"],
+        PickKind::PhoneApp | PickKind::ClassicApp => &["ipa", "obb", "apk", "xapk", "zip"],
         PickKind::Prototype => &["pkg", "zip"],
         PickKind::RapLicense | PickKind::ReplaceRap => &["rap"],
         PickKind::DataDir => &[],

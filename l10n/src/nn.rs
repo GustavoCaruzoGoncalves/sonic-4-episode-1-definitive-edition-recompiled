@@ -6,14 +6,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-const BASE: usize = 0x20;
+pub(crate) const BASE: usize = 0x20;
 
 fn u32le(b: &[u8], o: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(o..o.checked_add(4)?)?.try_into().ok()?))
 }
 
 /// The chunks of a file: identifier, where the contents start, how long they are.
-fn chunks(b: &[u8]) -> Option<Vec<([u8; 4], usize, usize)>> {
+pub(crate) fn chunks(b: &[u8]) -> Option<Vec<([u8; 4], usize, usize)>> {
     let (mut at, mut out) = (0, Vec::new());
     loop {
         let id: [u8; 4] = b.get(at..at + 4)?.try_into().ok()?;
@@ -66,6 +66,46 @@ pub fn textures(b: &[u8]) -> Vec<String> {
         (0..n.min(4096)).map(|i| text(u32le(b, list + 20 * i + 4)? as usize + BASE)).collect::<Option<Vec<_>>>()
     };
     names().unwrap_or_default()
+}
+
+/// A model of the console for textures that have light and shadow painted in: the parts
+/// that get a second texture with steps of light (`..toon..`) and whose own one is in
+/// `painted` show it as it is. Gives the model and the names of those second textures,
+/// which have to be black for this.
+pub fn painted(b: &[u8], painted: impl Fn(&str) -> bool) -> Option<(Vec<u8>, BTreeSet<String>)> {
+    if !b.starts_with(b"NCIF") {
+        return None;
+    }
+    let u = |o: usize| Some(u32::from_be_bytes(b.get(o..o.checked_add(4)?)?.try_into().ok()?) as usize);
+    let at = |o: usize| u(o)?.checked_add(BASE);
+    let list = chunks(b)?;
+    let main = |id: &[u8; 4]| at(list.iter().find(|c| c.0 == *id)?.1);
+    let (names, model) = (main(b"NCTL")?, main(b"NCOB")?);
+    let name = |i: usize| {
+        let s = b.get(at(at(names + 4)?.checked_add(i.checked_mul(20)?)? + 4)?..)?;
+        Some(String::from_utf8_lossy(&s[..s.iter().position(|c| *c == 0)?]).to_ascii_uppercase())
+    };
+    let (mut out, mut steps) = (b.to_vec(), BTreeSet::new());
+    for i in 0..u(model + 16)?.min(4096) {
+        let m = at(at(model + 20)? + 8 * i + 4)?;
+        if u(m + 20)? != 2 {
+            continue;
+        }
+        let (tex, colour) = (at(m + 24)?, at(m + 8)?);
+        let (own, second) = (name(u(tex + 4)?)?, name(u(tex + 64 + 4)?)?);
+        if !second.contains("TOON") || !painted(&own) {
+            continue;
+        }
+        // Ambient, diffuse (its fourth is how solid it is), specular, and what it has
+        // without any light.
+        for (o, v) in [(4, 0f32), (20, 0.), (36, 0.), (52, 1.)] {
+            for c in 0..3 {
+                out.get_mut(colour + o + 4 * c..colour + o + 4 * c + 4)?.copy_from_slice(&v.to_be_bytes());
+            }
+        }
+        steps.insert(second);
+    }
+    (!steps.is_empty()).then_some((out, steps))
 }
 
 /// Animations have the same layout in both versions: only the byte order changes.
@@ -145,24 +185,24 @@ fn name(b: &mut [u8]) {
     }
 }
 
-struct In<'a>(&'a [u8]);
+pub(crate) struct In<'a>(pub(crate) &'a [u8]);
 
 impl In<'_> {
-    fn u(&self, o: usize) -> Option<u32> {
+    pub(crate) fn u(&self, o: usize) -> Option<u32> {
         u32le(self.0, o.checked_add(BASE)?)
     }
 
-    fn at(&self, o: usize) -> Option<usize> {
+    pub(crate) fn at(&self, o: usize) -> Option<usize> {
         self.u(o).map(|v| v as usize)
     }
 
-    fn bytes(&self, o: usize, n: usize) -> Option<&[u8]> {
+    pub(crate) fn bytes(&self, o: usize, n: usize) -> Option<&[u8]> {
         let o = o.checked_add(BASE)?;
         self.0.get(o..o.checked_add(n)?)
     }
 
     /// A list of `n` pairs of a kind and a position.
-    fn pairs(&self, o: usize, n: usize) -> Option<Vec<(u32, usize)>> {
+    pub(crate) fn pairs(&self, o: usize, n: usize) -> Option<Vec<(u32, usize)>> {
         self.bytes(o, n.checked_mul(8)?)?;
         (0..n).map(|i| Some((self.u(o + 8 * i)?, self.at(o + 8 * i + 4)?))).collect()
     }
@@ -170,46 +210,46 @@ impl In<'_> {
 
 /// The file being written, without its header.
 #[derive(Default)]
-struct Out {
-    b: Vec<u8>,
+pub(crate) struct Out {
+    pub(crate) b: Vec<u8>,
     pointers: BTreeSet<u32>,
 }
 
 impl Out {
-    fn u(&mut self, v: u32) {
+    pub(crate) fn u(&mut self, v: u32) {
         self.b.extend(v.to_be_bytes());
     }
 
-    fn pointer(&mut self, to: usize) {
+    pub(crate) fn pointer(&mut self, to: usize) {
         self.pointers.insert(self.b.len() as u32);
         self.u(to as u32);
     }
 
     /// As many words as they are, in the other byte order.
-    fn words(&mut self, i: &In, o: usize, n: usize) -> Option<()> {
+    pub(crate) fn words(&mut self, i: &In, o: usize, n: usize) -> Option<()> {
         let s = i.bytes(o, 4 * n)?;
         self.b.extend(s.chunks_exact(4).flat_map(|w| [w[3], w[2], w[1], w[0]]));
         Some(())
     }
 
-    fn halves(&mut self, i: &In, o: usize, n: usize) -> Option<()> {
+    pub(crate) fn halves(&mut self, i: &In, o: usize, n: usize) -> Option<()> {
         let s = i.bytes(o, 2 * n)?;
         self.b.extend(s.chunks_exact(2).flat_map(|w| [w[1], w[0]]));
         Some(())
     }
 
-    fn align(&mut self, n: usize) {
+    pub(crate) fn align(&mut self, n: usize) {
         self.b.resize(self.b.len().div_ceil(n) * n, 0);
     }
 
-    fn open(&mut self, id: &[u8; 4]) -> usize {
+    pub(crate) fn open(&mut self, id: &[u8; 4]) -> usize {
         self.align(16);
         self.b.extend(id);
         self.b.extend([0; 12]);
         self.b.len() - 16
     }
 
-    fn close(&mut self, chunk: usize, main: usize) {
+    pub(crate) fn close(&mut self, chunk: usize, main: usize) {
         self.align(16);
         let len = (self.b.len() - chunk - 8) as u32;
         self.b[chunk + 4..chunk + 8].copy_from_slice(&len.to_le_bytes());
@@ -217,7 +257,7 @@ impl Out {
     }
 
     /// A list of pairs of a kind and a position; gives where it is.
-    fn pairs(&mut self, list: &[(u32, usize)]) -> usize {
+    pub(crate) fn pairs(&mut self, list: &[(u32, usize)]) -> usize {
         let at = self.b.len();
         for (kind, to) in list {
             self.u(*kind);
@@ -579,7 +619,7 @@ fn model(b: &[u8], list: &[([u8; 4], usize, usize)]) -> Option<Vec<u8>> {
     Some(finish(o, parts, file.unwrap_or_default()))
 }
 
-fn finish(o: Out, parts: u32, mut file: Vec<u8>) -> Vec<u8> {
+pub(crate) fn finish(o: Out, parts: u32, mut file: Vec<u8>) -> Vec<u8> {
     let body = o.b.len() as u32;
     let mut list = Out::default();
     let chunk = list.open(b"NOF0");
@@ -696,5 +736,58 @@ mod tests {
             b.extend(v.to_le_bytes());
         }
         assert_eq!(strips(&In(&b), 0).unwrap(), [0, 1, 2, 2, 5, 5, 5, 6, 7, 8]);
+    }
+
+    /// Two parts with a second texture each: `A` with steps of light, `B` with a reflection.
+    #[test]
+    fn painted_textures_lose_the_light_of_the_console() {
+        const NAMES: usize = 0x100;
+        const MODEL: usize = 0x200;
+        let mut d = vec![0u8; 0x600];
+        let mut put = |at: usize, v: &[u32]| v.iter().enumerate().for_each(|(i, v)| d[at + 4 * i..at + 4 * i + 4].copy_from_slice(&v.to_be_bytes()));
+        put(0, &[NAMES as u32]);
+        put(NAMES, &[4, 0x110]);
+        (0..4).for_each(|i| put(0x110 + 20 * i, &[0, 0x180 + 16 * i as u32]));
+        put(MODEL + 16, &[2, 0x240]);
+        for i in 0..2u32 {
+            let m = 0x280 + 0x40 * i as usize;
+            put(0x240 + 8 * i as usize, &[0, m as u32]);
+            put(m, &[0, 0, 0x300 + 0x80 * i, 0, 0, 2, 0x400 + 0x80 * i]);
+            put(0x300 + 0x80 * i as usize, &[0x3f00_0000; 16]);
+            (0..2).for_each(|t| put(0x400 + 0x80 * i as usize + 64 * t, &[0, 2 * i + t as u32]));
+        }
+        for (i, n) in ["a.dds", "a_toon.dds", "b.dds", "b_env.dds"].iter().enumerate() {
+            d[0x180 + 16 * i..][..n.len()].copy_from_slice(n.as_bytes());
+        }
+        // Positions count from the end of the header. The names come first, and the chunk of
+        // the model has nothing but where it is.
+        let mut b = b"NCIF\x18\0\0\0".to_vec();
+        b.resize(BASE, 0);
+        let first = b.len() + 8;
+        b.extend(b"NCOB\x04\0\0\0");
+        b.extend((MODEL as u32 + 0x14).to_be_bytes());
+        b.extend(b"NCTL");
+        b.extend((d.len() as u32).to_le_bytes());
+        let shift = b.len() - BASE;
+        assert_eq!((first, shift), (0x28, 0x14));
+        // Every position moves by the two chunk headers before it.
+        let moved = |d: &mut Vec<u8>, at: usize| {
+            let v = u32::from_be_bytes(d[at..at + 4].try_into().unwrap()) + shift as u32;
+            d[at..at + 4].copy_from_slice(&v.to_be_bytes());
+        };
+        for at in [0, NAMES + 4, 0x114, 0x128, 0x13c, 0x150, MODEL + 20, 0x244, 0x24c, 0x288, 0x2c8, 0x298, 0x2d8] {
+            moved(&mut d, at);
+        }
+        b.extend(&d);
+        b.extend(b"NEND\0\0\0\0");
+        let (new, steps) = painted(&b, |_| true).unwrap();
+        assert_eq!(steps.into_iter().collect::<Vec<_>>(), ["A_TOON.DDS"]);
+        let colour = |b: &[u8], i: usize| (0..16).map(|k| f32::from_be_bytes(b[BASE + shift + 0x300 + 0x80 * i + 4 * k..][..4].try_into().unwrap())).collect::<Vec<_>>();
+        assert_eq!(colour(&new, 0), [0.5, 0., 0., 0., 0.5, 0., 0., 0., 0.5, 0., 0., 0., 0.5, 1., 1., 1.]);
+        assert_eq!(colour(&new, 1), [0.5; 16]);
+        assert_eq!(new.iter().zip(&b).filter(|(a, b)| a != b).count() > 0, new.len() == b.len());
+        // Only for textures that are painted, and never outside of the file.
+        assert!(painted(&b, |n| n == "B.DDS").is_none());
+        (0..b.len()).for_each(|n| assert!(painted(&b[..n], |_| true).is_none()));
     }
 }

@@ -10,6 +10,7 @@
 //! and reported.
 
 use crate::amb;
+use crate::classic;
 use crate::cpk::Cpk;
 use crate::dds;
 use crate::nn;
@@ -20,6 +21,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+
+/// In a folder of textures that have light and shadow painted in: the models that get them
+/// show them without the light of the game, which would shade them a second time.
+pub const PAINTED: &str = "painted.ini";
 
 const SONGS: &str = "SOUND/SONICDL_SNG01";
 
@@ -425,6 +430,8 @@ struct Build<'a> {
     cpk: Cpk,
     names: &'a [String],
     report: Report,
+    /// The mods whose textures have light and shadow painted in (`PAINTED`).
+    painted: Vec<bool>,
     /// The textures that models and lists of the mods ask for, by name.
     wanted: BTreeSet<String>,
 }
@@ -434,7 +441,7 @@ fn converted(ext: &str, data: Vec<u8>, before: &[u8]) -> Result<Vec<u8>, Why> {
     match ext {
         // Some are pictures of another kind that were only given the name.
         "DDS" | "PNG" | "JPG" | "JPEG" if !data.starts_with(b"DDS ") => dds::from_picture(&data).ok_or(Why::Format),
-        "DDS" => dds::playable(&data).then_some(data).ok_or(Why::Format),
+        "DDS" => dds::playable(&data).then(|| dds::take_alpha(data, before)).ok_or(Why::Format),
         // The same head in both versions, so the number of sprites tells.
         "AMA" if data.get(12..14).is_some_and(|n| n != [0, 0]) => nn::layout(&data, before).ok_or(Why::Format),
         // The console's own files: same kind, same byte order.
@@ -470,8 +477,9 @@ impl Build<'_> {
         *self.report.used.entry(self.names[c.owner].clone()).or_default() += 1;
     }
 
-    /// `whole`: the archive as a mod has it, for the console.
-    fn archive(&mut self, i: usize, whole: Option<Vec<u8>>, changes: Vec<(String, Change)>) -> Result<Option<Vec<u8>>, String> {
+    /// `whole`: the archive as a mod has it, for the console. `painted`: textures for models
+    /// without the light of the game.
+    fn archive(&mut self, i: usize, whole: Option<Vec<u8>>, changes: Vec<(String, Change)>, painted: &BTreeSet<String>, steps: &mut BTreeSet<String>) -> Result<Option<Vec<u8>>, String> {
         let mine = whole.is_some();
         let old = whole.map_or_else(|| self.cpk.read(i), Ok)?;
         if changes.is_empty() && mine {
@@ -538,6 +546,22 @@ impl Build<'_> {
             }
         }
         new.extend(fit_all(large));
+        if !painted.is_empty() {
+            let part = |at: usize| &old[leaves[at].start..leaves[at].start + leaves[at].len];
+            let kind = |at: &usize, ext: &str| extension(&leaves[*at].name) == ext;
+            for at in (0..leaves.len()).filter(|at| kind(at, "CNO") && !new.contains_key(at)).collect::<Vec<_>>() {
+                if let Some((model, black)) = nn::painted(part(at), |n| painted.contains(n)) {
+                    new.insert(at, model);
+                    steps.extend(black);
+                }
+            }
+            for at in (0..leaves.len()).filter(|at| kind(at, "DDS") && !new.contains_key(at)).collect::<Vec<_>>() {
+                let name = key(&leaves[at].name);
+                if steps.contains(name.rsplit('/').next().unwrap_or(&name)) {
+                    new.extend(dds::black(part(at)).map(|d| (at, d)));
+                }
+            }
+        }
         if new.is_empty() && more.is_empty() {
             return Ok(mine.then_some(old));
         }
@@ -651,9 +675,10 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
     let names: Vec<String> =
         mods.iter().map(|m| m.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())).collect();
     let mut changes: BTreeMap<String, Change> = BTreeMap::new();
-    let mut b = Build { cpk: Cpk::open(path)?, names: &names, report: Report::default(), wanted: BTreeSet::new() };
+    let mut b = Build { cpk: Cpk::open(path)?, names: &names, report: Report::default(), painted: mods.iter().map(|m| m.join(PAINTED).is_file()).collect(), wanted: BTreeSet::new() };
     let mut pictures = Vec::new();
-    for (owner, dir) in mods.iter().enumerate().rev() {
+    let is_old = |dir: &PathBuf| dir.join(classic::MARK).is_file();
+    for (owner, dir) in mods.iter().enumerate().rev().filter(|(_, d)| !is_old(d)) {
         let (console, rest): (Vec<_>, Vec<_>) = crate::sdk::files(dir)?.into_iter().partition(|(n, _)| as_is(n).is_some());
         let (whole, loose): (Vec<_>, Vec<_>) =
             rest.into_iter().partition(|(n, _)| matches!(extension(n).as_str(), "AMB" | "CSB" | "CPK"));
@@ -723,6 +748,19 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
         }));
     }
 
+    // The old Sonic is a whole: with a model, an animation or a texture of a mod it would
+    // fall apart, so with a mod for Sonic he stays out.
+    if let Some((owner, dir)) = mods.iter().enumerate().find(|(_, d)| is_old(d)) {
+        let sonic = |k: &String| ["G_COM/PLY/SON_", "G_COM/PLY/SSON_"].iter().any(|p| k.starts_with(p));
+        if changes.iter().any(|(k, c)| sonic(k) && !b.painted[c.owner]) {
+            b.skip(&Change { owner, path: "G_COM/PLY".into(), source: Source::Bytes(vec![]), place: None }, Why::Unknown);
+        } else {
+            let files = classic::files(&mut b.cpk, dir)?;
+            changes.retain(|k, _| !sonic(k));
+            changes.extend(files.into_iter().map(|(path, data)| (key(&path), Change { owner, path, source: Source::Bytes(data), place: None })));
+        }
+    }
+
     for (k, c) in &changes {
         if matches!(extension(k).as_str(), "CNO" | "TXB") {
             b.wanted.extend(nn::textures(&c.load()?));
@@ -784,7 +822,27 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
     WRITTEN.store(0, Relaxed);
     TO_WRITE.store(0, Relaxed);
     ALL.store(by_file.values().map(Vec::len).sum::<usize>(), Relaxed);
+    // Characters: the archive with the textures and the one with the models, which can be
+    // the same. With anything of another mod in one of them they keep the game's light.
+    let own = |b: &Build, i: &usize, by: &BTreeMap<usize, Vec<(String, Change)>>| !whole.contains_key(i) && by.get(i).is_none_or(|l| l.iter().all(|(_, c)| b.painted[c.owner]));
+    let mut painted: BTreeMap<usize, (usize, BTreeSet<String>)> = BTreeMap::new();
+    for (&i, list) in by_file.iter().filter(|(_, l)| l.iter().any(|(_, c)| b.painted[c.owner])) {
+        let home = key(&b.cpk.entries[i].path);
+        let models = home.strip_suffix("_TEX").and_then(|h| entries.get(&format!("{h}_MDL"))).copied().unwrap_or(i);
+        if own(&b, &i, &by_file) && own(&b, &models, &by_file) {
+            let names = list.iter().filter_map(|(n, _)| n.rsplit('/').next()).map(str::to_string).collect();
+            painted.insert(i, (models, names));
+        }
+    }
     let mut out = Extras::default();
+    // The models first: they tell which textures go black.
+    let mut black: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+    for (&i, (models, names)) in painted.iter().filter(|(i, p)| **i != p.0) {
+        let changes = by_file.remove(models).unwrap_or_default();
+        if let Some(new) = b.archive(*models, None, changes, names, black.entry(i).or_default())? {
+            out.files.push((b.cpk.entries[*models].path.clone(), Content::Bytes(new)));
+        }
+    }
     for (i, list) in by_file {
         let name = b.cpk.entries[i].path.clone();
         let mine = match whole.remove(&i) {
@@ -810,7 +868,7 @@ pub fn build(path: &Path, mods: &[PathBuf]) -> Result<(Extras, Report), String> 
                     out.inside = Some((songs, s.streamed));
                 }
             }
-        } else if let Some(new) = b.archive(i, mine, list)? {
+        } else if let Some(new) = b.archive(i, mine, list, painted.get(&i).map_or(&BTreeSet::new(), |p| &p.1), &mut black.remove(&i).unwrap_or_default())? {
             out.files.push((name, Content::Bytes(new)));
         }
     }
