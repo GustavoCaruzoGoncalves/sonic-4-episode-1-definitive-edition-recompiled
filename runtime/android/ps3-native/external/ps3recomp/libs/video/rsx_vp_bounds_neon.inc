@@ -81,7 +81,7 @@ static u32 vb_box4(const rsx_vp_bounds_plan* plan, const rsx_mesh_bounds* m, int
     }
     return planes;
 }
-#ifndef NX_VB_CHECK
+#ifndef RSX_VB_CHECK
 #define vb_box vb_box4
 #else       /* a test build: both, and a count of the differences */
 #include <stdio.h>

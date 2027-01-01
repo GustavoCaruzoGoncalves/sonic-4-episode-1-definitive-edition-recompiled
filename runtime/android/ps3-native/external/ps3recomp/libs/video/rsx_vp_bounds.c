@@ -272,7 +272,7 @@ static int vb_eval(const rsx_vp_bounds_plan* plan, const float p[3], int slot, u
 }
 
 /* The planes (bit each) that the whole box is outside of, among `planes`. */
-static u32 vb_box(const rsx_vp_bounds_plan* plan, const rsx_mesh_bounds* m, int slot, u32 bone,
+__attribute__((unused)) static u32 vb_box_ref(const rsx_vp_bounds_plan* plan, const rsx_mesh_bounds* m, int slot, u32 bone,
                   const float* consts, const float xf[8], u32 planes)
 {
     float at[4][4];
@@ -297,6 +297,12 @@ static u32 vb_box(const rsx_vp_bounds_plan* plan, const rsx_mesh_bounds* m, int 
     }
     return planes;
 }
+
+#ifdef __aarch64__
+#include "rsx_vp_bounds_neon.inc"
+#else
+#define vb_box vb_box_ref
+#endif
 
 int rsx_vp_bounds_outside(const rsx_vp_bounds_plan* plan, const rsx_mesh_bounds* m, const float* consts,
                           const float xf[8], int depth_planes)

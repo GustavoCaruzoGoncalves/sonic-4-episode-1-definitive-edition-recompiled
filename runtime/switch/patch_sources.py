@@ -165,10 +165,6 @@ FRAGMENT = [
     ("cc%u.%s = (float4)(_v).%s;", "cc%u.%s = (_v).%s;"),
     ("static u64 fp_hash_bytes(const void* data, u32 size, u64 hash)\n{\n", "#include \"nx_hash.h\"\nstatic u64 fp_hash_bytes(const void* data, u32 size, u64 hash)\n{\n    if (1) return nx_hash_words(data, size, hash);\n"),
 ]
-BOUNDS = [
-    ("static u32 vb_box(const", "__attribute__((unused)) static u32 vb_box_ref(const"),
-    ("int rsx_vp_bounds_outside(const rsx_vp_bounds_plan* plan, const rsx_mesh_bounds* m, const float* consts,\n", (Path(__file__).parent / "patches/vb_box.inc").read_text() + "\nint rsx_vp_bounds_outside(const rsx_vp_bounds_plan* plan, const rsx_mesh_bounds* m, const float* consts,\n"),
-]
 
 # Translated SPU code always runs with the processor truncating and flushing denormals, as the
 # SPU does (SPU_FLOAT_RZ=1, set by nx_main.cpp). Compiled for both modes, every operation had a

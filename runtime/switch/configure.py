@@ -127,7 +127,6 @@ libs = [patch_sources.patched(f, patch_sources.PAD, gen / "patched") if f.name =
 libs = [patch_sources.patched(f, patch_sources.ENGINE, gen / "patched") if f.name == "rsx_draw_engine.c" else f for f in libs]
 libs = [patch_sources.patched(f, patch_sources.VERTEX, gen / "patched") if f.name == "rsx_vertex_compact.c" else f for f in libs]
 libs = [patch_sources.patched(f, patch_sources.FRAGMENT, gen / "patched") if f.name == "rsx_fp_decompiler.c" else f for f in libs]
-libs = [patch_sources.patched(f, patch_sources.BOUNDS, gen / "patched") if f.name == "rsx_vp_bounds.c" else f for f in libs]
 vulkan = rt / "libs/video/rsx_vulkan_backend.c"
 vulkan = patch_sources.patched(vulkan, patch_sources.VULKAN + (patch_sources.VULKAN_SETS + patch_sources.SWAP_SETS if a.set_reuse else []), gen / "patched")
 again = ""

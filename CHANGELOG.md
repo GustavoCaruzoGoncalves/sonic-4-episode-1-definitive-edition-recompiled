@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1
+
+### Changed
+
+- **Less work for the processor in every frame**, on Windows, Linux and Android: the 3D models of the game go straight to Vulkan, without writing and
+  reading commands for the graphics chip of the PS3. The picture is the same. This helps when the processor is what holds the game back; where the graphics
+  chip is, the frame rate stays the same and the processor works less. On by default. *Settings > Graphics > Native mesh drawing* turns it off, after a
+  warning. The Nintendo Switch version has a way of its own for the same work and does not change.
+- **Android**: finding out which models are outside the picture takes less time, as it already did on the Switch.
+
 ## 1.2.0
 
 ### New

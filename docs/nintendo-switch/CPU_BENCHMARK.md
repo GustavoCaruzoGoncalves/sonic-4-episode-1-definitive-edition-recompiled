@@ -90,7 +90,7 @@ Gravação nova, que repete o botão de início e se alinha à fase (`NX_REPLAY_
 - **Tamanho do código importa mais que o número de instruções.** Embutir as leituras aumentou o código em
   5,7 MB e piorou a thread de desenho em 17%: a CPU espera as instruções chegarem ao cache.
 - As trocas por NEON foram comparadas com o código original no próprio console: 200 mil casos (`NX_VMX_TEST=1`)
-  e 300 mil caixas de visibilidade (`-DNX_VB_CHECK`), sem nenhuma diferença.
+  e 300 mil caixas de visibilidade (`-DRSX_VB_CHECK`), sem nenhuma diferença.
 
 ## A primeira fase inteira, jogada pelo usuário (26/12/2026, noite)
 
