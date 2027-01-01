@@ -30,6 +30,8 @@
 
 ### Fixed
 
+- **Nintendo Switch: importing a ZIP stopped the console for minutes**, without network or buttons: the files were unpacked 8 KB at a time. Now they are
+  unpacked in blocks of 1 MB, and so are mods, the textures of the phone versions, Beta Levels and the update of the launcher. The package that took more than 7 minutes takes about one.
 - **Android and Nintendo Switch: stutter each time something new appeared**, although the counter said 60 FPS. There were three causes. The game loads
   the pictures of an act before it starts, but they were only made ready when first drawn, up to 60 in one frame; now they are ready before the act
   begins. And the frames followed a clock of their own that slid past the refresh of the screen, so that every 17 seconds several pictures in a row

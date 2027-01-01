@@ -1,6 +1,6 @@
 # Development status
 
-State of `1.1.0`: what exists on each platform, what was tested and how, and what is missing. "Tested" means it was
+State of `1.2.0`: what exists on each platform, what was tested and how, and what is missing. "Tested" means it was
 run as described here; nothing else is implied.
 
 ## Features by platform
@@ -26,7 +26,30 @@ run as described here; nothing else is implied.
 | Leaderboards menu inside the game | yes | yes | yes | yes |
 | Drop Dash, Peel Out, Super Sonic music and physics options | yes | yes | yes | yes |
 | *Recomp Options* inside the game | yes | yes | yes | yes |
+| Run with Arms Back, classic physics, Beta Levels | yes | yes | yes | yes |
+| Mods, and the tools to make them | yes | yes | yes | yes |
+| Phone Version Textures, Classic iPhone Sonic | yes | yes | yes | yes |
+| European, US, Japanese and Asian editions of the game | yes | yes | yes | yes |
 | Update from the launcher | yes | yes | yes | yes |
+
+## Validation of 1.2.0
+
+Run with the final packages, unless noted. The four editions of the game have their own table in [docs/REGIONS.md](docs/REGIONS.md#what-was-tested).
+
+| | Windows (Wine 9) | Linux | Android (Moto G9 Play, G42) | Switch V1 |
+|---|---|---|---|---|
+| Launcher imports the game and starts it | yes, ZIP, Asian edition | yes, AppImage, four editions | yes, US, Japanese and Asian editions | yes, V1, four editions |
+| Title screen, menus, Splash Hill 1 | yes, four editions | yes, four editions | yes, four editions | yes, four editions |
+| Quick menu | not in this round | yes, four editions | not in this round | yes, four editions |
+
+- **Android:** tested with a build of the same libraries under another package name, signed with a test key.
+- **Switch:** the same code, built for a test folder of the card. The European edition was imported from its PKG and RAP, and the others from a ZIP.
+- The last correction of the import was checked with two editions on Linux, one on Windows, one on Android and three on the Switch.
+- **Online:** with a server on the test PC and a made-up account, results of Splash Hill 1 were accepted in the rankings and two trophies were registered.
+  Not tested with the official server.
+- **Black picture on phones with more than 8 swapchain pictures:** the correction was not tested on a Mali-G615, the GPU of the report. On Windows
+  this code ran only under Wine.
+- Automatic tests: launcher 175, translation and mods 52, import 19, online client 9, client with a local server 17.
 
 ## Validation of 1.1.0
 

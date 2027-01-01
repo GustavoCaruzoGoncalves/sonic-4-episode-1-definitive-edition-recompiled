@@ -93,19 +93,25 @@ every `sonic4-game-NP*.nro` in the card folder. The PowerShell build scripts mak
 
 ## What was tested
 
-On 2026-12-31, on one computer. "Not run" means exactly that.
+On 2026-12-31 and 2027-01-01, on one computer, two phones and one console. "Not run" means exactly that.
 
-| | Europe | United States | Japan |
-|---|---|---|---|
-| Import of the real packages by the launcher's own code | yes | yes: trial, then unlock key | yes: trial |
-| Linux: from the start to the first act | yes | yes, as trial and as full game | yes, as trial |
-| Linux: `play_tests.py` of the abilities, 71 checks | pass | pass | pass |
-| Linux: a mod with hooks, events, a callback and a call to a function of the game | pass | pass | pass |
-| Windows, under Wine 9 | starts, first screens | starts, first screens | starts, title screen |
-| Android | in the APK, not run | in the APK, not run | in the APK, not run |
-| Nintendo Switch | not built again for this | builds, not run | builds, not run |
+| | Europe | United States | Japan | Asia |
+|---|---|---|---|---|
+| Import of the real packages by the launcher | yes | yes: trial, then unlock key | yes: trial | yes: trial |
+| Linux, final AppImage: import, title screen, quick menu | yes | yes | yes | yes |
+| Linux: Splash Hill 1 to the goal, opened by the launcher: results, trophies | yes | yes | yes | yes |
+| Linux: `play_tests.py` of the abilities, 71 checks | pass | pass | pass | pass |
+| Linux: classic physics, 12 routines compared step by step with its reference | pass | pass | pass | pass |
+| Linux: a mod with hooks, events, patches and calls to functions of the game | pass | pass | pass | pass |
+| Linux: Classic iPhone Sonic, Phone Version Textures, both Beta Levels | yes | yes | yes | yes |
+| Windows, under Wine 9: Splash Hill 1 | yes | yes | yes | yes |
+| Android: import by the launcher | installed before | yes: trial, then unlock key (Moto G9 Play) | yes (Moto G9 Play) | yes (Moto G42) |
+| Android: Splash Hill 1, touch controls, pause menu | Moto G9 Play | Moto G9 Play, as trial | Moto G9 Play | Moto G42 |
+| Nintendo Switch | import from PKG and RAP, a saved game continued, Splash Hill 1, pause and quick menus | import, Splash Hill 1, pause and quick menus, as trial | import, Splash Hill 1, pause and quick menus | import, Splash Hill 1, pause and quick menus |
 
-Also: the code generated for the European edition is the same as before this work, for the console's main processor byte for byte.
+The comparisons of the Linux rows use a build with scripted play; the game code is the same as in the packages.
 
-Not tested: the windows of the launcher on a screen, long play, sound by ear, saves over several sessions and Beta Levels in the other
-editions, the Japanese full game, and anything of the Asian edition.
+Progress of one account in the four editions is checked by an automatic test with a server and a database.
+
+Not tested: the full game of the Japanese and Asian editions, for which there was no unlock key; long play in an edition other than the
+European one.

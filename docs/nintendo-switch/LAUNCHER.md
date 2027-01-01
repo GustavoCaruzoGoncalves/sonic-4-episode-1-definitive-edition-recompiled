@@ -85,7 +85,7 @@ Controller virtual, pular em Y em vez de B (bloco gravado para o portátil e cop
 | Várias contas online | sim | sim | uma por usuário do console | Para trocar de conta, troca-se o usuário |
 | Amigos | sim | sim | sim | **ainda não testado no console** |
 | Cópia do save antes de cada jogo | – | – | 5 por jogador, em `Backups/saves` | Até a 1.0.1 a cópia não achava o save |
-| Importar ZIP, PKG e RAP | janela do sistema | seletor do sistema | navegador de pastas próprio | console: PKG e RAP separados, importados pelo usuário, que zerou o jogo; ZIP ainda não |
+| Importar ZIP, PKG e RAP | janela do sistema | seletor do sistema | navegador de pastas próprio | console: PKG e RAP separados, importados pelo usuário, que zerou o jogo; ZIP em 2027-01-01, edições dos EUA, do Japão e da Ásia |
 | Jogo já preparado no cartão | – | – | reconhecido ao abrir | console |
 | Mudar a pasta de dados | sim | não | não | A pasta é definida na compilação (`NX_APP_ROOT`; padrão `switch/sonic4-probe`), com os dados em `game/` |
 | Gráficos | sim | sim | sim | console (tela) |
