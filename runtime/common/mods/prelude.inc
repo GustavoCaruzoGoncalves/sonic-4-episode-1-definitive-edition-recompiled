@@ -344,11 +344,39 @@ local function begin(m)
         native.log(m.id, table.concat(t, " ", 1, t.n))
     end
     mod.log = say
+    -- Mods name the addresses of the European program. Another edition has nearly all of the same
+    -- at other places, so the addresses in the text change before it runs; numbers read from the
+    -- game's memory are already right.
+    local function place(a)
+        if not native.place or a < 0x10200 or a >= 0x467000 then return a end
+        return native.place(a) or error(format("0x%X of the European edition is not in this one", a), 0)
+    end
+    local function moved(text, name)
+        if not native.place then return text end
+        local function one(before, digits, after, sure)
+            local a = tonumber(digits, 16)
+            if a < 0x10200 or a >= 0x467000 then return end
+            -- 0x00100000 is a flag, not a place.
+            if not sure and a & 0xFFFF == 0 then return end
+            local to = native.place(a)
+            if not to then say(name .. ": 0x" .. digits .. " of the European edition is not in this one") return end
+            return before .. format("0x%08X", to) .. after
+        end
+        text = text:gsub("(%f[%w_])0[xX](00%x%x%x%x%x%x)(%f[^%w_])", function(b, d, e) return one(b, d, e) end)
+        -- Shorter ones can be any number, except where only an address makes sense.
+        text = text:gsub("(mem%.%l%d+%s*%[%s*)0[xX](%x%x%x%x%x%x?)(%f[^%w_])", function(b, d, e) return one(b, d, e, true) end)
+        return (text:gsub("([%.:]%l+%s*%(%s*)0[xX](%x%x%x%x%x%x?)(%f[^%w_])", function(before, digits, after)
+            local f = before:match("%l+")
+            if f == "hook" or f == "before" or f == "after" or f == "call" or f == "patch" or f == "bytes" or f == "write" or f == "string" then
+                return one(before, digits, after, true)
+            end
+        end))
+    end
     local loaded = {}
     local function chunk(name)
         local text = mod.read(name)
         if not text then error("no file " .. name, 0) end
-        local f, err = load(text, "@" .. m.id .. "/" .. name, "t", env)
+        local f, err = load(moved(text, name), "@" .. m.id .. "/" .. name, "t", env)
         if not f then error(err, 0) end
         return f
     end
@@ -365,13 +393,11 @@ local function begin(m)
     env._G = env
     for _, p in ipairs(m.patches or {}) do
         guarded(mod, "a patch", function(a, old, new)
-            -- Mods name the addresses of the European program. In another edition something else is there.
-            if native.other_region and new == nil then error(format("0x%X is an address of the European edition, and the patch does not say what it replaces", a), 0) end
-            return mem.patch(a, old, new)
+            return mem.patch(place(a), old, new)
         end, p[1], p[2], p[3])
     end
     if m.code then
-        local f, err = load(m.code, "=" .. m.id, "t", env)
+        local f, err = load(moved(m.code, "sdk.ini"), "=" .. m.id, "t", env)
         if f then guarded(mod, "the script", f) else fail(mod, "the script", err) end
     end
     if m.script then

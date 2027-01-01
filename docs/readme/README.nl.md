@@ -91,7 +91,7 @@ Je hebt een console nodig die al homebrew draait. Pak de ZIP uit, kopieer de map
 
 ## Beperkingen
 
-- De EU-versie (`NPEB00153`) is het best getest. De Amerikaanse (`NPUB30127`) en de Japanse (`NPJB00035`, alleen als proefversie) zijn nieuw; de Aziatische werkt nog niet. [Details](../REGIONS.md).
+- De EU-versie (`NPEB00153`) is het best getest. De Amerikaanse (`NPUB30127`), de Japanse (`NPJB00035`) en de Aziatische (`NPHB00187`) werken ook, met alle functies; de laatste twee zijn alleen als proefversie getest. [Details](../REGIONS.md).
 - Mali-grafische chips zijn niet getest.
 - Vertalingen die het originele spel niet had, zijn niet nagekeken door moedertaalsprekers.
 

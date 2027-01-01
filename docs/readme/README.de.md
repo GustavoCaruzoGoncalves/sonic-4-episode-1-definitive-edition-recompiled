@@ -91,7 +91,7 @@ Du brauchst eine Konsole, auf der Homebrew bereits läuft. Entpacke das ZIP, kop
 
 ## Einschränkungen
 
-- Die EU-Fassung (`NPEB00153`) ist am besten getestet. Die US-Fassung (`NPUB30127`) und die japanische (`NPJB00035`, nur als Testversion) sind neu; die asiatische funktioniert noch nicht. [Details](../REGIONS.md).
+- Die EU-Fassung (`NPEB00153`) ist am besten getestet. Die US-Fassung (`NPUB30127`), die japanische (`NPJB00035`) und die asiatische (`NPHB00187`) laufen ebenfalls, mit allen Funktionen; die letzten beiden wurden nur als Testversion geprüft. [Details](../REGIONS.md).
 - Mali-Grafikchips wurden nicht getestet.
 - Übersetzungen, die das Original nicht hatte, wurden nicht von Muttersprachlern geprüft.
 

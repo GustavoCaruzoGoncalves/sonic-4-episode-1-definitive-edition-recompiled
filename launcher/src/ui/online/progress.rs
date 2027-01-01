@@ -100,7 +100,7 @@ fn status_card(ui: &mut Ui, o: &mut Online) {
             muted(ui, &t("online.sync.playing"));
         }
         layout::actions(ui, |ui| {
-            let ready = o.game.as_ref().is_some_and(|g| g.has_account()) && !o.syncing() && !o.is_playing();
+            let ready = o.game.is_some() && !o.syncing() && !o.is_playing();
             if main_button(ui, o, ready, &t("online.sync.now")) {
                 o.synchronize(ui.ctx(), Mode::Manual);
             }

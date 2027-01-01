@@ -2,7 +2,7 @@
 
 The packages do not include game files, RAP licences or keys.
 
-You need your own legal copy of *Sonic the Hedgehog 4: Episode I* (EU, `NPEB00153`): the `.pkg` and the `.rap`.
+You need your own legal copy of *Sonic the Hedgehog 4: Episode I*: the European `.pkg` (`NPEB00153`) and its `.rap`, or the US, Japanese or Asian edition ([what each one needs](REGIONS.md#state)).
 
 Personal data stays separate from the program:
 

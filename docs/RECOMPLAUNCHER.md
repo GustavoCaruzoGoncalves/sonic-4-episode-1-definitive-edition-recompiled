@@ -11,12 +11,12 @@ and what still depends on a published release or on store approval.
 
 | Feature | How it works |
 |---|---|
-| Easy Setup | The player picks the EU PSN `.pkg` plus `.rap`, or a ZIP that contains both. No `.keys` file is requested. |
+| Easy Setup | The player picks the PSN `.pkg` of any edition, or a ZIP. Only a European `.pkg` also needs its `.rap`. No `.keys` file is requested. |
 | Setup step | `Sonic4RecompLauncher --recomplauncher-prepare` decrypts and prepares the copy with no window, printing `progress` lines. |
 | Play | `--recomplauncher-play` starts the prepared game and waits until it exits. It starts with the automatic graphics and the player's online account, as from the graphical launcher. Skip Easy Setup still opens the existing graphical launcher. |
 | Settings | RecompLauncher edits `{data}/Config/launcher_config.toml` for display, backend, resolution, V-Sync, anti-aliasing, audio and the gameplay options. |
-| Save backups | PC saves live under `{data}/Games/NPEB00153/Prepared/state/dev_hdd0/home/00000001/savedata`. Android uses the official save door for the private save folder. |
-| Player copy check | `check.ids` is `NPEB00153`. RecompLauncher reads that title ID from the PKG content ID. The prepare step also validates the PKG and RAP locally. |
+| Save backups | PC saves live under `{data}/Games/<title ID>/Prepared/state/dev_hdd0/home/00000001/savedata`. Android uses the official save door for the private save folder. |
+| Player copy check | `check.ids` has the four editions. RecompLauncher reads that title ID from the PKG content ID. The prepare step also validates the PKG and RAP locally. |
 | Updates | When `RECOMPLAUNCHER=1`, the built-in updater stays off. RecompLauncher installs later GitHub releases. |
 | Mods | The Mods tab lists the game's page on GameBanana (6595). Each mod goes in a folder of its own in `{data}/Mods` and is on from the next start; see [MODS.md](MODS.md). |
 | Achievements | The game's own trophies are reported as they are earned, see [below](#achievements). |
@@ -41,9 +41,9 @@ while the game is in front.
 
 ## Requirements
 
-- A legal copy of Sonic the Hedgehog 4: Episode I EU (`NPEB00153`): the `.pkg`
-  and its `.rap`. The setup of RecompLauncher installs this edition only
-  ([REGIONS.md](REGIONS.md)).
+- A legal copy of Sonic the Hedgehog 4: Episode I, of any edition
+  ([REGIONS.md](REGIONS.md)). To turn a trial into the full game, pick a ZIP
+  with the trial, its *Unlock Key* `.pkg` and the `.rap`.
 - A RecompLauncher release that actually contains `recomplauncher.json`.
   Windows and Linux portable archives ship the file next to the executable.
   The AppImage ships it at the AppDir root.
@@ -85,9 +85,9 @@ RecompLauncher downloads. The store listing has to match the names of the curren
 ## Install and setup flow
 
 1. RecompLauncher installs the matching release file.
-2. Easy Setup asks for the `.pkg` or ZIP. A `.pkg` also asks for the `.rap`.
+2. Easy Setup asks for the `.pkg` or ZIP. A European `.pkg` also needs the `.rap`.
 3. The prepare step checks the files, decrypts the package, extracts the game
-   and keeps a local copy under `{data}/Games/NPEB00153` so a later rebuild
+   and keeps a local copy under `{data}/Games/<title ID>` so a later rebuild
    does not need the original files again.
 4. Settings are written to `{data}/Config/launcher_config.toml`.
 5. Play starts the prepared runtime.
@@ -131,14 +131,13 @@ folder, and only to RecompLauncher.
 |---|---|
 | Easy Setup is missing | The installed release has no `recomplauncher.json`, or the store has not yet read that release. |
 | Setup asks for `.keys` | That is not this project. Cancel and use a build that ships the current JSON. |
-| `.pkg` is refused | Confirm the title ID is `NPEB00153` and the matching `.rap` is selected. |
+| `.pkg` is refused | Confirm that its title ID is in [REGIONS.md](REGIONS.md) and, for the European one, that the matching `.rap` is selected. |
 | First setup fails offline | Connect to the network once so the public `key_vault` sources can be cached. |
-| Play says the game is not prepared | Run setup again. The prepare step writes `{data}/Games/NPEB00153/Prepared/self/EU_Retail.ELF`. |
+| Play says the game is not prepared | Run setup again. The prepare step ends by writing `{data}/Launcher/setup.json`. |
 | Saves are missing after a standalone install | Standalone data is still in the old user folder. Hosted installs use `{data}`. |
 
 ## Known limitations
 
-- Only the EU edition is supported.
 - There is no verified Redump CRC list, so the JSON does not declare `dumps`.
 - The shaders and programs of PC mods are left out; see [MODS.md](MODS.md).
 - Store listing changes for filenames, Linux and the Easy Setup ticks

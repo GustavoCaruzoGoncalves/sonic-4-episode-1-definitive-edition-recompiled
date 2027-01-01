@@ -6,7 +6,7 @@
 #
 # Options:
 #   --elf PATH            Path to decrypted EU_Retail.ELF (runs PPU+SPU AOT generation if needed)
-#   --region ID           Another edition: NPUB30127 (US) or NPJB00035 (Japan); needs --elf of that edition
+#   --region ID           Another edition: NPUB30127 (US), NPJB00035 (Japan) or NPHB00187 (Asia); needs --elf of that edition
 #   --aot-dir DIR         Existing AOT directory containing ppu-gen/boot and spu/aot-all (default: build/linux-aot)
 #   --regen-aot           Force regenerating PPU/SPU AOT from --elf even if --aot-dir already exists
 #   --no-aot              Build only libps3recomp_runtime.a (no PPU/SPU AOT required; CI smoke mode)

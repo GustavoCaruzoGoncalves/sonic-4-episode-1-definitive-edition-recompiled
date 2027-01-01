@@ -865,7 +865,6 @@
   "online.sync.last": "上次同步：{date}",
   "online.sync.playing": "遊戲關閉後才會同步。",
   "online.sync.no_game": "此裝置上沒有安裝遊戲。",
-  "online.sync.other_edition": "此版本的存檔只保存在本裝置上。線上帳號僅適用於歐洲版。",
   "online.sync.no_save": "遊戲還沒有在這裡存過檔。",
   "online.sync.downloaded": "已收到來自 {device} 的進度。",
   "online.sync.cleared": "你的線上存檔已被刪除。手動同步即可重新上傳此存檔。",

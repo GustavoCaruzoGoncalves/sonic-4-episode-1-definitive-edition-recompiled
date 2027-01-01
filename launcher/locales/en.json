@@ -865,7 +865,6 @@
   "online.sync.last": "Last sync: {date}",
   "online.sync.playing": "Syncing waits until the game is closed.",
   "online.sync.no_game": "The game is not installed on this device.",
-  "online.sync.other_edition": "Saves of this edition stay on this device. The online account is for the European edition.",
   "online.sync.no_save": "The game has not saved here yet.",
   "online.sync.downloaded": "Progress received from {device}.",
   "online.sync.cleared": "Your online saves were deleted. Sync manually to upload this one again.",

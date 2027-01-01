@@ -865,7 +865,6 @@
   "online.sync.last": "Laatste synchronisatie: {date}",
   "online.sync.playing": "Synchroniseren wacht tot het spel is gesloten.",
   "online.sync.no_game": "Het spel is niet op dit apparaat geïnstalleerd.",
-  "online.sync.other_edition": "Saves van deze editie blijven op dit apparaat. Het online account is voor de Europese editie.",
   "online.sync.no_save": "Het spel heeft hier nog niet opgeslagen.",
   "online.sync.downloaded": "Voortgang ontvangen van {device}.",
   "online.sync.cleared": "Je online saves zijn verwijderd. Synchroniseer handmatig om deze opnieuw te uploaden.",

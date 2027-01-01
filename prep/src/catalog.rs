@@ -1,7 +1,7 @@
 //! The editions of the game that have a runtime. docs/REGIONS.md
 //!
-//! Europe sold the full game: its EBOOT needs the buyer's `.rap`. In North America and
-//! Japan the store had one package for everybody, a trial, and sold a second package that
+//! Europe sold the full game: its EBOOT needs the buyer's `.rap`. In North America,
+//! Japan and Asia the store had one package for everybody, a trial, and sold a second package that
 //! unlocks it. Those open without a licence; the unlock package and its `.rap` are optional
 //! and, without them, the game is the trial it always was.
 
@@ -65,16 +65,19 @@ pub const SONIC4_JP: TitleSpec = TitleSpec {
     required_files: REQUIRED_FILES,
 };
 
-pub const SUPPORTED: &[TitleSpec] = &[SONIC4_EU, SONIC4_US, SONIC4_JP];
+pub const SONIC4_ASIA: TitleSpec = TitleSpec {
+    title_id: "NPHB00187",
+    content_id: "HP0177-NPHB00187_00-SONICDLTRIAL0000",
+    display_title: "Sonic the Hedgehog 4: Episode I",
+    region_code: "AS",
+    expected_rap_filename: "HP0177-NPHB00187_00-SONICDLLICENSE00.rap",
+    unlock_content_id: Some("HP0177-NPHB00187_00-SONICDLLICENSE00"),
+    expected_elf_sha256: "5080a1ddafe871ce91bb6cb8b20538d835a8bf2790198a65ecabaa465df0a680",
+    expected_audio_notify_key: "0x8000CAFE02460300",
+    required_files: REQUIRED_FILES,
+};
 
-/// Editions known to exist whose program nobody has recompiled yet, so that the refusal
-/// can say what the package is. An edition moves to `SUPPORTED` with its map in
-/// `runtime/regions` and the hash of its ELF.
-pub const NOT_YET: &[(&str, &str)] = &[("NPHB00187", "Sonic the Hedgehog 4: Episode I, Asia")];
-
-pub fn not_yet(title_id: &str) -> Option<&'static str> {
-    NOT_YET.iter().find(|(t, _)| t.eq_ignore_ascii_case(title_id.trim())).map(|(_, name)| *name)
-}
+pub const SUPPORTED: &[TitleSpec] = &[SONIC4_EU, SONIC4_US, SONIC4_JP, SONIC4_ASIA];
 
 /// The edition that the package with this content ID unlocks.
 pub fn find_by_unlock_content_id(content_id: &str) -> Option<&'static TitleSpec> {
@@ -85,9 +88,6 @@ pub fn find_by_unlock_content_id(content_id: &str) -> Option<&'static TitleSpec>
 /// Why a package was refused, for `ErrorKind::UnsupportedGame`.
 pub fn unsupported_message(content_id: &str) -> String {
     let tid = title_id_from_content_id(content_id);
-    if let Some(name) = not_yet(&tid) {
-        return format!("{name} ({tid}) is not supported yet");
-    }
     let ids: Vec<&str> = SUPPORTED.iter().map(|s| s.title_id).collect();
     format!("unsupported package {content_id} ({tid}). Supported: Sonic the Hedgehog 4: Episode I, {}", ids.join(", "))
 }
@@ -129,13 +129,12 @@ mod tests {
             assert_eq!(title_id_from_content_id(s.content_id), s.title_id);
             assert_eq!(s.expected_elf_sha256.len(), 64);
             assert_eq!(s.expected_rap_filename, format!("{}.rap", s.unlock_content_id.unwrap_or(s.content_id)));
-            assert!(not_yet(s.title_id).is_none());
             // A package that unlocks a game is never taken for the game.
             if let Some(unlock) = s.unlock_content_id {
                 assert!(find_by_content_id(unlock).is_none());
                 assert_eq!(find_by_unlock_content_id(unlock).unwrap().title_id, s.title_id);
             }
         }
-        assert!(unsupported_message("HP0177-NPHB00187_00-SONICDLTRIAL0000").contains("not supported yet"));
+        assert!(unsupported_message("HP0177-NPHB00000_00-SONICDLTRIAL0000").contains("NPHB00187"));
     }
 }

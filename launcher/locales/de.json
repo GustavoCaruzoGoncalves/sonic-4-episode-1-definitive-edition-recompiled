@@ -865,7 +865,6 @@
   "online.sync.last": "Letzte Synchronisierung: {date}",
   "online.sync.playing": "Die Synchronisierung wartet, bis das Spiel geschlossen ist.",
   "online.sync.no_game": "Das Spiel ist auf diesem Gerät nicht installiert.",
-  "online.sync.other_edition": "Spielstände dieser Ausgabe bleiben auf diesem Gerät. Das Online-Konto gilt für die europäische Ausgabe.",
   "online.sync.no_save": "Das Spiel hat hier noch nicht gespeichert.",
   "online.sync.downloaded": "Fortschritt von {device} erhalten.",
   "online.sync.cleared": "Deine Online-Spielstände wurden gelöscht. Synchronisiere manuell, um diesen wieder hochzuladen.",

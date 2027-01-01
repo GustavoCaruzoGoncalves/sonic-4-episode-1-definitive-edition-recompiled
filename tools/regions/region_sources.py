@@ -203,6 +203,10 @@ def main() -> int:
             failed = True
             print(f"{f}: no pair in {m.region} ({m.title_id}) for {', '.join(sorted(set(missing)))}", file=sys.stderr)
         write(out, text)
+    # Mods write addresses of the EU program too, and are not compiled: script.cpp looks them up here.
+    moves = a.out / "mods/region_moves.inc"
+    kept.add(moves)
+    write(moves, "".join(f"{{{s}u,{e}u,{d}}},\n" for s, e, d in m.ranges))
     for old in [x for x in a.out.rglob("*") if x.is_file() and x not in kept]:
         old.unlink()
     print(f"{m.region} ({m.title_id})")

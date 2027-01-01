@@ -91,7 +91,7 @@ Precisa de um console que já rode homebrew. Extraia o ZIP, copie a pasta `switc
 
 ## Limitações
 
-- A edição europeia (`NPEB00153`) é a mais testada. A dos EUA (`NPUB30127`) e a do Japão (`NPJB00035`, só como versão de teste) são novas; a da Ásia ainda não funciona. [Detalhes](../REGIONS.md).
+- A edição europeia (`NPEB00153`) é a mais testada. As dos EUA (`NPUB30127`), do Japão (`NPJB00035`) e da Ásia (`NPHB00187`) também funcionam, com todas as funções; as duas últimas só foram testadas como versão de teste. [Detalhes](../REGIONS.md).
 - Chips gráficos Mali não foram testados.
 - As traduções que o jogo original não tinha não foram revisadas por falantes nativos.
 

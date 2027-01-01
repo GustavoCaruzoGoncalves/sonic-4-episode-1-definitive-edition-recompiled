@@ -91,7 +91,7 @@ Il faut une console qui exécute déjà des homebrews. Extrayez le ZIP, copiez l
 
 ## Limitations
 
-- L'édition européenne (`NPEB00153`) est la plus testée. Celles des États-Unis (`NPUB30127`) et du Japon (`NPJB00035`, seulement en version d'essai) sont nouvelles ; celle d'Asie ne fonctionne pas encore. [Détails](../REGIONS.md).
+- L'édition européenne (`NPEB00153`) est la plus testée. Celles des États-Unis (`NPUB30127`), du Japon (`NPJB00035`) et d'Asie (`NPHB00187`) fonctionnent aussi, avec toutes les fonctions ; les deux dernières n'ont été testées qu'en version d'essai. [Détails](../REGIONS.md).
 - Les puces graphiques Mali n'ont pas été testées.
 - Les traductions absentes du jeu d'origine n'ont pas été relues par des locuteurs natifs.
 

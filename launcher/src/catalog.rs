@@ -6,8 +6,6 @@ pub enum GameRegion {
     Europe,
     NorthAmerica,
     Japan,
-    /// Known, and named when it is refused: its program has not been recompiled yet.
-    #[allow(dead_code)]
     Asia,
 }
 
@@ -136,7 +134,23 @@ pub const SONIC4_JP: SupportedTitleSpec = SupportedTitleSpec {
     ..SONIC4_EU_RETAIL
 };
 
-pub const SUPPORTED_TITLES: &[SupportedTitleSpec] = &[SONIC4_EU_RETAIL, SONIC4_US, SONIC4_JP];
+pub const SONIC4_ASIA: SupportedTitleSpec = SupportedTitleSpec {
+    title_id: "NPHB00187",
+    content_id: "HP0177-NPHB00187_00-SONICDLTRIAL0000",
+    subtitle: "Asia — PlayStation 3 Recompilation",
+    region: GameRegion::Asia,
+    release_label: "Asia (NPHB00187)",
+    expected_rap_filename: "HP0177-NPHB00187_00-SONICDLLICENSE00.rap",
+    unlock_content_id: Some("HP0177-NPHB00187_00-SONICDLLICENSE00"),
+    expected_elf_sha256: "5080a1ddafe871ce91bb6cb8b20538d835a8bf2790198a65ecabaa465df0a680",
+    promoted_runtime_sha256: match option_env!("SONIC4_RUNTIME_SHA256_NPHB00187") {
+        Some(sha) => sha,
+        None => "",
+    },
+    ..SONIC4_EU_RETAIL
+};
+
+pub const SUPPORTED_TITLES: &[SupportedTitleSpec] = &[SONIC4_EU_RETAIL, SONIC4_US, SONIC4_JP, SONIC4_ASIA];
 
 pub fn find_by_title_id(title_id: &str) -> Option<&'static SupportedTitleSpec> {
     let norm = title_id.trim().to_ascii_uppercase();

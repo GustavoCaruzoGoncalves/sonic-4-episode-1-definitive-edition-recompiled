@@ -91,7 +91,7 @@ Zaten homebrew çalıştıran bir konsol gerekir. ZIP'i açın, `switch` klasör
 
 ## Sınırlamalar
 
-- En çok test edilen sürüm Avrupa sürümüdür (`NPEB00153`). ABD (`NPUB30127`) ve Japonya (`NPJB00035`, yalnızca deneme sürümü olarak) yenidir; Asya sürümü henüz çalışmıyor. [Ayrıntılar](../REGIONS.md).
+- En çok test edilen sürüm Avrupa sürümüdür (`NPEB00153`). ABD (`NPUB30127`), Japonya (`NPJB00035`) ve Asya (`NPHB00187`) sürümleri de tüm özelliklerle çalışır; son ikisi yalnızca deneme sürümü olarak test edildi. [Ayrıntılar](../REGIONS.md).
 - Mali grafik yongaları denenmedi.
 - Özgün oyunda bulunmayan çeviriler ana dili konuşanlarca denetlenmedi.
 

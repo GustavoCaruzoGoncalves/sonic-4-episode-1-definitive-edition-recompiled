@@ -865,7 +865,6 @@
   "online.sync.last": "最後の同期：{date}",
   "online.sync.playing": "ゲームが終了するまで同期を待ちます。",
   "online.sync.no_game": "このデバイスにゲームがインストールされていません。",
-  "online.sync.other_edition": "この版のセーブデータはこの端末にのみ保存されます。オンラインアカウントは欧州版用です。",
   "online.sync.no_save": "ここにはまだゲームのセーブがありません。",
   "online.sync.downloaded": "{device} から進行状況を受け取りました。",
   "online.sync.cleared": "オンラインセーブは削除されています。もう一度アップロードするには手動で同期してください。",

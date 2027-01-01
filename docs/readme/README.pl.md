@@ -91,7 +91,7 @@ Potrzebna jest konsola, która już uruchamia homebrew. Rozpakuj ZIP, skopiuj fo
 
 ## Ograniczenia
 
-- Wersja europejska (`NPEB00153`) jest najlepiej przetestowana. Amerykańska (`NPUB30127`) i japońska (`NPJB00035`, tylko jako wersja próbna) są nowe; azjatycka jeszcze nie działa. [Szczegóły](../REGIONS.md).
+- Wersja europejska (`NPEB00153`) jest najlepiej przetestowana. Amerykańska (`NPUB30127`), japońska (`NPJB00035`) i azjatycka (`NPHB00187`) też działają, ze wszystkimi funkcjami; dwie ostatnie sprawdzono tylko jako wersje próbne. [Szczegóły](../REGIONS.md).
 - Układów graficznych Mali nie sprawdzono.
 - Tłumaczeń, których nie miała oryginalna gra, nie sprawdzili rodzimi użytkownicy języka.
 

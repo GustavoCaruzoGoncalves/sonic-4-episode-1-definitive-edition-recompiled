@@ -79,8 +79,6 @@ pub fn sync_line(ui: &mut Ui, o: &mut Online) {
         (icons::REFRESH_CW, theme::ELECTRIC_BLUE, t("online.sync.running"))
     } else if o.game.is_none() {
         (icons::CLOUD_OFF, theme::TEXT_MUTED, t("online.sync.no_game"))
-    } else if o.game.as_ref().is_some_and(|g| !g.has_account()) {
-        (icons::CLOUD_OFF, theme::TEXT_MUTED, t("online.sync.other_edition"))
     } else if let Some(e) = &o.sync_error {
         (icons::CLOUD_OFF, theme::WARN_AMBER, super::error_text(e))
     } else {
@@ -98,7 +96,7 @@ pub fn sync_line(ui: &mut Ui, o: &mut Online) {
         icons::show(ui, icon, 18.0, color);
         ui.add(egui::Label::new(RichText::new(text).size(13.5)).wrap());
     });
-    let ready = o.game.as_ref().is_some_and(|g| g.has_account()) && !o.syncing() && !o.is_playing();
+    let ready = o.game.is_some() && !o.syncing() && !o.is_playing();
     ui.horizontal_wrapped(|ui| {
         if conflict {
             if layout::button(ui, t("online.open_progress")).clicked() {

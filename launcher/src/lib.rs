@@ -462,9 +462,11 @@ mod tests {
         assert!(key.is_ready_to_import() && key.pkg.is_unlock());
         assert!(us("us_key_no_rap.zip", &[("key.pkg", &us_key)]).is_err());
 
-        // An edition that is known but not supported yet
         let asia = make_synthetic_pkg_header("HP0177-NPHB00187_00-SONICDLTRIAL0000");
-        assert!(us("asia.zip", &[("asia.pkg", &asia)]).unwrap_err().contains("NPUB30127"));
+        let asia = us("asia.zip", &[("asia.pkg", &asia)]).unwrap();
+        assert!(asia.is_ready_to_import() && asia.rap.is_none() && asia.pkg.title_id == "NPHB00187");
+        let other = make_synthetic_pkg_header("HP0177-NPHB00000_00-SONICDLTRIAL0000");
+        assert!(us("other.zip", &[("other.pkg", &other)]).unwrap_err().contains("NPHB00187"));
 
         // 8. Invalid / zero RAP
         let z_bad_rap = dir.join("bad_rap.zip");

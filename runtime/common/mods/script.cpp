@@ -472,6 +472,24 @@ int pad(lua_State* s)
     lua_pushinteger(s, g_pad_seen);
     return 1;
 }
+#ifdef SONIC4_OTHER_REGION
+/* Mods name the addresses of the European program (docs/REGIONS.md). Nothing when this one has no such place. */
+int place(lua_State* s)
+{
+    static const struct { uint32_t start, end; int32_t move; } kMoves[] = {
+#include "region_moves.inc"
+    };
+    const uint32_t at = (uint32_t)whole(s, 1);
+    size_t low = 0, high = sizeof kMoves / sizeof *kMoves;
+    while (low < high) {
+        const size_t middle = (low + high) / 2;
+        if (at >= kMoves[middle].end) low = middle + 1; else high = middle;
+    }
+    if (low == sizeof kMoves / sizeof *kMoves || at < kMoves[low].start) return 0;
+    lua_pushinteger(s, (lua_Integer)at + kMoves[low].move);
+    return 1;
+}
+#endif
 int seconds(lua_State* s) { lua_pushnumber(s, (double)now_ns() / 1e9); return 1; }
 
 void watch(lua_State* s, lua_Debug*)
@@ -521,8 +539,8 @@ void start(const std::string& path)
     if (!bad) {
         luaL_newlib(L, own);
 #ifdef SONIC4_OTHER_REGION
-        lua_pushboolean(L, 1);
-        lua_setfield(L, -2, "other_region");
+        lua_pushcfunction(L, place);
+        lua_setfield(L, -2, "place");
 #endif
         step = "list";
         bad = luaL_loadbufferx(L, run.data(), run.size(), "=mods", "t") || lua_pcall(L, 0, 1, 0);

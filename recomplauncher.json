@@ -6,8 +6,8 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your Sonic the Hedgehog 4: Episode I EU copy (NPEB00153): the PSN .pkg, or a ZIP with the .pkg and its .rap.",
-      "help": "The first setup needs a network connection. No .keys file is requested.",
+      "label": "Your Sonic the Hedgehog 4: Episode I copy: the PSN .pkg, or a ZIP with it (and its .rap, for the European one).",
+      "help": "Europe (NPEB00153), United States (NPUB30127), Japan (NPJB00035) or Asia (NPHB00187). The first setup needs a network connection. No .keys file is requested.",
       "formats": [
         {
           "type": "file",
@@ -27,14 +27,17 @@
       ],
       "check": {
         "ids": [
-          "NPEB00153"
+          "NPEB00153",
+          "NPUB30127",
+          "NPJB00035",
+          "NPHB00187"
         ]
       }
     },
     {
       "id": "rap",
-      "label": "The .rap licence for that PSN copy (EP0177-NPEB00153_00-SONICDL000000000.rap).",
-      "help": "Asked only when you pick a .pkg. A ZIP that already contains the matching .rap does not need this file.",
+      "label": "The .rap licence of the European copy (EP0177-NPEB00153_00-SONICDL000000000.rap).",
+      "help": "Only for a European .pkg. The other editions open without one, and a ZIP that already contains it does not need this file.",
       "role": "other",
       "optional": true,
       "formats": [
@@ -71,14 +74,17 @@
       "--rap={input:rap}",
       "--data={data}"
     ],
-    "label": "Decrypt and prepare your PKG and RAP",
+    "label": "Decrypt and prepare your copy",
     "done": [
-      "{data}/Games/NPEB00153/Prepared/self/EU_Retail.ELF"
+      "{data}/Launcher/setup.json"
     ],
     "keeps_copy": true
   },
   "saves": [
-    "{data}/Games/NPEB00153/Prepared/state/dev_hdd0/home/00000001/savedata"
+    "{data}/Games/NPEB00153/Prepared/state/dev_hdd0/home/00000001/savedata",
+    "{data}/Games/NPUB30127/Prepared/state/dev_hdd0/home/00000001/savedata",
+    "{data}/Games/NPJB00035/Prepared/state/dev_hdd0/home/00000001/savedata",
+    "{data}/Games/NPHB00187/Prepared/state/dev_hdd0/home/00000001/savedata"
   ],
   "android_saves_shared": true,
   "config": [
@@ -430,7 +436,20 @@
   "folders": {
     "game": [
       {
-        "path": "{data}/Games/NPEB00153/Prepared"
+        "path": "{data}/Games/NPEB00153/Prepared",
+        "if": "{data}/Games/NPEB00153/Prepared"
+      },
+      {
+        "path": "{data}/Games/NPUB30127/Prepared",
+        "if": "{data}/Games/NPUB30127/Prepared"
+      },
+      {
+        "path": "{data}/Games/NPJB00035/Prepared",
+        "if": "{data}/Games/NPJB00035/Prepared"
+      },
+      {
+        "path": "{data}/Games/NPHB00187/Prepared",
+        "if": "{data}/Games/NPHB00187/Prepared"
       }
     ],
     "logs": [
@@ -439,6 +458,15 @@
       },
       {
         "path": "{data}/Games/NPEB00153/Logs"
+      },
+      {
+        "path": "{data}/Games/NPUB30127/Logs"
+      },
+      {
+        "path": "{data}/Games/NPJB00035/Logs"
+      },
+      {
+        "path": "{data}/Games/NPHB00187/Logs"
       }
     ],
     "cache": [
@@ -506,6 +534,6 @@
       "os": "Windows 10/11 x64, or Linux x86-64",
       "gpu": "A GPU with Vulkan or OpenGL 3.3"
     },
-    "notes": "Android needs Android 10+, ARM64 and Vulkan. EU edition only (NPEB00153)."
+    "notes": "Android needs Android 10+, ARM64 and Vulkan."
   }
 }

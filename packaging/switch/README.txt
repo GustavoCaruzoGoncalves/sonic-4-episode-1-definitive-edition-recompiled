@@ -3,7 +3,8 @@ SONIC 4 RECOMPILED @VERSION@ - NINTENDO SWITCH (HOMEBREW)
 
 Fan project, not affiliated with SEGA, Sony, Nintendo or Sonic Team.
 It contains no game files. You need your own copy of Sonic the Hedgehog 4:
-Episode I, PlayStation 3, EU (NPEB00153): the .pkg and its .rap.
+Episode I for PlayStation 3: the European .pkg (NPEB00153) and its .rap, or the
+.pkg of the US (NPUB30127), Japanese (NPJB00035) or Asian (NPHB00187) edition.
 
 REQUIREMENTS
 ------------

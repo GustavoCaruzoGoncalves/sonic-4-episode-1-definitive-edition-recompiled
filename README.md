@@ -47,7 +47,7 @@ An unofficial, fan-made recompilation.</p>
 > [!IMPORTANT]
 > **Bring your own game.** This project contains no game files, no game assets and no PlayStation 3 keys. You need your own legal copy
 > of the EU edition (`NPEB00153`): the PSN `.pkg` and its `.rap` licence. The import asks for those two files only, together in
-> a ZIP or separately ([why](docs/KEYS.md)). The US edition (`NPUB30127`) and the trial of the Japanese one (`NPJB00035`) work too: see [docs/REGIONS.md](docs/REGIONS.md).
+> a ZIP or separately ([why](docs/KEYS.md)). The US (`NPUB30127`), Japanese (`NPJB00035`) and Asian (`NPHB00187`) editions work too: see [docs/REGIONS.md](docs/REGIONS.md).
 
 ## The zones
 
@@ -117,7 +117,7 @@ One program imports your copy, sets the game up, keeps it up to date and starts 
 
 ## Requirements
 
-- Your copy of Sonic the Hedgehog 4: Episode I EU (`NPEB00153`) and its `.rap`, or the US or Japanese edition ([what you need](docs/REGIONS.md#state)).
+- Your copy of Sonic the Hedgehog 4: Episode I EU (`NPEB00153`) and its `.rap`, or the US, Japanese or Asian edition ([what you need](docs/REGIONS.md#state)).
 - **Windows**: Windows 10/11 x64, a GPU with Vulkan or OpenGL 3.3, and the [VC++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 - **Linux**: x86-64, SDL2, Vulkan loader, OpenGL, SPIRV-Cross. See `packaging/linux/check-deps.sh`. On Fedora use the `.rpm`, which brings SPIRV-Cross.
 - **Android**: Android 10+, ARM64, Vulkan. A mid-range phone or better for 60 FPS.
@@ -188,7 +188,7 @@ Full guides: [docs/INSTALL.md](docs/INSTALL.md), [docs/UPDATE.md](docs/UPDATE.md
 
 ## Known issues
 
-- The EU edition (`NPEB00153`) is the one that is fully supported. The US and Japanese ones are new and less tested, and the Asian one does not work yet: [docs/REGIONS.md](docs/REGIONS.md).
+- The EU edition (`NPEB00153`) is the most tested. The US, Japanese and Asian ones have the same features; the last two could only be tested as a trial: [docs/REGIONS.md](docs/REGIONS.md).
 - Mali graphics chips were not tested.
 - The translations to languages the original game did not have were not reviewed by native speakers.
 

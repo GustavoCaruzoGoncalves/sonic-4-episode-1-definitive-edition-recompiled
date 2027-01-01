@@ -61,9 +61,14 @@ impl Slots {
     pub fn exists(&self, slot: u8) -> bool {
         self.save(slot).exists()
     }
+    /// A game has the same place in every edition installed here.
+    fn any_edition(&self, slot: u8) -> bool {
+        let saves = self.save_root(slot).join("dev_hdd0/home/00000001/savedata");
+        std::fs::read_dir(saves).is_ok_and(|d| d.flatten().any(|e| e.path().join("SDATA000.DAT").is_file()))
+    }
     /// A place with nothing in it, here or online. `online`: the slots the account uses.
     pub fn free(&self, online: &[u8]) -> Option<u8> {
-        (0..SAVE_SLOTS).find(|s| !online.contains(s) && !self.exists(*s))
+        (0..SAVE_SLOTS).find(|s| !online.contains(s) && !self.any_edition(*s))
     }
 
     /// The active game. True when it was a new one that now has a place of its own.

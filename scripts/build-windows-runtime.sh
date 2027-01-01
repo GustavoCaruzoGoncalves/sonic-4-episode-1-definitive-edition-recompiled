@@ -4,7 +4,7 @@
 #
 #   scripts/build-windows-runtime.sh [--elf EBOOT.elf] [--region ID] [--build-dir DIR] [--jobs N]
 #
-# --region: another edition, NPUB30127 (US) or NPJB00035 (Japan), with its own --elf (docs/REGIONS.md).
+# --region: another edition, NPUB30127 (US), NPJB00035 (Japan) or NPHB00187 (Asia), with its own --elf (docs/REGIONS.md).
 # Needs clang, lld-link and llvm-rc, plus a tools folder (TOOLS_DIR) with msvc/, windows-sdk/,
 # vulkan-sdk/, glslang-src/ and SDL2-2.32.8/ (or SDL2_SOURCE). CLANG and CLANG_INCLUDE choose the compiler.
 set -euo pipefail

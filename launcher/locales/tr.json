@@ -865,7 +865,6 @@
   "online.sync.last": "Son eşitleme: {date}",
   "online.sync.playing": "Eşitleme, oyunun kapanmasını bekliyor.",
   "online.sync.no_game": "Oyun bu cihazda yüklü değil.",
-  "online.sync.other_edition": "Bu sürümün kayıtları bu cihazda kalır. Çevrimiçi hesap Avrupa sürümü içindir.",
   "online.sync.no_save": "Oyun burada henüz kayıt yapmadı.",
   "online.sync.downloaded": "{device} cihazından ilerleme alındı.",
   "online.sync.cleared": "Çevrimiçi kayıtların silinmiş. Bunu yeniden yüklemek için elle eşitle.",

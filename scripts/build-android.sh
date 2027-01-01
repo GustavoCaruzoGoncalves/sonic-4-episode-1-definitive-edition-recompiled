@@ -8,7 +8,7 @@
 #
 # Optional:
 #   AOT_BOOT / AOT_SPU           Existing PPU/SPU AOT directories
-#   REGIONS                      Other editions to include, such as "NPUB30127 NPJB00035" (docs/REGIONS.md).
+#   REGIONS                      Other editions to include, such as "NPUB30127 NPJB00035 NPHB00187" (docs/REGIONS.md).
 #                                Their code: tools/regions/game_code.py --android --region ID --out build/android-aot-ID
 #   BUILD_DIR                    Default: build/android
 #   JOBS                         Default: nproc

@@ -9,10 +9,12 @@ work, what differs, how the project handles it and how to add another.
 |---|---|---|---|
 | Europe | `NPEB00153` | `.pkg` and `.rap` | The reference. Everything in this project was made and measured on it. |
 | United States | `NPUB30127` | the trial `.pkg` (free licence); for the full game, also the *Unlock Key* `.pkg` and its `.rap` | See [what was tested](#what-was-tested). |
-| Japan | `NPJB00035` | the `.pkg`, which is a trial | Only as a trial: no unlock key was available to test with. |
-| Asia | `NPHB00187` | – | **Not supported yet.** The launcher recognises it and says so. No complete copy was available. |
+| Japan | `NPJB00035` | the same, of that edition | Tested as a trial: no unlock key was available to test with. |
+| Asia | `NPHB00187` | the same, of that edition | Tested as a trial: no unlock key was available to test with. |
 
-The US and Japanese games were sold as a trial that a second, small package unlocks. Until that package
+Every feature of the project is in all four: online account and rankings, mods, abilities, physics, Beta Levels, the menu inside the game and trophies.
+
+The US, Japanese and Asian games were sold as a trial that a second, small package unlocks. Until that package
 is installed the game itself decides what a trial may play. The project never pretends that there is a licence:
 without the unlock key, the game is told that there is none.
 
@@ -20,8 +22,8 @@ without the unlock key, the game is told that there is none.
 
 Compared from the packages themselves:
 
-- `data.cpk`, trophies, pictures and sounds are byte for byte the same in Europe, the US and Japan.
-- `PARAM.SFO`: other IDs, other parental levels, and a title in one more language (Italian) in the US and Japan.
+- `data.cpk`, trophies, pictures and sounds are byte for byte the same in the four editions.
+- `PARAM.SFO`: other IDs, other parental levels, and a title in one more language (Italian) outside Europe.
 - `EBOOT.BIN`: another program. The US one shows the ESRB notice and the Japanese one its own legal notice.
   About 49 stretches of code differ and the rest moved, so nearly every address after them is another one, and the
   order of the variables in memory changes too.
@@ -54,11 +56,9 @@ Switch holds one at a time.
 
 ### Limits
 
-- **Online**: the account has one progress and the rankings are those of the European edition. Other editions keep their saves on
-  the device and send nothing.
-- **Mods**: hooks and events by name work. A mod that changes the program's data by address (`[patches]`) must give the
-  old value; without it, it is refused in other editions. See [MOD_SDK.md](MOD_SDK.md).
-- **RecompLauncher** (the hosted one): its setup installs the European edition only.
+- **Online**: the account has one progress, for every edition. Two editions on one computer keep a save each and agree with the account
+  each on its own, as two devices do; a trial with less progress never replaces what the account has.
+- **Mods**: an address that a script computes by adding numbers is not changed to that of the edition. See [MOD_SDK.md](MOD_SDK.md).
 
 ## Building
 
@@ -72,7 +72,7 @@ REGIONS="NPUB30127" scripts/build-android.sh
 NX_REGION=NPUB30127 NX_NATIVE=US.elf scripts/build-switch.sh
 ```
 
-`REGIONS="NPUB30127 NPJB00035"` makes `package-linux.sh` and `package-windows.sh` include those runtimes; `package-switch.sh` takes
+`REGIONS="NPUB30127 NPJB00035 NPHB00187"` makes `package-linux.sh` and `package-windows.sh` include those runtimes; `package-switch.sh` takes
 every `sonic4-game-NP*.nro` in the card folder. The PowerShell build scripts make the European edition only.
 
 ## Adding an edition
@@ -82,12 +82,12 @@ every `sonic4-game-NP*.nro` in the card folder. The PowerShell build scripts mak
 
    ```bash
    python3 tools/regions/make_region_map.py --eu EU.elf --eu-functions EU.functions.json \
-       --elf NEW.elf --functions NEW.functions.json --region ASIA --title-id NPHB00187 \
-       --out runtime/regions/NPHB00187.json
+       --elf NEW.elf --functions NEW.functions.json --region NAME --title-id NPXX00000 \
+       --out runtime/regions/NPXX00000.json
    ```
 
    Give both lists of functions: without them, functions that moved on their own are not found and the map comes out smaller.
-3. Add it to `prep/src/catalog.rs` (taking it out of `NOT_YET`) and `launcher/src/catalog.rs`.
+3. Add it to `prep/src/catalog.rs` and `launcher/src/catalog.rs`.
 4. Build. Each address that stops the build has to be looked at in both programs and written in `by_hand`, with the reason.
 5. Run the checks below on it.
 

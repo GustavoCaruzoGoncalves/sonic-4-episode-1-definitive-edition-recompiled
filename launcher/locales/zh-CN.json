@@ -865,7 +865,6 @@
   "online.sync.last": "上次同步：{date}",
   "online.sync.playing": "游戏关闭后才会同步。",
   "online.sync.no_game": "此设备上没有安装游戏。",
-  "online.sync.other_edition": "此版本的存档只保存在本设备上。在线账户仅适用于欧洲版。",
   "online.sync.no_save": "游戏还没有在这里存过档。",
   "online.sync.downloaded": "已收到来自 {device} 的进度。",
   "online.sync.cleared": "你的在线存档已被删除。手动同步即可重新上传此存档。",

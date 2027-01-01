@@ -109,7 +109,7 @@ Five different things, not to be confused:
 
 ## Known limitations
 
-- Released packages: EU edition only (`NPEB00153`). The US and Japanese editions can be built; what was tested of them is in [docs/REGIONS.md](docs/REGIONS.md).
+- The Japanese and Asian editions could only be tested as a trial. What was tested of each edition is in [docs/REGIONS.md](docs/REGIONS.md).
 - The first import needs a network connection, for the public RPCS3 `key_vault` sources.
 - Windows was tested only under Wine. Wine 9 loses key presses when the game runs slowly there; that is Wine's, not the game's.
 - Windows 10 older than version 1903: the data folder must not have accents or letters of another alphabet in its path.

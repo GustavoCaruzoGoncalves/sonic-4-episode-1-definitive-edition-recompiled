@@ -87,8 +87,10 @@ missing, too old or in conflict; it does not turn anything off.
 A patch with an old value is applied only where that value is found, and reported otherwise. The address is the one in the PlayStation 3 program
 (`NPEB00153`, 01.00), in big endian. A patch of *code* (`0x10000` to `0x24B0D8`) does nothing, because the code was translated to the processor of each platform: use a hook.
 
-In the American and Japanese editions ([REGIONS.md](REGIONS.md)) that address holds something else. There, a patch without an old value is refused, and one with it is reported
-when the value is not found. The names in the table of functions work in every edition; an address written in a script does not. Files (textures, levels, sounds) are the same in all of them.
+Write the European address even for players of the American, Japanese and Asian editions ([REGIONS.md](REGIONS.md)): there it is changed to the place of the same thing before the
+mod starts. That covers `[patches]`, and in scripts every number written as `0x` and eight digits (`0x003C5684`) that does not end in `0000`, and shorter ones right inside `mem.u32[...]` or as the first argument
+of `hook`, `before`, `after`, `call`, `patch`, `bytes`, `write` and `string`. An address made by adding numbers is not seen: write the base with eight digits. The few places
+that an edition does not have are reported in the log. Files (textures, levels, sounds) are the same in all of them.
 
 ## Scripts
 

@@ -3,7 +3,7 @@
 //! These flags are ignored unless RecompLauncher (or a developer) passes them.
 //! Without them the graphical launcher starts exactly as before.
 
-use crate::catalog::{default_title, GameInstallStatus};
+use crate::catalog::{default_title, GameInstallStatus, SupportedTitleSpec, SUPPORTED_TITLES};
 use crate::config::LauncherConfig;
 use crate::game_format::zip_import;
 use crate::logging::{AppLogger, LogCategory};
@@ -17,6 +17,9 @@ use std::thread;
 use std::time::Duration;
 
 const BUILD_STAMP: &str = "recomp-build.json";
+/// `prepare.done` of recomplauncher.json: written by every run that ends with a game to play,
+/// whichever edition it is.
+const DONE: &str = "setup.json";
 
 /// Explained to the player by `exit_codes` in recomplauncher.json.
 const EXIT_NOT_READY: i32 = 20;
@@ -73,16 +76,13 @@ fn run_prepare(args: &[String]) -> i32 {
 
     let game = flag_value(args, "--game");
     let rap = flag_value(args, "--rap");
-    let stamp_path = paths.game_root(default_title().title_id).join(BUILD_STAMP);
-    let elf = prepared_elf(&paths);
 
     if game.is_none() {
-        if already_built(&paths, &stamp_path, &elf) {
-            println!("progress 1 Already built");
-            let _ = io::stdout().flush();
-            return 0;
+        let spec = edition(&paths);
+        if already_built(&paths, spec) {
+            return finished(&paths, spec, "Already built");
         }
-        match kept_copy(&paths) {
+        match kept_copy(&paths, spec) {
             Some((kept_game, kept_rap)) => {
                 let ext = kept_game
                     .extension()
@@ -90,12 +90,12 @@ fn run_prepare(args: &[String]) -> i32 {
                     .unwrap_or("")
                     .to_ascii_lowercase();
                 if ext == "zip" {
-                    return prepare_from_zip(&paths, &logger, &kept_game, &stamp_path);
+                    return prepare_from_zip(&paths, &logger, &kept_game);
                 }
-                return prepare_from_files(&paths, &logger, &kept_game, Some(kept_rap), &stamp_path);
+                return prepare_from_files(&paths, &logger, &kept_game, kept_rap);
             }
             None => {
-                println!("wrong-input game Choose your Sonic 4 Episode I EU .pkg, or a ZIP with the .pkg and .rap.");
+                println!("wrong-input game Choose your Sonic 4 Episode I .pkg, or a ZIP with the .pkg and its .rap.");
                 eprintln!("The prepared game is missing and the original copy is no longer in the data folder.");
                 return 3;
             }
@@ -116,17 +116,14 @@ fn run_prepare(args: &[String]) -> i32 {
         .unwrap_or("")
         .to_ascii_lowercase();
     match ext.as_str() {
-        "zip" => prepare_from_zip(&paths, &logger, &game_path, &stamp_path),
+        "zip" => prepare_from_zip(&paths, &logger, &game_path),
         "pkg" => {
-            let Some(rap_path) = rap.map(PathBuf::from) else {
-                println!("wrong-input rap A .pkg needs its matching .rap licence.");
-                return 3;
-            };
-            if !rap_path.is_file() {
+            let rap = rap.map(PathBuf::from);
+            if rap.as_ref().is_some_and(|r| !r.is_file()) {
                 println!("wrong-input rap That .rap file is not there. Choose the licence that came with your copy.");
                 return 3;
             }
-            prepare_from_files(&paths, &logger, &game_path, Some(rap_path), &stamp_path)
+            prepare_from_files(&paths, &logger, &game_path, rap)
         }
         _ => {
             println!("wrong-input game Choose a .pkg or a ZIP that contains the .pkg and .rap.");
@@ -139,21 +136,21 @@ fn prepare_from_zip(
     paths: &AppPaths,
     logger: &AppLogger,
     zip_path: &Path,
-    stamp_path: &Path,
 ) -> i32 {
     progress(0.08, "Reading the ZIP");
     match zip_import::inspect_game_zip(zip_path) {
-        Ok(info) if info.is_ready_to_import() && info.pkg.title_id == default_title().title_id => {
-            run_pipeline_with_progress(
-                paths,
-                logger,
-                PipelineInput::ZipArchive(info),
-                stamp_path,
-                zip_path,
-            )
-        }
+        Ok(info) if info.is_ready_to_import() => match info.pkg.supported_spec {
+            Some(spec) => {
+                let only_key = info.pkg.is_unlock();
+                run_pipeline_with_progress(paths, logger, PipelineInput::ZipArchive(info), spec, zip_path, only_key)
+            }
+            None => {
+                println!("wrong-input game That ZIP does not contain a supported edition of Sonic 4 Episode I.");
+                3
+            }
+        },
         Ok(_) => {
-            println!("wrong-input game That ZIP does not contain a supported Sonic 4 Episode I EU PKG and RAP.");
+            println!("wrong-input game That ZIP does not contain a supported Sonic 4 Episode I .pkg, with its .rap where one is needed.");
             3
         }
         Err(err) => {
@@ -168,50 +165,38 @@ fn prepare_from_files(
     logger: &AppLogger,
     pkg: &Path,
     rap: Option<PathBuf>,
-    stamp_path: &Path,
 ) -> i32 {
-    let Some(rap_path) = rap else {
-        println!("wrong-input rap A .pkg needs its matching .rap licence.");
-        return 3;
-    };
-    // recomplauncher.json names the files of the European edition; the others are imported in the
-    // launcher itself (docs/REGIONS.md).
-    match crate::game_format::inspect_game_source(pkg, None) {
-        Ok(found) if found.content_id == default_title().content_id => {}
-        Ok(found) => {
-            println!("wrong-input game That is {}. This setup takes the EU copy ({}).", found.title_id, default_title().title_id);
-            return 3;
-        }
+    let found = match crate::game_format::inspect_game_source(pkg, None) {
+        Ok(found) => found,
         Err(err) => {
             println!("wrong-input game {err}");
             return 3;
         }
+    };
+    let Some(spec) = found.supported_spec else {
+        println!("wrong-input game That is {}. Supported: {}.", found.content_id, crate::catalog::supported_editions());
+        return 3;
+    };
+    // A trial opens without a licence; what unlocks it, and the European edition, do not.
+    let rap = if found.needs_rap() { rap } else { None };
+    if rap.is_none() && found.needs_rap() {
+        println!("wrong-input rap This .pkg needs its matching .rap licence.");
+        return 3;
     }
-    run_pipeline_with_progress(
-        paths,
-        logger,
-        PipelineInput::Manual {
-            source_path: pkg.to_path_buf(),
-            rap_path: Some(rap_path),
-        },
-        stamp_path,
-        pkg,
-    )
+    let input = PipelineInput::Manual { source_path: pkg.to_path_buf(), rap_path: rap };
+    run_pipeline_with_progress(paths, logger, input, spec, pkg, found.is_unlock())
 }
 
 fn run_pipeline_with_progress(
     paths: &AppPaths,
     logger: &AppLogger,
     input: PipelineInput,
-    stamp_path: &Path,
+    spec: &'static SupportedTitleSpec,
     source_for_stamp: &Path,
+    only_key: bool,
 ) -> i32 {
-    if already_built(paths, stamp_path, &prepared_elf(paths))
-        && stamp_matches_source(stamp_path, source_for_stamp)
-    {
-        println!("progress 1 Already built");
-        let _ = io::stdout().flush();
-        return 0;
+    if already_built(paths, spec) && stamp_matches_source(&stamp_path(paths, spec), source_for_stamp) {
+        return finished(paths, spec, "Already built");
     }
 
     progress(0.12, "Preparing the game from your copy");
@@ -219,8 +204,8 @@ fn run_pipeline_with_progress(
         input,
         paths: paths.clone(),
         toolchain: DiscoveredToolchain::discover(),
-        // Setup there installs a game; it does not unlock a trial.
-        installed: Default::default(),
+        // A package that only unlocks a trial changes the one that is there.
+        installed: LauncherConfig::load_or_default(&paths.config_file()).0.installed_games,
     };
     if req.toolchain.promoted_runtime_exe.is_none() {
         eprintln!("The native runtime is missing from this install.");
@@ -255,16 +240,18 @@ fn run_pipeline_with_progress(
                         eprintln!("Could not save the library record: {e}");
                         return 5;
                     }
-                    if let Err(e) = keep_player_copy(paths, source_for_stamp) {
-                        eprintln!("Could not keep a local copy of your files for later rebuilds: {e}");
-                        return 5;
+                    // The copy to rebuild from is that of the game, not of what unlocks it.
+                    if !only_key {
+                        if let Err(e) = keep_player_copy(paths, spec, source_for_stamp) {
+                            eprintln!("Could not keep a local copy of your files for later rebuilds: {e}");
+                            return 5;
+                        }
+                        if let Err(e) = write_stamp(&stamp_path(paths, spec), source_for_stamp) {
+                            eprintln!("Could not write the build stamp: {e}");
+                            return 5;
+                        }
                     }
-                    if let Err(e) = write_stamp(stamp_path, source_for_stamp) {
-                        eprintln!("Could not write the build stamp: {e}");
-                        return 5;
-                    }
-                    progress(1.0, "Ready to play");
-                    return 0;
+                    return finished(paths, spec, "Ready to play");
                 }
                 eprintln!("Preparation stopped without a result.");
                 return 5;
@@ -298,11 +285,9 @@ fn run_play(args: &[String]) -> i32 {
     let _ = paths.ensure_base_dirs();
     let logger = AppLogger::new(paths.launcher_logs_dir());
     let (mut config, _) = LauncherConfig::load_or_default(&paths.config_file());
-    let title = default_title().title_id;
-    let Some(record) = config.installed_games.get(title).cloned().or_else(|| {
-        recover_record(&paths)
-    }) else {
-        eprintln!("The game is not prepared yet. Run setup and pick your PKG and RAP.");
+    let title = edition(&paths).title_id;
+    let Some(record) = config.installed_games.get(title).cloned().or_else(|| recover_record(&paths, title)) else {
+        eprintln!("The game is not prepared yet. Run setup and pick your copy.");
         return EXIT_NOT_READY;
     };
     if record.status != GameInstallStatus::PreparedReady {
@@ -381,43 +366,57 @@ fn persist_record(
     config.save_atomic(&paths.config_file())
 }
 
-fn recover_record(paths: &AppPaths) -> Option<crate::catalog::InstalledGameRecord> {
+/// The edition that plays: the one chosen in the launcher, or the only one that is there.
+fn edition(paths: &AppPaths) -> &'static SupportedTitleSpec {
     let (config, _) = LauncherConfig::load_or_default(&paths.config_file());
-    if let Some(record) = config.installed_games.get(default_title().title_id).cloned() {
-        return Some(record);
-    }
-    let manifest = paths
-        .game_prepared_dir(default_title().title_id)
-        .join("manifest.json");
-    let text = fs::read_to_string(manifest).ok()?;
+    crate::catalog::find_by_title_id(&config.selected_title_id)
+        .filter(|s| config.installed_games.contains_key(s.title_id))
+        .or_else(|| SUPPORTED_TITLES.iter().find(|s| recover_record(paths, s.title_id).is_some()))
+        .unwrap_or_else(default_title)
+}
+
+fn recover_record(paths: &AppPaths, title_id: &str) -> Option<crate::catalog::InstalledGameRecord> {
+    let text = fs::read_to_string(paths.game_prepared_dir(title_id).join("manifest.json")).ok()?;
     serde_json::from_str(&text).ok()
 }
 
-fn already_built(paths: &AppPaths, stamp_path: &Path, elf: &Path) -> bool {
-    elf.is_file()
-        && stamp_path.is_file()
-        && stamp_version(stamp_path).as_deref() == Some(env!("CARGO_PKG_VERSION"))
-        && paths
-            .game_prepared_dir(default_title().title_id)
-            .join("runtime_disc_root")
-            .join("PS3_GAME")
-            .join("USRDIR")
-            .join("data.cpk")
-            .is_file()
+fn done_file(paths: &AppPaths) -> PathBuf {
+    paths.data_root.join("Launcher").join(DONE)
 }
 
-fn prepared_elf(paths: &AppPaths) -> PathBuf {
-    paths
-        .game_prepared_dir(default_title().title_id)
-        .join("self")
-        .join("EU_Retail.ELF")
+fn stamp_path(paths: &AppPaths, spec: &SupportedTitleSpec) -> PathBuf {
+    paths.game_root(spec.title_id).join(BUILD_STAMP)
 }
 
-fn keep_player_copy(paths: &AppPaths, source: &Path) -> Result<(), String> {
-    paths
-        .ensure_game_dirs(default_title().title_id)
-        .map_err(|e| e.to_string())?;
-    let dest_dir = paths.game_source_dir(default_title().title_id);
+fn finished(paths: &AppPaths, spec: &SupportedTitleSpec, text: &str) -> i32 {
+    let file = done_file(paths);
+    let body = format!("{{\n  \"title_id\": \"{}\"\n}}\n", spec.title_id);
+    if let Err(e) = fs::create_dir_all(file.parent().unwrap()).and_then(|()| fs::write(&file, body)) {
+        eprintln!("Could not write {}: {e}", file.display());
+        return 5;
+    }
+    // With several editions there, this is the one to play.
+    let (mut config, _) = LauncherConfig::load_or_default(&paths.config_file());
+    if config.installed_games.contains_key(spec.title_id) && config.selected_title_id != spec.title_id {
+        config.selected_title_id = spec.title_id.to_string();
+        if let Err(e) = config.save_atomic(&paths.config_file()) {
+            eprintln!("Could not save the configuration: {e}");
+        }
+    }
+    progress(1.0, text);
+    0
+}
+
+fn already_built(paths: &AppPaths, spec: &SupportedTitleSpec) -> bool {
+    let prepared = paths.game_prepared_dir(spec.title_id);
+    prepared.join("manifest.json").is_file()
+        && stamp_version(&stamp_path(paths, spec)).as_deref() == Some(env!("CARGO_PKG_VERSION"))
+        && prepared.join("runtime_disc_root/PS3_GAME/USRDIR/data.cpk").is_file()
+}
+
+fn keep_player_copy(paths: &AppPaths, spec: &SupportedTitleSpec, source: &Path) -> Result<(), String> {
+    paths.ensure_game_dirs(spec.title_id).map_err(|e| e.to_string())?;
+    let dest_dir = paths.game_source_dir(spec.title_id);
     let name = source
         .file_name()
         .ok_or_else(|| "The copy has no file name.".to_string())?;
@@ -425,10 +424,9 @@ fn keep_player_copy(paths: &AppPaths, source: &Path) -> Result<(), String> {
     if dest != source {
         fs::copy(source, &dest).map_err(|e| e.to_string())?;
     }
-    let license_dir = paths.game_license_dir(default_title().title_id);
-    let stored_rap = license_dir.join(default_title().expected_rap_filename);
+    let stored_rap = paths.game_license_dir(spec.title_id).join(spec.expected_rap_filename);
     if stored_rap.is_file() {
-        let kept_rap = dest_dir.join(default_title().expected_rap_filename);
+        let kept_rap = dest_dir.join(spec.expected_rap_filename);
         if kept_rap != stored_rap {
             fs::copy(&stored_rap, &kept_rap).map_err(|e| e.to_string())?;
         }
@@ -436,16 +434,12 @@ fn keep_player_copy(paths: &AppPaths, source: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn kept_copy(paths: &AppPaths) -> Option<(PathBuf, PathBuf)> {
-    let source_dir = paths.game_source_dir(default_title().title_id);
-    let license_dir = paths.game_license_dir(default_title().title_id);
+fn kept_copy(paths: &AppPaths, spec: &SupportedTitleSpec) -> Option<(PathBuf, Option<PathBuf>)> {
+    let source_dir = paths.game_source_dir(spec.title_id);
+    let license_dir = paths.game_license_dir(spec.title_id);
     let game = first_with_ext(&source_dir, "pkg").or_else(|| first_with_ext(&source_dir, "zip"))?;
-    let rap = license_dir.join(default_title().expected_rap_filename);
-    if rap.is_file() {
-        Some((game, rap))
-    } else {
-        first_with_ext(&license_dir, "rap").map(|r| (game, r))
-    }
+    let rap = Some(license_dir.join(spec.expected_rap_filename)).filter(|r| r.is_file());
+    Some((game, rap.or_else(|| first_with_ext(&license_dir, "rap"))))
 }
 
 fn first_with_ext(dir: &Path, ext: &str) -> Option<PathBuf> {

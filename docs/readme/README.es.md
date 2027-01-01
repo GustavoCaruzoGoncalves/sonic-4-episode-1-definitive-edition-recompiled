@@ -91,7 +91,7 @@ Necesitas una consola que ya ejecute homebrew. Extrae el ZIP, copia la carpeta `
 
 ## Limitaciones
 
-- La edición europea (`NPEB00153`) es la más probada. La de EE. UU. (`NPUB30127`) y la de Japón (`NPJB00035`, solo como versión de prueba) son nuevas; la de Asia aún no funciona. [Detalles](../REGIONS.md).
+- La edición europea (`NPEB00153`) es la más probada. Las de EE. UU. (`NPUB30127`), Japón (`NPJB00035`) y Asia (`NPHB00187`) también funcionan, con todas las opciones; las dos últimas solo se probaron como versión de prueba. [Detalles](../REGIONS.md).
 - Los chips gráficos Mali no se han probado.
 - Las traducciones que el juego original no tenía no fueron revisadas por hablantes nativos.
 

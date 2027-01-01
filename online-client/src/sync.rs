@@ -107,7 +107,32 @@ fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, Error> {
     }
 }
 
+/// The account keeps saves as the European edition writes them: versions before 1.2.0 know no other.
+const ACCOUNT_EDITION: &str = "NPEB00153";
+
+/// PARAM.SFO names the folder it is for, such as `NPEB00153_0`. The saves of every edition of
+/// Episode I are the same but for that name (docs/REGIONS.md).
+fn for_edition(mut sfo: Vec<u8>, title_id: &str) -> Vec<u8> {
+    let is_id = |w: &[u8]| {
+        w.starts_with(b"NP") && w[2].is_ascii_uppercase() && w[3] == b'B' && w[4..9].iter().all(u8::is_ascii_digit) && w[9..] == *b"_0\0"
+    };
+    if title_id.len() == 9 {
+        for at in 0..sfo.len().saturating_sub(11) {
+            if is_id(&sfo[at..at + 12]) {
+                sfo[at..at + 9].copy_from_slice(title_id.as_bytes());
+            }
+        }
+    }
+    sfo
+}
+
 impl LocalSave {
+    /// Of the edition that the folder belongs to.
+    fn title_id(&self) -> String {
+        let name = self.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        name.strip_suffix("_0").unwrap_or(ACCOUNT_EDITION).to_string()
+    }
+
     fn read(&self) -> Result<Option<Local>, Error> {
         let Some(sdata) = read_optional(&self.dir.join(SDATA))? else { return Ok(None) };
         let summary = save::parse(&sdata).map_err(|e| Error::Local(format!("the local save is not valid: {e}")))?;
@@ -179,7 +204,7 @@ impl LocalSave {
             return Err(Error::Local("the local save changed meanwhile; synchronise again".into()));
         }
         if let Some(sfo) = sfo {
-            files::write(&self.dir.join(SFO), &sfo)?;
+            files::write(&self.dir.join(SFO), &for_edition(sfo, &self.title_id()))?;
         }
         files::write(&self.dir.join(PFD), format!("{SDATA}\n").as_bytes())?;
         files::write(&self.dir.join(SDATA), &sdata)?;
@@ -190,14 +215,19 @@ impl LocalSave {
 /// One synchronisation at a time in this process.
 static TURN: Mutex<()> = Mutex::new(());
 
-fn state_file(client: &Client, slot: u8) -> Result<PathBuf, Error> {
+/// Two editions on one computer have a save each, and agree with the account each on its own,
+/// as two devices do.
+fn state_file(client: &Client, save: &LocalSave) -> Result<PathBuf, Error> {
     let user = client.session().ok_or(Error::SignedOut)?.user.id;
-    Ok(client.data_dir().join("sync").join(if slot == 0 { format!("{user}.json") } else { format!("{user}-{slot}.json") }))
+    let slot = if save.slot == 0 { String::new() } else { format!("-{}", save.slot) };
+    let title = save.title_id();
+    let edition = if title == ACCOUNT_EDITION { String::new() } else { format!("-{title}") };
+    Ok(client.data_dir().join("sync").join(format!("{user}{slot}{edition}.json")))
 }
 
 /// What this device last agreed on with the account.
-pub fn last_synced(client: &Client, slot: u8) -> Option<Synced> {
-    files::read_json(&state_file(client, slot).ok()?)
+pub fn last_synced(client: &Client, save: &LocalSave) -> Option<Synced> {
+    files::read_json(&state_file(client, save).ok()?)
 }
 
 fn mark(v: &SaveVersion) -> Synced {
@@ -215,7 +245,7 @@ pub fn synchronize(
     if playing() {
         return Err(Error::Local("close the game before synchronising".into()));
     }
-    let state = state_file(client, save.slot)?;
+    let state = state_file(client, save)?;
     let local = save.read()?;
     let head = if save.slot == 0 {
         client.save_head(cancel, 0)?.head
@@ -253,7 +283,7 @@ pub fn synchronize(
             let request = UploadSaveRequest {
                 base_revision: base,
                 sdata: BASE64_STANDARD.encode(&l.sdata),
-                param_sfo: l.sfo.as_ref().map(|b| BASE64_STANDARD.encode(b)),
+                param_sfo: l.sfo.as_ref().map(|b| BASE64_STANDARD.encode(for_edition(b.clone(), ACCOUNT_EDITION))),
                 resolves_conflict: matches!(mode, Mode::KeepLocal { .. }),
             };
             match client.upload_save(cancel, save.slot, &request) {
@@ -283,6 +313,18 @@ pub fn synchronize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_save_belongs_to_the_folder_of_its_edition() {
+        let sfo = |id: &str| [b"\0PSF....Sonic the Hedgehog 4\0".as_slice(), id.as_bytes(), b"_0\0\0\0NPEB00153 stays"].concat();
+        for id in ["NPUB30127", "NPJB00035", "NPHB00187", "NPEB00153"] {
+            assert_eq!(for_edition(sfo("NPEB00153"), id), sfo(id));
+            assert_eq!(for_edition(sfo(id), ACCOUNT_EDITION), sfo("NPEB00153"));
+            let save = LocalSave { slot: 0, dir: format!("a/savedata/{id}_0").into(), backups: PathBuf::new() };
+            assert_eq!(save.title_id(), id);
+        }
+        assert_eq!(for_edition(b"\0PSF".to_vec(), "NPUB30127"), b"\0PSF");
+    }
 
     #[test]
     fn decisions() {

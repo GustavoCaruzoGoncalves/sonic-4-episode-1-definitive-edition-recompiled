@@ -865,7 +865,6 @@
   "online.sync.last": "Ostatnia synchronizacja: {date}",
   "online.sync.playing": "Synchronizacja czeka na zamknięcie gry.",
   "online.sync.no_game": "Gra nie jest zainstalowana na tym urządzeniu.",
-  "online.sync.other_edition": "Zapisy tej edycji pozostają na tym urządzeniu. Konto online dotyczy edycji europejskiej.",
   "online.sync.no_save": "Gra jeszcze tu nie zapisała.",
   "online.sync.downloaded": "Odebrano postępy z: {device}.",
   "online.sync.cleared": "Twoje zapisy online zostały usunięte. Zsynchronizuj ręcznie, aby ponownie wysłać ten.",
