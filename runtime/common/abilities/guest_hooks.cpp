@@ -24,6 +24,7 @@
 #include "run_pose.h"
 #ifdef SONIC4_CLASSIC_PHYSICS
 #include "classic_guest.h"
+#include "../beta_levels/beta_levels.h"
 #endif
 
 #include <cstdint>
@@ -604,7 +605,7 @@ SONIC4_UW_HOOK(000CC2DC)
 SONIC4_UW_HOOK(0008F824)
 {
     const player p{ (uint32_t)ctx->gpr[3] };
-    finish(original, ctx);
+    sonic4_beta_cart_step(ctx, original);
     if (sonic4_keep_stage_music() && (p.u32(P_FLAGS) & FLAG_SUPER) && p.u32(P_INVINCIBLE) == 0
         && (vm_read32(MUSIC_FLAGS) & MUSIC_INVINCIBLE)) {
         guest_call call(ctx);

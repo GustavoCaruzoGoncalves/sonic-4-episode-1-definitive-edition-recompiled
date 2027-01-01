@@ -12,6 +12,10 @@
 
 ### Fixed
 
+- **The mine cart of the Beta Levels can be steered**, on every platform. It ran to the right on its own and nothing but the jump did anything. Now it plays as
+  in the prototype: left and right, or leaning a controller or phone with a motion sensor, turn the act, and the cart rolls to either side.
+- **Android and Nintendo Switch: stripes on the sea of the world map.** Some textures have rows with unused space at the end, and the smaller copies of them,
+  used from afar, were read without skipping it.
 - **A rare stop of 2 seconds with a broken picture after it**, on every platform, when the system was busy: the thread that reads the drawing commands said it had gone
   back to the start of the queue before it wrote down where it was, and the game could write over commands not read yet.
 

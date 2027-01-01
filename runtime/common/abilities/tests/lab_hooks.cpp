@@ -11,7 +11,7 @@
  *
  * Commands: hold <mask> <steps>, pos <x> <y>, speed <px/step>, fall <px/step>,
  * rings <n>, hurt, face <l|r>, objects <radius>, emeralds (all seven), on, off (both abilities, as
- * the settings menu does it), arms <0|1|2> (original, at top speed, always), checkpoint [n] (as if he passed that one; without a number, prints the last one), bot <seed> (plays on its own until the goal), shoes <steps>, physics <0 the game's, 1 Mania, 2 adapted>, tilted <px/step> <degrees> (his speed, once, when the ground is next that steep), motion <0|1> (the game's own option for the special stages), quit.
+ * the settings menu does it), arms <0|1|2> (original, at top speed, always), checkpoint [n] (as if he passed that one; without a number, prints the last one), bot <seed> (plays on its own until the goal), shoes <steps>, physics <0 the game's, 1 Mania, 2 adapted>, tilted <px/step> <degrees> (his speed, once, when the ground is next that steep), motion <0|1> (the game's own option for the special stages), lean <n> (the pad's tilt to the sides, 113 for 1 g; 0 is flat), quit.
  * In the menus the input goes in where a pad's would. In the act it goes in where
  * the player reads it, step by step, so that two runs of a script are the same
  * however busy the computer is; everything else the game does by itself.
@@ -49,6 +49,7 @@ int g_step = -1;                    /* -1: still in the menus */
 struct hold { unsigned mask; int until; };
 std::vector<hold> g_holds;
 FILE* g_trace;
+int g_lean;                         /* added to the tilt the game reads */
 
 void read_script(const char* p)
 {
@@ -139,6 +140,7 @@ void run(ppu_context* ctx, uint32_t p, const command& c)
     else if (is("fall")) vm_write32(p + 0xB4, (uint32_t)(int32_t)(c.a * 4096));
     else if (is("emeralds")) vm_write32(0x003C5688, (vm_read32(0x003C5688) & ~0x80u) | 0x20u);
     else if (is("motion")) vm_write32(0x003C5688, (vm_read32(0x003C5688) & ~0x200u) | (c.a ? 0x200u : 0u));
+    else if (is("lean")) g_lean = (int)c.a;
     else if (is("rings")) vm_write16(p + 0x176A, (uint16_t)c.a);
     else if (is("face")) vm_write32(p + 0x3C, (vm_read32(p + 0x3C) & ~1u) | (c.a ? 1u : 0u));
     else if (is("objects")) objects(ctx, p, c.a);
@@ -259,6 +261,8 @@ extern "C" void sonic4_lab_step(ppu_context* ctx, uint32_t p)
 /* The two readings of the pad that the player takes on each step: directions, buttons. */
 SONIC4_UW_HOOK(001F4FB8) { finish(original, ctx); if (g_step >= 0 && !g_play) ctx->gpr[3] = scripted() & 0xF0; }
 SONIC4_UW_HOOK(001F50FC) { finish(original, ctx); if (g_step >= 0 && !g_play) ctx->gpr[3] = scripted() & 0xF0F0; }
+
+SONIC4_UW_HOOK(001F4A50) { finish(original, ctx); if (g_step >= 0 && g_lean) ctx->gpr[3] = (uint64_t)(512 + g_lean); }
 
 /* Port 0, before the game and the abilities read it. */
 extern "C" void sonic4_lab_pad(uint16_t* buttons)

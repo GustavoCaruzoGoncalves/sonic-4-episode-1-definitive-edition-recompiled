@@ -17,6 +17,7 @@
 #include "classic_guest.h"
 #include "classic_physics.h"
 #include "classic_rules.h"
+#include "../beta_levels/beta_levels.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -403,6 +404,7 @@ SONIC4_UW_HOOK(0009A50C)
 SONIC4_UW_HOOK(0009AE60)
 {
     const player p{ (uint32_t)ctx->gpr[3] };
+    if (sonic4_beta_cart_stopped(p.at)) return;
     if (vm_read8(p.at + P_PLAYER_ID) == 0 && g_c.hidden) {
         g_c.hidden = false;
         p.set(P_GROUND_SPEED, g_c.g);

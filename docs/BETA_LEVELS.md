@@ -32,7 +32,10 @@ Everything the maps place still exists in the final game. What the final game ha
 - Casino Street 2 starts with Sonic as a ball, also after a retry and when Super Sonic ends, and gives the normal Sonic back at the goal.
 - Lost Labyrinth 2 has no darkness, and its scenery is drawn everywhere.
 
-The cart is driven with the D-pad.
+The cart has no engine. Left and right on the D-pad or the stick, or leaning a controller or phone with a motion sensor, turn the whole act, and the cart
+rolls down the rails to either side. Jump works as on foot. Lean too far and it tips over. This is how the prototype plays it: its code turns "down" with the
+sensor, and the retail game kept everything that follows that angle except what turns it, the rolling, and the camera (`runtime/common/beta_levels/guest_hooks.cpp`).
+The prototype only listens to the sensor; the buttons and the stick are an addition.
 
 ## What is different from what players may expect
 
