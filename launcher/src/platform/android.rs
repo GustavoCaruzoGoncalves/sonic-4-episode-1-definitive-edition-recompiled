@@ -148,6 +148,12 @@ fn cache_dir() -> PathBuf {
     files_dir().with_file_name("cache")
 }
 
+/// The runtime of another edition (docs/REGIONS.md), when this APK has it.
+pub fn edition_library(title_id: &str) -> Option<PathBuf> {
+    let main = runtime_library()?;
+    Some(main.with_file_name(format!("libmain_{title_id}.so"))).filter(|p| p.is_file())
+}
+
 /// The game runtime installed with this APK. It runs in Sonic4Activity's own process.
 pub fn runtime_library() -> Option<PathBuf> {
     static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();

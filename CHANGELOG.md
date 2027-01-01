@@ -6,6 +6,9 @@
 
 - **Beta Levels**, off by default: Casino Street Act 2 as a pinball act and Lost Labyrinth Act 2 as a mine cart act, as in the prototype of
   February 2010 ([#8](https://github.com/GustavoCaruzoGoncalves/sonic-4-episode-1-definitive-edition-recompiled/issues/8)). You need your own copy of the prototype; see [docs/BETA_LEVELS.md](docs/BETA_LEVELS.md).
+- **US and Japanese editions** (`NPUB30127`, `NPJB00035`), each with a runtime of its own. Both were sold as a trial; the US one becomes the full game with
+  its *Unlock Key* package and `.rap`. Several editions can be installed side by side on the computer. Their saves stay on the device. See
+  [docs/REGIONS.md](docs/REGIONS.md).
 - **Mods of the PC version**, on every platform: install them from a ZIP, RAR or 7-Zip file in *Settings > Mods*, as they are. Textures, models, animations,
   effects, music and sounds are used; the shaders and programs of the PC version are left out, but changes of its physics work. Texture packs for the WiiWare version work too. Textures can be up to twice as wide and high as the game's own; larger ones are
   made smaller, and the page says how many. The *Play* button says how far the preparation is. See [docs/MODS.md](docs/MODS.md).

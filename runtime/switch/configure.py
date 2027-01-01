@@ -12,6 +12,8 @@ p = argparse.ArgumentParser()
 for a in ("tree", "common", "ppu", "spu", "dkp", "clang", "out"):
     p.add_argument("--" + a, required=True, type=Path)
 p.add_argument("--profile", type=Path)
+p.add_argument("--title", default="", help="title ID of another edition (docs/REGIONS.md); this folder and --common are then the ones with its addresses")
+p.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2], help="where android/ and launcher/ are")
 p.add_argument("--nvk", type=Path, help="folder with libvulkan.a: also build sonic4-game.nro")
 p.add_argument("--aot", default="-Os", help="optimization flags of the lifted PPU code")
 p.add_argument("--cflags", default="", help="more flags for what Clang compiles, except the lifted PPU code")
@@ -101,7 +103,7 @@ core = tree(rt / "runtime", "**/*.c", "**/*.cpp")
 core = [f for f in core if f.relative_to(rt / "runtime").parts[0] not in ("ppu", "host") and f.name not in ("spu_dispatch_mt.c", "host_fiber_aarch64.c")]
 if a.quiet:
     import quiet
-    used = quiet.names_in(here, here.parents[1] / "launcher", here.parents[1] / "android/launcher") - {"SPU_DMA_LAX"} | {"GCM_FIFO_SNAP"}      # counts down while it runs
+    used = quiet.names_in(here, a.repo / "launcher", a.repo / "android/launcher") - {"SPU_DMA_LAX"} | {"GCM_FIFO_SNAP"}      # counts down while it runs
     core = [quiet.quiet(f, gen / "quiet", used)[0] if f.name in ("spu_channels.c", "spu_coherency.c") else f for f in core]
     print("diagnostics made constant:", len(quiet.quiet(rt / "runtime/spu/spu_dma.h", gen / "patched", used)[1]), "in spu_dma.h")
 if a.spu_lanes: core = [patch_sources.patched(f, patch_sources.CHANNELS, gen / "patched") if f.name == "spu_channels.c" else f for f in core]
@@ -139,11 +141,11 @@ if a.repeat_draws:
     again = f"-include {copy}/rsx_dispatch.h "      # before the one that lies beside rsx_draw_engine.h
 # Touch controls: the Android pictures in one, and the two small shaders.
 touch = gen / "touch"; touch.mkdir(exist_ok=True)
-run(here / "touch/make_atlas.py", here.parents[1] / "android/app/src/main/res/raw", touch / "atlas.bin")
+run(here / "touch/make_atlas.py", a.repo / "android/app/src/main/res/raw", touch / "atlas.bin")
 # The sum is there so that new pictures change this file too: ninja does not see what .incbin reads.
 atlas_sum = hashlib.sha256((touch / "atlas.bin").read_bytes()).hexdigest()
 (touch / "atlas.s").write_text(f'/* {atlas_sum} */\n.section .rodata.nx_touch_atlas,"a"\n.balign 16\n.global nx_touch_atlas\nnx_touch_atlas:\n.incbin "{touch}/atlas.bin"\n')
-run(here / "touch/make_strings.py", here.parents[1] / "android/app/src/main/res", touch / "nx_touch_strings.h")
+run(here / "touch/make_strings.py", a.repo / "android/app/src/main/res", touch / "nx_touch_strings.h")
 for stage in ("vert", "frag"):
     subprocess.run(["glslangValidator", "-V", "--vn", f"kTouch_{stage}", "-o", touch / f"{stage}.h", here / f"touch/shaders/touch.{stage}"], check=True, stdout=subprocess.DEVNULL)
 (touch / "nx_touch_spv.h").write_text("#include <stdint.h>\n" + "".join(f'#include "{s}.h"\n' for s in ("vert", "frag")))
@@ -164,9 +166,9 @@ rest = libs + core + native + common + module + fiber + own + [nids, rt / "third
 
 inc = [here / "include", here / "src", here / "dev", here / "touch", here / "controls", here.parent / "common/controls", a.ppu, a.tree / "src", rt / "include", *(rt / "runtime" / d for d in ("", "ppu", "spu", "platform", "memory", "syscalls")),
        *(rt / "libs" / d for d in ("", "video", "system", "spurs", "filesystem", "font", "input", "audio", "network", "sync", "codec", "misc")),
-       *spu_inc, a.common / "ultrawide", a.common / "frame_timing", a.common / "perf_overlay", a.common / "quick_menu", a.common / "glyphs", a.common / "motion", a.common / "graphics_settings", a.common / "settings_menu", a.common / "abilities", a.common / "beta_levels", a.common / "online", here.parents[1] / "online-client/game-bridge/include"]
+       *spu_inc, a.common / "ultrawide", a.common / "frame_timing", a.common / "perf_overlay", a.common / "quick_menu", a.common / "glyphs", a.common / "motion", a.common / "graphics_settings", a.common / "settings_menu", a.common / "abilities", a.common / "beta_levels", a.common / "online", a.repo / "online-client/game-bridge/include"]
 I = " ".join(f"-I{x}" for x in inc) + f" -isystem {a.dkp}/libnx/include -isystem {a.dkp}/portlibs/switch/include -isystem {a.dkp}/portlibs/switch/include/SDL2"
-D = ("-DNX_TRAIN " if a.train else "") + (f"-DNX_APP_ROOT='\"{a.app_root}\"' " if a.app_root else "") + "-D__SWITCH__ -D__ANDROID__ -D__ANDROID_API__=35 -D_GNU_SOURCE -DPS3_NATIVE_STRICT -DSONIC4_MENU_RUNTIME=1 -DSONIC4_ABILITIES=1 -DSONIC4_BETA_LEVELS=1 -DSONIC4_MODS=1 -DPS3RECOMP_FIBER_HOST_AARCH64=1 -DNDEBUG -DSPU_DIRECT_TAILCALLS=1"
+D = ("-DNX_TRAIN " if a.train else "") + (f"-DNX_APP_ROOT='\"{a.app_root}\"' " if a.app_root else "") + (f"-DSONIC4_OTHER_REGION=1 -DSONIC4_TITLE_ID='\"{a.title}\"' " if a.title else "") + "-D__SWITCH__ -D__ANDROID__ -D__ANDROID_API__=35 -D_GNU_SOURCE -DPS3_NATIVE_STRICT -DSONIC4_MENU_RUNTIME=1 -DSONIC4_ABILITIES=1 -DSONIC4_BETA_LEVELS=1 -DSONIC4_MODS=1 -DPS3RECOMP_FIBER_HOST_AARCH64=1 -DNDEBUG -DSPU_DIRECT_TAILCALLS=1"
 base = f"-g1 -ffunction-sections -fdata-sections -fwrapv -fno-strict-aliasing -ffp-contract=off -fPIE -w {D} -include {here}/include/nx_compat.h"
 cxxv = next((a.dkp / "devkitA64/aarch64-none-elf/include/c++").iterdir())
 sysinc = f"-nostdinc++ -nostdlibinc -isystem {cxxv} -isystem {cxxv}/aarch64-none-elf -isystem {a.dkp}/devkitA64/aarch64-none-elf/include"
@@ -215,7 +217,7 @@ rule link
 rule agent
   command = {bin_}g++ $arch -fPIE -specs={a.dkp}/libnx/switch.specs $in -o $out -L{a.dkp}/portlibs/switch/lib -L{a.dkp}/libnx/lib -lz -lnx -lm
 rule nro
-  command = {a.dkp}/tools/bin/nacptool --create "$title" "Sonic 4 Recompiled" "$version" $out.nacp && {a.dkp}/tools/bin/elf2nro $in $out --icon={here.parents[1]}/launcher/assets/branding/app-icon-switch.jpg --nacp=$out.nacp && head -c 32 $out | grep -q HOMEBREWNRO0 || {{ rm -f $out; echo "$out does not begin with the start code"; exit 1; }}
+  command = {a.dkp}/tools/bin/nacptool --create "$title" "Sonic 4 Recompiled" "$version" $out.nacp && {a.dkp}/tools/bin/elf2nro $in $out --icon={a.repo}/launcher/assets/branding/app-icon-switch.jpg --nacp=$out.nacp && head -c 32 $out | grep -q HOMEBREWNRO0 || {{ rm -f $out; echo "$out does not begin with the start code"; exit 1; }}
 """]
 objects = []
 def add(src, rule, **extra):

@@ -12,7 +12,7 @@ import analysis as A
 from analysis import bits, mask, TOKEN, reg, SP, TOC, TLS, LR, CTR, XER, NONVOL, VOLATILE
 
 TOC_VALUE = 0x0032D5B0
-TOC_SECTION = 0x003255B0
+TOC_SECTION = TOC_VALUE - 0x8000
 def name(r): return f"_r{r}" if r < 32 else f"_f{r - 32}" if r < 64 else {LR: "_lr", CTR: "_ctr", XER: "_xer"}[r]
 def field(r): return f"ctx->gpr[{r}]" if r < 32 else f"ctx->fpr[{r - 32}]" if r < 64 else {LR: "ctx->lr", CTR: "ctx->ctr", XER: "ctx->xer"}[r]
 def ctype(r): return "double" if 32 <= r < 64 else "uint32_t" if r == XER else "uint64_t"

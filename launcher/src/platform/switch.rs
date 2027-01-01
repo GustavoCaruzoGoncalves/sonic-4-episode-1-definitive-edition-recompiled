@@ -218,6 +218,21 @@ pub fn launcher_program() -> PathBuf {
     Path::new(ROOT).join("sonic4-launcher.nro")
 }
 
+/// The program for the edition in the game's folder, which holds one at a time.
+pub fn installed_program() -> PathBuf {
+    let games = files_dir().join("dev_hdd0/game");
+    crate::catalog::SUPPORTED_TITLES
+        .iter()
+        .filter(|s| games.join(s.title_id).is_dir())
+        .find_map(|s| edition_library(s.title_id))
+        .unwrap_or_else(game_program)
+}
+
+/// The runtime of another edition (docs/REGIONS.md), when it was copied to the card.
+pub fn edition_library(title_id: &str) -> Option<PathBuf> {
+    Some(game_program().with_file_name(format!("sonic4-game-{title_id}.nro"))).filter(|p| p.is_file())
+}
+
 pub fn runtime_library() -> Option<PathBuf> {
     Some(game_program()).filter(|p| p.is_file())
 }
@@ -402,10 +417,11 @@ fn app_version(sfo: &Path) -> Option<String> {
 
 /// The game copied to the card by hand has no installation record yet.
 pub fn adopt_installation(files: &Path) -> Option<crate::catalog::InstalledGameRecord> {
-    let spec = crate::catalog::default_title();
     let elf = super::prepared::elf_path(files);
+    let games = files.join("dev_hdd0/game");
+    let spec = crate::catalog::SUPPORTED_TITLES.iter().find(|s| games.join(s.title_id).is_dir())?;
     let game = super::prepared::vfs_root(files).join("PS3_GAME");
-    let cpk = files.join("dev_hdd0/game").join(spec.title_id).join("USRDIR/data.cpk");
+    let cpk = games.join(spec.title_id).join("USRDIR/data.cpk");
     if !elf.is_file() || !cpk.is_file() || !game.join("PARAM.SFO").is_file() {
         return None;
     }
@@ -423,11 +439,13 @@ pub fn adopt_installation(files: &Path) -> Option<crate::catalog::InstalledGameR
         source_kind: "PKG".into(),
         source_sha256: String::new(),
         rap_filename: None,
-        rap_valid: true,
+        rap_valid: spec.unlock_content_id.is_none_or(|id| {
+            files.join("dev_hdd0/home/00000001/exdata").join(format!("{id}.edat")).is_file()
+        }),
         prepared_dir: text(files.to_path_buf()),
         elf_path: text(elf),
         elf_sha256,
-        runtime_exe_path: text(game_program()),
+        runtime_exe_path: text(edition_library(spec.title_id).unwrap_or_else(game_program)),
         runtime_exe_sha256: String::new(),
         vfs_root: text(super::prepared::vfs_root(files)),
         state_dir: text(super::prepared::state_dir(files)),

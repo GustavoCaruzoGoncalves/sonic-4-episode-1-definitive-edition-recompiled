@@ -57,7 +57,20 @@ public class Sonic4Activity extends SDLActivity {
 
     @Override
     protected String[] getLibraries() {
-        return new String[] { "SDL2", "main" };
+        String title = installedEdition(this);
+        boolean own = new File(getApplicationInfo().nativeLibraryDir, "libmain_" + title + ".so").isFile();
+        return new String[] { "SDL2", own ? "main_" + title : "main" };
+    }
+
+    /** Title ID of the game in the files folder, which holds one edition at a time. docs/REGIONS.md */
+    static String installedEdition(Context context) {
+        String[] games = new File(context.getFilesDir(), "dev_hdd0/game").list();
+        if (games != null) {
+            for (String game : games) {
+                if (game.matches("NP[A-Z]B[0-9]{5}")) return game;
+            }
+        }
+        return "NPEB00153";
     }
 
     @Override

@@ -364,7 +364,11 @@ local function begin(m)
     end, load = function(text, name, _, e) return load(text, name, "t", e or env) end }, { __index = own })
     env._G = env
     for _, p in ipairs(m.patches or {}) do
-        guarded(mod, "a patch", mem.patch, p[1], p[2], p[3])
+        guarded(mod, "a patch", function(a, old, new)
+            -- Mods name the addresses of the European program. In another edition something else is there.
+            if native.other_region and new == nil then error(format("0x%X is an address of the European edition, and the patch does not say what it replaces", a), 0) end
+            return mem.patch(a, old, new)
+        end, p[1], p[2], p[3])
     end
     if m.code then
         local f, err = load(m.code, "=" .. m.id, "t", env)

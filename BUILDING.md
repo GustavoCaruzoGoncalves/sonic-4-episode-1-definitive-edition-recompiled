@@ -20,6 +20,8 @@ cargo run --release --bin sonic4-prep -- eboot --pkg D:\game\Sonic4.pkg `
     --out D:\work\EBOOT.elf
 ```
 
+The US and Japanese editions are built from their own program, on top of this: [docs/REGIONS.md](docs/REGIONS.md).
+
 Keep `EBOOT.elf` outside the repository (`build/` is ignored, but it is better
 not to put game files in the tree at all).
 

@@ -1,13 +1,15 @@
-use crate::catalog::{find_by_content_id, GameInstallStatus, InstalledGameRecord};
+use crate::catalog::{find_by_content_id, GameInstallStatus, InstalledGameRecord, SupportedTitleSpec};
 use crate::game_format::zip_import::{self, ZipInspectionResult};
 use crate::game_format::{rap, sha256_file};
 use crate::logging::{AppLogger, LogCategory};
 use crate::paths::{AppPaths, DiscoveredToolchain};
 use crate::platform::{self, prepared};
 use chrono::Local;
+use sonic4_prep::keys::KeyStore;
 use sonic4_prep::keyvault;
 use sonic4_prep::prepare::{self, CpkPlacement, OutputLayout, Stage};
-use std::fs::{self, OpenOptions};
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,7 +55,8 @@ impl PipelineStage {
 pub enum PipelineInput {
     Manual {
         source_path: PathBuf,
-        rap_path: PathBuf,
+        /// None for a trial edition, which opens without a licence.
+        rap_path: Option<PathBuf>,
     },
     ZipArchive(ZipInspectionResult),
 }
@@ -63,6 +66,8 @@ pub struct PipelineRequest {
     pub input: PipelineInput,
     pub paths: AppPaths,
     pub toolchain: DiscoveredToolchain,
+    /// What is installed now: an unlock package changes one of these.
+    pub installed: BTreeMap<String, InstalledGameRecord>,
 }
 
 #[derive(Debug, Clone)]
@@ -237,7 +242,7 @@ fn prep_err(e: sonic4_prep::PrepError) -> String {
     let hint = match e.kind {
         K::MissingKeys | K::InvalidKeys => crate::i18n::t("pipeline.hint_crypto"),
         K::DecryptFailed | K::InvalidRap | K::RapMismatch => crate::i18n::t("pipeline.hint_rap"),
-        K::UnsupportedGame => crate::i18n::t("pipeline.hint_game"),
+        K::UnsupportedGame => crate::i18n::tf("pipeline.hint_game", &[("editions", &crate::catalog::supported_editions())]),
         _ => String::new(),
     };
     if hint.is_empty() {
@@ -327,6 +332,60 @@ fn activate_desktop(
     Ok(())
 }
 
+/// The key of a trial edition is kept beside the other licences, so that importing the game
+/// again does not ask for it. Copies the three files, or nothing.
+fn copy_unlock(spec: &SupportedTitleSpec, from: &Path, to: &Path) -> bool {
+    let Some(id) = spec.unlock_content_id else { return false };
+    let files = [format!("{id}.rap"), format!("{id}.edat.rifkey"), format!("{id}.edat")];
+    files.iter().all(|f| from.join(f).is_file())
+        && fs::create_dir_all(to).is_ok()
+        && files.iter().all(|f| fs::copy(from.join(f), to.join(f)).is_ok())
+}
+
+fn exdata(hdd0: &Path) -> PathBuf {
+    hdd0.join("home").join("00000001").join("exdata")
+}
+
+fn read_rap(path: &Path, spec: &SupportedTitleSpec, logger: &AppLogger) -> Result<[u8; 16], String> {
+    let info = rap::validate_rap(path, spec)?;
+    if let Some(w) = &info.warning {
+        logger.warn(LogCategory::Import, w.clone());
+    }
+    let raw = rap::read_source(path).map_err(|e| crate::i18n::tf("pipeline.rap_read", &[("err", &e.to_string())]))?;
+    sonic4_prep::rap::validate_structure(&raw).map_err(prep_err)
+}
+
+/// Makes an installed trial edition the full game. Nothing else of it changes.
+fn unlock_installed(
+    req: &PipelineRequest,
+    spec: &'static SupportedTitleSpec,
+    package: &mut File,
+    rap_bytes: &[u8; 16],
+    keys: &KeyStore,
+) -> Result<InstalledGameRecord, String> {
+    let mut record = req
+        .installed
+        .get(spec.title_id)
+        .filter(|r| r.status == GameInstallStatus::PreparedReady)
+        .cloned()
+        .ok_or_else(|| crate::i18n::tf("pipeline.unlock_first", &[("game", &spec.edition_name())]))?;
+    let hdd0 = Path::new(&record.state_dir).join("dev_hdd0");
+    install_unlock(package, rap_bytes, keys, spec, &hdd0)?;
+    let _ = copy_unlock(spec, &exdata(&hdd0), &req.paths.game_license_dir(spec.title_id));
+    record.rap_filename = Some(spec.expected_rap_filename.to_string());
+    record.rap_valid = true;
+    if let Ok(json) = serde_json::to_string_pretty(&record) {
+        let _ = fs::write(Path::new(&record.prepared_dir).join("manifest.json"), json);
+    }
+    Ok(record)
+}
+
+fn install_unlock(package: &mut File, rap: &[u8; 16], keys: &KeyStore, spec: &SupportedTitleSpec, hdd0: &Path) -> Result<(), String> {
+    let edition = sonic4_prep::catalog::find_by_title_id(spec.title_id)
+        .ok_or_else(|| crate::i18n::tf("pipeline.unsupported_ver", &[("id", spec.content_id)]))?;
+    prepare::install_unlock(package, rap, keys, edition, hdd0).map_err(prep_err)
+}
+
 fn run_pipeline(
     req: &PipelineRequest,
     state: &Arc<Mutex<PipelineProgress>>,
@@ -350,18 +409,19 @@ fn run_pipeline(
         if !missing.is_empty() {
             return Err(crate::i18n::t("pipeline.keys_invalid"));
         }
-        Some(ks)
+        ks
     };
 
     let mut cleanup = StagingCleanupGuard::new();
 
-    let (source_path, rap_path, display_source_path, display_source_kind) = match &req.input {
+    let (source_path, rap_path, unlock_path, display_source_path, display_source_kind) = match &req.input {
         PipelineInput::Manual {
             source_path,
             rap_path,
         } => (
             source_path.clone(),
             rap_path.clone(),
+            None,
             platform::display_path(source_path),
             "PKG".to_string(),
         ),
@@ -371,7 +431,7 @@ fn run_pipeline(
                 .pkg
                 .supported_spec
                 .map(|s| s.title_id)
-                .unwrap_or("NPEB00153");
+                .unwrap_or("import");
             let zip_temp = req.paths.game_root(tid).join("_zip_staging");
             if zip_temp.exists() {
                 let _ = fs::remove_dir_all(&zip_temp);
@@ -387,12 +447,12 @@ fn run_pipeline(
                     "pipeline.extracting_zip",
                     &[
                         ("pkg", &zip_info.pkg.candidate.filename),
-                        ("rap", &zip_info.rap.candidate.filename),
+                        ("rap", zip_info.rap.as_ref().map_or("—", |r| r.candidate.filename.as_str())),
                     ],
                 ),
                 None,
             );
-            let (pkg_out, rap_out) = zip_import::extract_selected_pkg_and_rap(
+            let files = zip_import::extract_selected(
                 zip_info,
                 &zip_temp,
                 cancel,
@@ -411,8 +471,9 @@ fn run_pipeline(
                 },
             )?;
             (
-                pkg_out,
-                rap_out,
+                files.pkg,
+                files.rap,
+                files.unlock,
                 platform::display_path(&zip_info.zip_path),
                 "ZIP".to_string(),
             )
@@ -431,7 +492,17 @@ fn run_pipeline(
     );
     let mut pkg_file = platform::open_source(&source_path)
         .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
-    let insp = prepare::inspect_pkg_file(&mut pkg_file, keys.as_ref()).map_err(prep_err)?;
+    if let Some(edition) = prepare::unlock_target(&mut pkg_file).map_err(prep_err)? {
+        let spec = crate::catalog::find_by_title_id(edition.title_id)
+            .ok_or_else(|| crate::i18n::tf("pipeline.unsupported_ver", &[("id", edition.title_id)]))?;
+        let detail = crate::i18n::tf("pipeline.unlocking", &[("game", &spec.edition_name())]);
+        push_step(state, logger, LogCategory::Import, PipelineStage::LicenseValidation, 0.5, detail, None);
+        let rap = rap_path.as_deref().ok_or_else(|| crate::i18n::t("rap.missing"))?;
+        let record = unlock_installed(req, spec, &mut pkg_file, &read_rap(rap, spec, logger)?, &keys)?;
+        push_step(state, logger, LogCategory::Import, PipelineStage::Completed, 1.0, crate::i18n::t("pipeline.unlocked"), None);
+        return Ok(record);
+    }
+    let insp = prepare::inspect_pkg_file(&mut pkg_file, Some(&keys)).map_err(prep_err)?;
     let spec = find_by_content_id(insp.spec.content_id)
         .ok_or_else(|| {
             crate::i18n::tf(
@@ -463,34 +534,30 @@ fn run_pipeline(
     let import_log = req.paths.game_logs_dir(spec.title_id).join("import.log");
 
     check_cancelled(cancel)?;
-    let rap_name = rap_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("license.rap")
-        .to_string();
-    push_step(
-        state,
-        logger,
-        LogCategory::Import,
-        PipelineStage::LicenseValidation,
-        0.28,
-        crate::i18n::tf("pipeline.rap_validate", &[("name", &rap_name)]),
-        Some(&import_log),
-    );
-    let rap_info = rap::validate_rap(&rap_path, spec.content_id)?;
-    if let Some(w) = &rap_info.warning {
-        logger.warn(LogCategory::Import, w.clone());
+    let rap_name = rap_path.as_deref().and_then(Path::file_name).and_then(|n| n.to_str()).unwrap_or_default().to_string();
+    let rap_bytes = match &rap_path {
+        Some(path) => {
+            push_step(
+                state,
+                logger,
+                LogCategory::Import,
+                PipelineStage::LicenseValidation,
+                0.28,
+                crate::i18n::tf("pipeline.rap_validate", &[("name", &rap_name)]),
+                Some(&import_log),
+            );
+            Some(read_rap(path, spec, logger)?)
+        }
+        None if spec.is_trial() => None,
+        None => return Err(crate::i18n::t("rap.missing")),
+    };
+    // In a trial edition the licence is of the package that unlocks it, not of the game.
+    let (game_rap, unlock_rap) = if spec.is_trial() { (None, rap_bytes) } else { (rap_bytes, None) };
+    let license_dir = req.paths.game_license_dir(spec.title_id);
+    if let Some(bytes) = game_rap {
+        fs::write(license_dir.join(spec.expected_rap_filename), bytes)
+            .map_err(|e| crate::i18n::tf("pipeline.rap_store", &[("err", &e.to_string())]))?;
     }
-    let rap_raw = rap::read_source(&rap_path)
-        .map_err(|e| crate::i18n::tf("pipeline.rap_read", &[("err", &e.to_string())]))?;
-    let rap_bytes = sonic4_prep::rap::validate_structure(&rap_raw).map_err(prep_err)?;
-
-    let stored_rap = req
-        .paths
-        .game_license_dir(spec.title_id)
-        .join(spec.expected_rap_filename);
-    fs::write(&stored_rap, rap_bytes)
-        .map_err(|e| crate::i18n::tf("pipeline.rap_store", &[("err", &e.to_string())]))?;
 
     let source_sha256 = sha256_file(&source_path)?;
 
@@ -513,12 +580,11 @@ fn run_pipeline(
     };
 
     let mut last_stage = None;
-    let game = if keys.is_some() {
-        prepare::prepare_file(
+    let game = prepare::prepare_file(
             &mut pkg_file,
-            &rap_bytes,
+            game_rap.as_ref(),
             &rap_name,
-            keys.as_ref(),
+            Some(&keys),
             &layout,
             cancel,
             |st, frac, detail| {
@@ -552,11 +618,14 @@ fn run_pipeline(
             } else {
                 prep_err(e)
             }
-        })?
-    } else {
-        // Keys not provided - return error for initial import
-        return Err(crate::i18n::t("pipeline.keys_missing"));
-    };
+        })?;
+    if let (Some(package), Some(rap)) = (&unlock_path, &unlock_rap) {
+        let mut package = platform::open_source(package)
+            .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
+        install_unlock(&mut package, rap, &keys, spec, &layout.hdd0_dir)?;
+        copy_unlock(spec, &exdata(&layout.hdd0_dir), &license_dir);
+    }
+    let licensed = !spec.is_trial() || unlock_path.is_some() || copy_unlock(spec, &license_dir, &exdata(&layout.hdd0_dir));
     push_step(
         state,
         logger,
@@ -575,7 +644,7 @@ fn run_pipeline(
     );
 
     check_cancelled(cancel)?;
-    let runtime_src = req.toolchain.promoted_runtime_exe.as_ref().ok_or_else(|| {
+    let runtime_src = req.toolchain.runtime_for(spec.title_id).ok_or_else(|| {
         #[cfg(target_os = "windows")]
         let name = "ps3-native-module.exe";
         #[cfg(all(target_os = "linux", not(switch)))]
@@ -586,7 +655,8 @@ fn run_pipeline(
         let name = "sonic4-game.nro";
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android", switch)))]
         let name = "runtime";
-        crate::i18n::tf("pipeline.runtime_missing", &[("name", name)])
+        let edition = if spec.title_id == crate::catalog::default_title().title_id { String::new() } else { format!(" ({})", spec.title_id) };
+        crate::i18n::tf("pipeline.runtime_missing", &[("name", &format!("{name}{edition}"))])
     })?;
     let runtime_src_sha = sha256_file(runtime_src)?.to_ascii_uppercase();
     #[cfg(not(any(target_os = "android", switch)))]
@@ -628,7 +698,7 @@ fn run_pipeline(
     #[cfg(any(target_os = "android", switch))]
     {
         let marker = serde_json::to_string_pretty(&game).unwrap_or_default();
-        prepared::activate_android(&staging_dir, &final_prepared, &marker)
+        prepared::activate_android(&staging_dir, &final_prepared, spec.title_id, &marker)
             .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
     }
     #[cfg(not(any(target_os = "android", switch)))]
@@ -664,8 +734,8 @@ fn run_pipeline(
         source_path: display_source_path,
         source_kind: display_source_kind,
         source_sha256,
-        rap_filename: Some(spec.expected_rap_filename.to_string()),
-        rap_valid: true,
+        rap_filename: licensed.then(|| spec.expected_rap_filename.to_string()),
+        rap_valid: licensed,
         prepared_dir: final_prepared.to_string_lossy().to_string(),
         elf_path: prepared::elf_path(&final_prepared).to_string_lossy().to_string(),
         elf_sha256: game.elf_sha256.clone(),

@@ -29,12 +29,17 @@ fn staging(updates: &Path) -> PathBuf {
     updates.join("staging")
 }
 
+/// The game for an edition other than the European: `sonic4-game-NPUB30127.nro`.
+fn is_edition(name: &str) -> bool {
+    crate::catalog::SUPPORTED_TITLES.iter().any(|s| name == format!("sonic4-game-{}.nro", s.title_id))
+}
+
 /// What a release may put in the application's folder. The player's files are in `game`, where
 /// only the list of pipelines to prepare belongs to the release.
 fn allowed(name: &str) -> bool {
     let plain = |s: &str| !s.is_empty() && !s.starts_with('.') && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-+ ()".contains(&b));
     match name.split_once('/') {
-        None => [LAUNCHER, GAME, SUMS].contains(&name),
+        None => [LAUNCHER, GAME, SUMS].contains(&name) || is_edition(name),
         Some(("LICENSES", file)) => plain(file),
         Some(("game", file)) => file == "pipeline_seed.list",
         _ => false,
@@ -115,7 +120,7 @@ fn unpack(package: &Path, updates: &Path, root: &str) -> Result<Vec<String>, Str
             return Err(crate::i18n::tf("updates.zip_read", &[("err", name)]));
         }
     }
-    for name in [LAUNCHER, GAME] {
+    for name in files.iter().filter(|f| f.ends_with(".nro")) {
         let mut start = [0u8; 20];
         File::open(staging.join(name)).and_then(|mut f| f.read_exact(&mut start)).map_err(failed)?;
         if &start[16..] != b"NRO0" {

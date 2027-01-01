@@ -36,15 +36,17 @@ const PIPELINE_CACHE: &str = if crate::platform::IS_SWITCH { "pipeline.cache" } 
 
 /// Game files and caches derived from them, relative to an Android `files/` folder.
 /// Saves (`dev_hdd0/home`), trophies (`gamedata`) and `Config` are deliberately absent.
-pub const ANDROID_GAME_FILES: &[&str] = &[
-    "install.json",
-    HANDHELD_ELF,
-    "vfs",
-    "dev_hdd0/game/NPEB00153",
-    "import.pkg.tmp",
-    "spirv_cache",
-    PIPELINE_CACHE,
-];
+const ANDROID_GAME_FILES: &[&str] =
+    &["install.json", HANDHELD_ELF, "vfs", "import.pkg.tmp", "spirv_cache", PIPELINE_CACHE];
+
+fn game_dir(title_id: &str) -> String {
+    format!("dev_hdd0/game/{title_id}")
+}
+
+/// These folders hold one game at a time, of any edition.
+fn every_game_dir() -> impl Iterator<Item = String> {
+    crate::catalog::SUPPORTED_TITLES.iter().map(|s| game_dir(s.title_id))
+}
 
 fn remove_any(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
@@ -57,49 +59,46 @@ fn remove_any(path: &Path) -> io::Result<()> {
 }
 
 pub fn remove_android_game_files(files: &Path) -> io::Result<()> {
-    for rel in ANDROID_GAME_FILES {
+    for rel in ANDROID_GAME_FILES.iter().map(|r| r.to_string()).chain(every_game_dir()) {
         remove_any(&files.join(rel))?;
     }
     Ok(())
 }
 
-/// What an import produces and what replaces the previous installation, in this order.
-#[cfg(any(target_os = "android", switch, test))]
-const ANDROID_ACTIVATED: &[&str] = &[HANDHELD_ELF, "vfs", "dev_hdd0/game/NPEB00153"];
-
 /// Moves a finished import from `staging` into `files`. The previous game is set aside
 /// first and put back if any step fails; `install.json` is removed at the start and
 /// written last, so an interrupted import is never mistaken for a playable one.
 #[cfg(any(target_os = "android", switch, test))]
-pub fn activate_android(staging: &Path, files: &Path, marker_json: &str) -> io::Result<()> {
+pub fn activate_android(staging: &Path, files: &Path, title_id: &str, marker_json: &str) -> io::Result<()> {
     let marker = files.join("install.json");
     let old_marker = fs::read(&marker).ok();
     let aside = staging.with_file_name("Prepared.previous");
     remove_any(&aside)?;
     remove_any(&marker)?;
+    let common = || [HANDHELD_ELF.to_string(), "vfs".to_string()].into_iter();
     let mut set_aside = Vec::new();
     let mut installed = Vec::new();
     let result = (|| {
-        for rel in ANDROID_ACTIVATED {
-            let current = files.join(rel);
+        for rel in common().chain(every_game_dir()) {
+            let current = files.join(&rel);
             if fs::symlink_metadata(&current).is_ok() {
-                let keep = aside.join(rel);
+                let keep = aside.join(&rel);
                 fs::create_dir_all(keep.parent().unwrap_or(&aside))?;
                 fs::rename(&current, &keep)?;
-                set_aside.push(*rel);
+                set_aside.push(rel);
             }
         }
-        for rel in ANDROID_ACTIVATED {
-            let target = files.join(rel);
+        for rel in common().chain([game_dir(title_id)]) {
+            let target = files.join(&rel);
             fs::create_dir_all(target.parent().unwrap_or(files))?;
-            fs::rename(staging.join(rel), &target)?;
-            installed.push(*rel);
+            fs::rename(staging.join(&rel), &target)?;
+            installed.push(rel);
         }
         // The link made during the import points into the staging folder.
         let link = files.join("vfs/PS3_GAME/USRDIR/data.cpk");
         remove_any(&link)?;
         #[cfg(all(unix, not(switch)))]
-        std::os::unix::fs::symlink(files.join("dev_hdd0/game/NPEB00153/USRDIR/data.cpk"), &link)?;
+        std::os::unix::fs::symlink(files.join(game_dir(title_id)).join("USRDIR/data.cpk"), &link)?;
         // The license goes beside existing saves without touching them.
         let exdata = files.join("dev_hdd0/home/00000001/exdata");
         fs::create_dir_all(&exdata)?;
@@ -122,7 +121,7 @@ pub fn activate_android(staging: &Path, files: &Path, marker_json: &str) -> io::
             let _ = remove_any(&files.join(rel));
         }
         for rel in set_aside {
-            let _ = fs::rename(aside.join(rel), files.join(rel));
+            let _ = fs::rename(aside.join(&rel), files.join(&rel));
         }
         if let Some(bytes) = old_marker {
             let _ = fs::write(&marker, bytes);
@@ -173,16 +172,19 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         put(&root, "EBOOT.elf", "old");
         put(&root, "vfs/old.bin", "old");
+        // Another edition was there: this folder has room for one.
+        put(&root, "dev_hdd0/game/NPUB30127/USRDIR/data.cpk", "old");
         put(&root, "dev_hdd0/home/00000001/savedata/S/DATA", "save");
         put(&root, "spirv_cache/x", "old");
         let staging = staged_import(&root);
-        activate_android(&staging, &root, "{}").unwrap();
+        activate_android(&staging, &root, "NPEB00153", "{}").unwrap();
         assert_eq!(fs::read_to_string(root.join("EBOOT.elf")).unwrap(), "new");
         assert_eq!(
             fs::read_to_string(root.join("vfs/PS3_GAME/USRDIR/data.cpk")).unwrap(),
             "new cpk"
         );
         assert!(!root.join("vfs/old.bin").exists());
+        assert!(!root.join("dev_hdd0/game/NPUB30127").exists());
         assert!(!root.join("spirv_cache").exists());
         assert!(root.join("dev_hdd0/home/00000001/savedata/S/DATA").is_file());
         assert!(root.join("dev_hdd0/home/00000001/exdata/a.rap").is_file());
@@ -201,7 +203,7 @@ mod tests {
         put(&root, "install.json", "old");
         let staging = staged_import(&root);
         fs::remove_dir_all(staging.join("dev_hdd0/game")).unwrap();
-        assert!(activate_android(&staging, &root, "{}").is_err());
+        assert!(activate_android(&staging, &root, "NPEB00153", "{}").is_err());
         assert_eq!(fs::read_to_string(root.join("EBOOT.elf")).unwrap(), "old");
         assert!(root.join("vfs/old.bin").is_file());
         assert_eq!(fs::read_to_string(root.join("install.json")).unwrap(), "old");

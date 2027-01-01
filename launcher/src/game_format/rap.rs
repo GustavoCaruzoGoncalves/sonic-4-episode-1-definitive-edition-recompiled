@@ -1,3 +1,4 @@
+use crate::catalog::SupportedTitleSpec;
 use std::path::{Path, PathBuf};
 
 /// Validated metadata about a user-supplied `.RAP` license file.
@@ -23,7 +24,8 @@ pub fn read_source(path: &Path) -> std::io::Result<Vec<u8>> {
 }
 
 /// Validates a `.RAP` license file locally without exposing its raw bytes.
-pub fn validate_rap(path: &Path, expected_content_id: &str) -> Result<RapValidation, String> {
+pub fn validate_rap(path: &Path, spec: &SupportedTitleSpec) -> Result<RapValidation, String> {
+    let expected_content_id = spec.licensed_content_id();
     if !crate::platform::source_is_file(path) {
         return Err(crate::i18n::t("rap.missing"));
     }
@@ -60,7 +62,7 @@ pub fn validate_rap(path: &Path, expected_content_id: &str) -> Result<RapValidat
 
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let matches_exact = stem.eq_ignore_ascii_case(expected_content_id);
-    let matches_tid = stem.to_ascii_uppercase().contains("NPEB00153");
+    let matches_tid = stem.to_ascii_uppercase().contains(spec.title_id);
 
     let matches_content_id = matches_exact || matches_tid;
     let warning = if !matches_content_id {
@@ -75,7 +77,7 @@ pub fn validate_rap(path: &Path, expected_content_id: &str) -> Result<RapValidat
     let summary = if matches_exact {
         crate::i18n::tf("rap.ok_exact", &[("id", expected_content_id)])
     } else if matches_tid {
-        crate::i18n::t("rap.ok_tid")
+        crate::i18n::tf("rap.ok_tid", &[("tid", spec.title_id)])
     } else {
         crate::i18n::t("rap.struct_only")
     };

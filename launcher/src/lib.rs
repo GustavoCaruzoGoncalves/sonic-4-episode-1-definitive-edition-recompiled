@@ -180,10 +180,11 @@ mod tests {
         let req = pipeline::PipelineRequest {
             input: pipeline::PipelineInput::Manual {
                 source_path: pkg,
-                rap_path: rap,
+                rap_path: Some(rap),
             },
             paths: paths.clone(),
             toolchain,
+            installed: Default::default(),
         };
         let handle = pipeline::start_preparation_async(req, logger);
         loop {
@@ -261,7 +262,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("real ZIP rejected: {e}"));
         assert!(inspection.is_ready_to_import());
         assert_eq!(inspection.pkg.title_id, "NPEB00153");
-        assert!(inspection.rap.candidate.filename.to_ascii_lowercase().ends_with(".rap"));
+        assert!(inspection.rap.unwrap().candidate.filename.to_ascii_lowercase().ends_with(".rap"));
     }
 
     /// Full ZIP import with the user's real archive. Skipped unless
@@ -288,6 +289,7 @@ mod tests {
             input: pipeline::PipelineInput::ZipArchive(inspection),
             paths: paths.clone(),
             toolchain,
+            installed: Default::default(),
         };
         let handle = pipeline::start_preparation_async(req, logger);
         loop {
@@ -307,6 +309,59 @@ mod tests {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = std::fs::remove_dir_all(&tmp_root);
+    }
+
+    /// A trial edition and the package that unlocks it, with the user's real archives. Skipped
+    /// unless SONIC4_TEST_TRIAL_ZIP and the runtime of that edition are set;
+    /// SONIC4_TEST_UNLOCK_ZIP adds the second half.
+    #[test]
+    fn test_real_trial_edition_when_provided() {
+        let Some(trial) = env_file("SONIC4_TEST_TRIAL_ZIP") else {
+            eprintln!("skipped: SONIC4_TEST_TRIAL_ZIP not set");
+            return;
+        };
+        let toolchain = paths::DiscoveredToolchain::discover_with_options(None, true);
+        let tmp_root = std::env::temp_dir().join("sonic4_launcher_trial_e2e_test");
+        let _ = std::fs::remove_dir_all(&tmp_root);
+        let paths = paths::AppPaths::new(tmp_root.clone());
+        let mut installed = std::collections::BTreeMap::new();
+        let run = |zip: &Path, installed: &std::collections::BTreeMap<String, catalog::InstalledGameRecord>| {
+            let inspection = game_format::zip_import::inspect_game_zip(zip).unwrap();
+            let handle = pipeline::start_preparation_async(
+                pipeline::PipelineRequest {
+                    input: pipeline::PipelineInput::ZipArchive(inspection),
+                    paths: paths.clone(),
+                    toolchain: toolchain.clone(),
+                    installed: installed.clone(),
+                },
+                logging::AppLogger::new(paths.launcher_logs_dir()),
+            );
+            loop {
+                let snap = handle.progress.lock().unwrap().clone();
+                if !snap.running {
+                    return snap.result.ok_or(snap.error);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        };
+        let unlock = env_file("SONIC4_TEST_UNLOCK_ZIP");
+        if let Some(unlock) = &unlock {
+            assert!(run(unlock, &installed).is_err(), "unlocked a game that is not installed");
+        }
+        let rec = run(&trial, &installed).unwrap();
+        let spec = rec.spec().unwrap();
+        assert!(spec.is_trial() && rec.is_locked_trial());
+        assert_eq!(rec.elf_sha256, spec.expected_elf_sha256);
+        installed.insert(rec.title_id.clone(), rec.clone());
+        if let Some(unlock) = &unlock {
+            let full = run(unlock, &installed).unwrap();
+            assert!(!full.is_locked_trial());
+            let edat = format!("dev_hdd0/home/00000001/exdata/{}.edat", spec.unlock_content_id.unwrap());
+            assert!(Path::new(&full.state_dir).join(edat).is_file());
+            // Importing the game again does not lose the licence.
+            assert!(!run(&trial, &installed).unwrap().is_locked_trial());
         }
         let _ = std::fs::remove_dir_all(&tmp_root);
     }
@@ -388,17 +443,26 @@ mod tests {
         );
         assert!(game_format::zip_import::inspect_game_zip(&z_multi_rap).is_err());
 
-        // 7. Wrong region (US)
-        let z_us = dir.join("us.zip");
-        write_test_zip(
-            &z_us,
-            &[
-                ("us.pkg", &us_pkg),
-                ("UP0177-NPUB30127_00-SONICDLTRIAL0000.rap", &valid_rap),
-            ],
-        );
-        let us_err = game_format::zip_import::inspect_game_zip(&z_us).unwrap_err();
-        assert!(us_err.contains("EU Retail"), "Unexpected error: {}", us_err);
+        // 7. The trial editions: alone, with the key that unlocks them, and the key by itself
+        let us_key = make_synthetic_pkg_header("UP0177-NPUB30127_00-SONICDLLICENSE00");
+        let us_rap = ("UP0177-NPUB30127_00-SONICDLLICENSE00.rap", &valid_rap[..]);
+        let us = |name: &str, entries: &[(&str, &[u8])]| {
+            let zip = dir.join(name);
+            write_test_zip(&zip, entries);
+            game_format::zip_import::inspect_game_zip(&zip)
+        };
+        let trial = us("us.zip", &[("us.pkg", &us_pkg)]).unwrap();
+        assert!(trial.is_ready_to_import() && trial.rap.is_none() && trial.unlock.is_none());
+        let full = us("us_full.zip", &[("us.pkg", &us_pkg), ("key.pkg", &us_key), us_rap]).unwrap();
+        assert_eq!(full.pkg.title_id, "NPUB30127");
+        assert!(!full.pkg.is_unlock() && full.unlock.is_some() && full.rap.is_some());
+        let key = us("us_key.zip", &[("key.pkg", &us_key), us_rap]).unwrap();
+        assert!(key.is_ready_to_import() && key.pkg.is_unlock());
+        assert!(us("us_key_no_rap.zip", &[("key.pkg", &us_key)]).is_err());
+
+        // An edition that is known but not supported yet
+        let asia = make_synthetic_pkg_header("HP0177-NPHB00187_00-SONICDLTRIAL0000");
+        assert!(us("asia.zip", &[("asia.pkg", &asia)]).unwrap_err().contains("NPUB30127"));
 
         // 8. Invalid / zero RAP
         let z_bad_rap = dir.join("bad_rap.zip");

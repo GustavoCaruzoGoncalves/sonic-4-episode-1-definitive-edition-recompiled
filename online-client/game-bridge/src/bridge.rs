@@ -122,7 +122,9 @@ impl Bridge {
         self.epoch.fetch_add(1, Ordering::SeqCst);
     }
     pub fn slots(&self, backups: &std::path::Path) -> Slots {
-        slots::of(&self.profile(), &self.profiles, &self.gamedata, backups)
+        // Set by whatever starts the game; the runtime names the save after the same edition.
+        let title = std::env::var("PS3_NATIVE_CONTENT_ID").unwrap_or_else(|_| "NPEB00153".into());
+        slots::of(&self.profile(), &self.profiles, &self.gamedata, backups, &title)
     }
 
     /// Tells the account what was earned here and learns what was earned elsewhere.

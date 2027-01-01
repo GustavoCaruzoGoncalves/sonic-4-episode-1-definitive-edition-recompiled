@@ -1,4 +1,4 @@
-use crate::catalog::{find_by_content_id, find_by_title_id, SupportedTitleSpec};
+use crate::catalog::{find_by_package, supported_editions, SupportedTitleSpec};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -32,6 +32,13 @@ pub struct ZipPkgSummary {
     pub supported_spec: Option<&'static SupportedTitleSpec>,
 }
 
+impl ZipPkgSummary {
+    /// Not the game: the package that unlocks an installed trial edition.
+    pub fn is_unlock(&self) -> bool {
+        self.supported_spec.is_some_and(|s| s.is_unlock_package(&self.content_id))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ZipRapSummary {
     pub candidate: ZipCandidateFile,
@@ -46,7 +53,10 @@ pub struct ZipInspectionResult {
     pub zip_size_bytes: u64,
     pub entry_count: usize,
     pub pkg: ZipPkgSummary,
-    pub rap: ZipRapSummary,
+    /// The package that unlocks `pkg`, when the ZIP has both.
+    pub unlock: Option<ZipPkgSummary>,
+    /// None for a trial edition alone: it opens without a licence.
+    pub rap: Option<ZipRapSummary>,
     pub total_required_extract_bytes: u64,
     pub extra_files_count: usize,
 }
@@ -55,7 +65,7 @@ impl ZipInspectionResult {
     pub fn is_ready_to_import(&self) -> bool {
         self.pkg.supported_spec.is_some()
             && self.pkg.is_retail_ps3
-            && self.rap.is_valid_structure
+            && self.rap.as_ref().is_none_or(|r| r.is_valid_structure)
     }
 }
 
@@ -199,7 +209,7 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
     }
 
     if pkg_candidates.is_empty() {
-        return Err(crate::i18n::t("zip.no_pkg"));
+        return Err(crate::i18n::tf("zip.no_pkg", &[("editions", &supported_editions())]));
     }
 
     // Inspect each PKG candidate header (first 0x80 bytes only — fast, no disk extraction)
@@ -240,8 +250,7 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
             .trim()
             .to_string();
         let title_id = extract_title_id_from_cid(&content_id);
-        let supported_spec =
-            find_by_content_id(&content_id).or_else(|| find_by_title_id(&title_id));
+        let supported_spec = find_by_package(&content_id);
 
         pkg_summaries.push(ZipPkgSummary {
             candidate: cand,
@@ -252,13 +261,25 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
         });
     }
 
+    // A trial edition and the package that unlocks it can come together.
+    let mut unlock = None;
+    if pkg_summaries.len() > 1 {
+        if let Some(at) = pkg_summaries.iter().position(|p| {
+            p.is_retail_ps3
+                && p.is_unlock()
+                && pkg_summaries.iter().any(|g| g.title_id == p.title_id && g.supported_spec.is_some() && !g.is_unlock())
+        }) {
+            unlock = Some(pkg_summaries.remove(at));
+        }
+    }
+
     // Resolve PKG selection (never pick arbitrarily if ambiguous)
     let selected_pkg = if pkg_summaries.len() == 1 {
         let only = pkg_summaries.remove(0);
         if only.supported_spec.is_none() {
             return Err(crate::i18n::tf(
                 "zip.unsupported",
-                &[("tid", &only.title_id), ("cid", &only.content_id)],
+                &[("tid", &only.title_id), ("cid", &only.content_id), ("editions", &supported_editions())],
             ));
         }
         if !only.is_retail_ps3 {
@@ -274,7 +295,7 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
             .filter(|p| p.supported_spec.is_some() && p.is_retail_ps3)
             .collect();
         if supported.is_empty() {
-            return Err(crate::i18n::t("zip.multi_pkg_none"));
+            return Err(crate::i18n::tf("zip.multi_pkg_none", &[("editions", &supported_editions())]));
         }
         if supported.len() > 1 {
             let names: Vec<String> = supported
@@ -286,6 +307,19 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
         supported.remove(0)
     };
 
+    let trial = selected_pkg.supported_spec.is_some_and(SupportedTitleSpec::is_trial);
+    if trial && unlock.is_none() && !selected_pkg.is_unlock() {
+        return Ok(ZipInspectionResult {
+            zip_path: zip_path.to_path_buf(),
+            zip_size_bytes,
+            entry_count,
+            total_required_extract_bytes: selected_pkg.candidate.size,
+            extra_files_count: file_entries.saturating_sub(1),
+            pkg: selected_pkg,
+            unlock: None,
+            rap: None,
+        });
+    }
     if rap_candidates.is_empty() {
         return Err(crate::i18n::tf(
             "zip.no_rap",
@@ -297,7 +331,7 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
                     selected_pkg
                         .supported_spec
                         .map(|s| s.expected_rap_filename)
-                        .unwrap_or("EP0177-NPEB00153_00-SONICDL000000000.rap"),
+                        .unwrap_or(".rap"),
                 ),
             ],
         ));
@@ -305,7 +339,7 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
 
     let expected_cid = selected_pkg
         .supported_spec
-        .map(|s| s.content_id)
+        .map(|s| s.licensed_content_id())
         .unwrap_or(&selected_pkg.content_id);
 
     // Inspect each RAP candidate in memory (NEVER log or store raw bytes)
@@ -349,7 +383,7 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
         } else if matches_exact {
             crate::i18n::t("zip.rap_ok_cid")
         } else if matches_tid {
-            crate::i18n::t("zip.rap_ok_tid")
+            crate::i18n::tf("zip.rap_ok_tid", &[("tid", &selected_pkg.title_id)])
         } else {
             crate::i18n::tf(
                 "zip.rap_name",
@@ -396,28 +430,38 @@ pub fn inspect_game_zip(zip_path: &Path) -> Result<ZipInspectionResult, String> 
     let total_required_extract_bytes = selected_pkg
         .candidate
         .size
+        .saturating_add(unlock.as_ref().map_or(0, |u| u.candidate.size))
         .saturating_add(selected_rap.candidate.size);
-    let extra_files_count = file_entries.saturating_sub(2);
+    let extra_files_count = file_entries.saturating_sub(2 + usize::from(unlock.is_some()));
 
     Ok(ZipInspectionResult {
         zip_path: zip_path.to_path_buf(),
         zip_size_bytes,
         entry_count,
         pkg: selected_pkg,
-        rap: selected_rap,
+        unlock,
+        rap: Some(selected_rap),
         total_required_extract_bytes,
         extra_files_count,
     })
 }
 
-/// Extracts ONLY the validated `.pkg` and `.rap` from the ZIP into a safe temporary directory,
+/// What [`extract_selected`] wrote.
+#[derive(Debug, Clone)]
+pub struct ExtractedFiles {
+    pub pkg: PathBuf,
+    pub unlock: Option<PathBuf>,
+    pub rap: Option<PathBuf>,
+}
+
+/// Extracts ONLY the validated packages and `.rap` from the ZIP into a safe temporary directory,
 /// with disk-space check, strict byte-limit enforcement, and cancellation support.
-pub fn extract_selected_pkg_and_rap<F>(
+pub fn extract_selected<F>(
     inspection: &ZipInspectionResult,
     temp_dir: &Path,
     cancel: &AtomicBool,
     mut on_progress: F,
-) -> Result<(PathBuf, PathBuf), String>
+) -> Result<ExtractedFiles, String>
 where
     F: FnMut(u64, u64, &str),
 {
@@ -465,9 +509,9 @@ where
     );
 
     // 1. Extract RAP first (16 bytes)
-    {
+    if let Some(rap) = &inspection.rap {
         let entry = archive
-            .by_index(inspection.rap.candidate.archive_index)
+            .by_index(rap.candidate.archive_index)
             .map_err(|e| crate::i18n::tf("zip.read_fail", &[("name", ".RAP"), ("err", &e.to_string())]))?;
         let mut rap_buf = Vec::with_capacity(16);
         entry
@@ -480,20 +524,21 @@ where
         fs::write(&out_rap, &rap_buf)
             .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
         written_total += 16;
-        on_progress(written_total, total, &inspection.rap.candidate.filename);
+        on_progress(written_total, total, &rap.candidate.filename);
     }
 
-    // 2. Stream-extract PKG with cancellation & byte-count guard
-    {
+    // 2. Stream-extract the packages with cancellation & byte-count guard
+    let out_unlock = inspection.unlock.as_ref().map(|u| (u, temp_dir.join("imported_unlock.pkg")));
+    for (package, out_pkg) in std::iter::once((&inspection.pkg, &out_pkg)).chain(out_unlock.iter().map(|(u, p)| (*u, p))) {
         let mut entry = archive
-            .by_index(inspection.pkg.candidate.archive_index)
+            .by_index(package.candidate.archive_index)
             .map_err(|e| crate::i18n::tf("zip.read_fail", &[("name", ".PKG"), ("err", &e.to_string())]))?;
         let mut out =
-            File::create(&out_pkg)
+            File::create(out_pkg)
                 .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
         let mut buf = vec![0u8; 256 * 1024];
         let mut pkg_written: u64 = 0;
-        let expected_pkg_size = inspection.pkg.candidate.size;
+        let expected_pkg_size = package.candidate.size;
 
         loop {
             if cancel.load(Ordering::Relaxed) {
@@ -518,12 +563,16 @@ where
             out.write_all(&buf[..n])
                 .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
             written_total = written_total.saturating_add(n as u64);
-            on_progress(written_total, total, &inspection.pkg.candidate.filename);
+            on_progress(written_total, total, &package.candidate.filename);
         }
         let _ = out.flush();
     }
 
-    Ok((out_pkg, out_rap))
+    Ok(ExtractedFiles {
+        pkg: out_pkg,
+        unlock: out_unlock.map(|(_, p)| p),
+        rap: inspection.rap.is_some().then_some(out_rap),
+    })
 }
 
 fn extract_title_id_from_cid(cid: &str) -> String {

@@ -520,6 +520,10 @@ void start(const std::string& path)
     int bad = luaL_loadbufferx(L, PRELUDE, sizeof PRELUDE - 1, "=sdk", "t");
     if (!bad) {
         luaL_newlib(L, own);
+#ifdef SONIC4_OTHER_REGION
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, "other_region");
+#endif
         step = "list";
         bad = luaL_loadbufferx(L, run.data(), run.size(), "=mods", "t") || lua_pcall(L, 0, 1, 0);
         if (!bad) bad = lua_pcall(L, 2, 1, 0);

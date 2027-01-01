@@ -189,19 +189,40 @@ impl AppPaths {
 }
 
 /// Locates the native game runtime.
+/// The runtime of another edition is beside the European one, with the title ID in its name:
+/// `Runtime/ps3-native-NPUB30127`, `Runtime/ps3-native-module-NPUB30127.exe`
+/// or `SONIC4_RUNTIME_EXE_NPUB30127`.
+///
 /// 1. `Runtime/ps3-native-module.exe` next to `Sonic4RecompLauncher.exe` (release package)
 /// 2. `SONIC4_RUNTIME_EXE` environment variable (development builds)
 #[derive(Debug, Clone, Default)]
 pub struct DiscoveredToolchain {
     pub promoted_runtime_exe: Option<PathBuf>,
+    /// The other editions (docs/REGIONS.md), each compiled from its own program.
+    pub editions: Vec<(&'static str, PathBuf)>,
     pub bundled_mode: bool,
 }
 
+fn other_editions() -> impl Iterator<Item = &'static str> {
+    let default = crate::catalog::default_title().title_id;
+    crate::catalog::SUPPORTED_TITLES.iter().map(|s| s.title_id).filter(move |t| *t != default)
+}
+
 impl DiscoveredToolchain {
+    /// The runtime compiled from the program of this edition. Another one would run it with
+    /// the wrong code, so there is no fallback.
+    pub fn runtime_for(&self, title_id: &str) -> Option<&PathBuf> {
+        if title_id == crate::catalog::default_title().title_id {
+            return self.promoted_runtime_exe.as_ref();
+        }
+        self.editions.iter().find(|(t, _)| *t == title_id).map(|(_, p)| p)
+    }
+
     pub fn discover() -> Self {
         #[cfg(any(target_os = "android", switch))]
         return Self {
             promoted_runtime_exe: crate::platform::host::runtime_library(),
+            editions: other_editions().filter_map(|t| Some((t, crate::platform::host::edition_library(t)?))).collect(),
             bundled_mode: true,
         };
         #[cfg(not(any(target_os = "android", switch)))]
@@ -225,6 +246,20 @@ impl DiscoveredToolchain {
             let runtime_candidates = ["ps3-native"];
             #[cfg(any(switch, not(any(target_os = "windows", target_os = "linux"))))]
             let runtime_candidates = ["ps3-native"];
+            tc.editions = other_editions()
+                .filter_map(|title| {
+                    let found = ["Runtime", "runtime"]
+                        .iter()
+                        .flat_map(|d| {
+                            runtime_candidates.iter().map(move |n| {
+                                let (name, exe) = n.strip_suffix(".exe").map_or((*n, ""), |n| (n, ".exe"));
+                                dir.join(d).join(format!("{name}-{title}{exe}"))
+                            })
+                        })
+                        .find(|p| p.is_file())?;
+                    Some((title, found))
+                })
+                .collect();
             for rt_dir_name in ["Runtime", "runtime"] {
                 for rt_name in runtime_candidates {
                     let bundled_rt = dir.join(rt_dir_name).join(rt_name);
@@ -237,6 +272,13 @@ impl DiscoveredToolchain {
             }
         }
         if allow_env_override {
+            for title in other_editions() {
+                let given = std::env::var_os(format!("SONIC4_RUNTIME_EXE_{title}")).map(PathBuf::from);
+                if let Some(p) = given.filter(|p| p.is_file()) {
+                    tc.editions.retain(|(t, _)| *t != title);
+                    tc.editions.push((title, p));
+                }
+            }
             if let Some(p) = std::env::var_os("SONIC4_RUNTIME_EXE").map(PathBuf::from) {
                 if p.is_file() {
                     tc.promoted_runtime_exe = Some(p);

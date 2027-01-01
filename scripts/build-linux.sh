@@ -6,6 +6,7 @@
 #
 # Options:
 #   --elf PATH            Path to decrypted EU_Retail.ELF (runs PPU+SPU AOT generation if needed)
+#   --region ID           Another edition: NPUB30127 (US) or NPJB00035 (Japan); needs --elf of that edition
 #   --aot-dir DIR         Existing AOT directory containing ppu-gen/boot and spu/aot-all (default: build/linux-aot)
 #   --regen-aot           Force regenerating PPU/SPU AOT from --elf even if --aot-dir already exists
 #   --no-aot              Build only libps3recomp_runtime.a (no PPU/SPU AOT required; CI smoke mode)
@@ -24,7 +25,9 @@ PS3RECOMP_DIR="$NATIVE_DIR/external/ps3recomp"
 BOOT_SELECTION="$REPO_DIR/runtime/windows/sonic4/boot_selection.json"
 EXPECTED_HASHES="$REPO_DIR/runtime/windows/sonic4/expected_hashes.json"
 
-AOT_DIR="${AOT_DIR:-$REPO_DIR/build/linux-aot}"
+AOT_DIR="${AOT_DIR:-}"
+REGION=""
+REGION_MAP=""
 BUILD_DIR="${BUILD_DIR:-}"
 CONFIG="${CONFIG:-Release}"
 JOBS="${JOBS:-$(nproc)}"
@@ -34,12 +37,13 @@ NO_AOT=false
 WITH_LAUNCHER=false
 
 usage() {
-    sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \?//'
+    sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \?//'
 }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --elf)           ELF_PATH="$2"; shift 2 ;;
+        --region)        REGION="$2"; shift 2 ;;
         --aot-dir)       AOT_DIR="$2"; shift 2 ;;
         --regen-aot)     REGEN_AOT=true; shift ;;
         --no-aot)        NO_AOT=true; shift ;;
@@ -51,6 +55,15 @@ while [[ $# -gt 0 ]]; do
         *) echo "ERROR: Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
 done
+
+if [[ -n "$REGION" ]]; then
+    REGION_MAP="$REPO_DIR/runtime/regions/$REGION.json"
+    [[ -f "$REGION_MAP" ]] || { echo "ERROR: no address map for $REGION in runtime/regions" >&2; exit 1; }
+    [[ "$WITH_LAUNCHER" == false ]] || { echo "ERROR: --with-launcher goes with the EU build" >&2; exit 1; }
+    BUILD_DIR="${BUILD_DIR:-$REPO_DIR/build/linux-runtime-$REGION}"
+    EXPECTED_HASHES="$REGION_MAP"
+fi
+AOT_DIR="${AOT_DIR:-$REPO_DIR/build/linux-aot${REGION:+-$REGION}}"
 
 if [[ -z "$BUILD_DIR" ]]; then
     if [[ "$NO_AOT" == true ]]; then
@@ -91,7 +104,7 @@ if [[ "$NO_AOT" == false ]]; then
     if [[ "$NEED_AOT_GEN" == true ]]; then
         if [[ -z "$ELF_PATH" ]]; then
             DEFAULT_PREPARED_ELF="${XDG_DATA_HOME:-$HOME/.local/share}/Sonic4Recomp/Games/NPEB00153/Prepared/self/EU_Retail.ELF"
-            if [[ -f "$DEFAULT_PREPARED_ELF" ]]; then
+            if [[ -z "$REGION" && -f "$DEFAULT_PREPARED_ELF" ]]; then
                 ELF_PATH="$DEFAULT_PREPARED_ELF"
             else
                 echo "ERROR: AOT sources not found at $PPU_BOOT_DIR and no --elf provided." >&2
@@ -113,7 +126,7 @@ expected = json.loads(pathlib.Path(sys.argv[2]).read_text())["elf_sha256"].lower
 actual = hashlib.sha256(elf_path.read_bytes()).hexdigest().lower()
 if actual != expected:
     raise SystemExit(f"ERROR: ELF SHA-256 mismatch: {actual} != {expected}")
-print(f"   OK: EU Retail 1.00 ELF ({actual})")
+print(f"   OK: the executable this build is for ({actual})")
 PY
 
         echo ""
@@ -147,13 +160,20 @@ PY
         fi
         python3 "$PS3RECOMP_DIR/tools/ppu_lifter.py" "${LIFTER_ARGS[@]}"
 
-        PYTHONPATH="$NATIVE_DIR/src" python3 - "$PPU_GEN_DIR" "$BOOT_SELECTION" <<'PY'
+        if [[ -n "$REGION" ]]; then
+            python3 "$REPO_DIR/tools/regions/region_sources.py" --map "$REGION_MAP" --selection "$BOOT_SELECTION" \
+                --functions "$PPU_META_DIR/input.functions.json" --imports "$PPU_META_DIR/input.imports.json" \
+                --out "$PPU_META_DIR/boot_selection.json"
+            BOOT_SELECTION="$PPU_META_DIR/boot_selection.json"
+        fi
+        PYTHONPATH="$NATIVE_DIR/src" python3 - "$PPU_GEN_DIR" "$BOOT_SELECTION" "$REGION_MAP" <<'PY'
 import json, sys
 from ps3native.codegen import guard_sources
 from ps3native.boot_subset import select_boot
 guard_sources(sys.argv[1])
 sel = json.load(open(sys.argv[2], encoding="utf-8"))
-select_boot(sys.argv[1], sel["entry"], limit=len(sel["selected"]), seeds=sel["selected"], apply_sonic4_patches=True)
+select_boot(sys.argv[1], sel["entry"], limit=len(sel["selected"]), seeds=sel["selected"], apply_sonic4_patches=True,
+            region_map=sys.argv[3] or None)
 PY
 
         echo ""
@@ -169,7 +189,7 @@ PY
 
     echo ""
     echo "== Verifying Sonic 4 Post-Lift AOT Patches =="
-    python3 "$NATIVE_DIR/src/ps3native/sonic4_aot_patches.py" --apply "$PPU_BOOT_DIR"
+    python3 "$NATIVE_DIR/src/ps3native/sonic4_aot_patches.py" --apply "$PPU_BOOT_DIR" ${REGION_MAP:+--region-map "$REGION_MAP"}
     echo "   PPU AOT: $PPU_BOOT_DIR"
     echo "   SPU AOT: $SPU_AOT_DIR"
 fi
@@ -191,6 +211,7 @@ CMAKE_ARGS=(
     -DPS3RECOMP_FIBER_BACKEND=ucontext
     -DPS3RECOMP_BUILD_TESTS=OFF
     -DPS3RECOMP_VULKAN_INCLUDE_DIR=/usr/include
+    -DSONIC4_REGION_MAP="$REGION_MAP"
 )
 
 if [[ "$NO_AOT" == false ]]; then

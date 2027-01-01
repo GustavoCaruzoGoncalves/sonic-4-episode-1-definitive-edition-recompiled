@@ -88,7 +88,7 @@ impl RuntimeController {
             return Err(i18n::tf("launch.already_running", &[("name", "Sonic4Activity")]));
         }
         let files = &paths.data_root;
-        if toolchain.promoted_runtime_exe.is_none() {
+        if toolchain.runtime_for(&record.title_id).is_none() {
             return Err(i18n::tf("launch.runtime_missing", &[("path", "libmain.so")]));
         }
         if !Path::new(&record.elf_path).is_file() {

@@ -320,7 +320,7 @@ pub extern "C" fn nxl_launcher_main(_dev: c_int) -> c_int {
         if requests.start_game {
             sonic4_launcher::ui::stage_video::stop(&ctx);
             switch::keep_user(&paths.config_dir(), false);
-            match hand_over(switch::game_program(), c"play restart") {
+            match hand_over(switch::installed_program(), c"play restart") {
                 Ok(()) => break true,
                 Err(why) => {
                     app.launch_failed();

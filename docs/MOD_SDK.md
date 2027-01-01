@@ -87,6 +87,9 @@ missing, too old or in conflict; it does not turn anything off.
 A patch with an old value is applied only where that value is found, and reported otherwise. The address is the one in the PlayStation 3 program
 (`NPEB00153`, 01.00), in big endian. A patch of *code* (`0x10000` to `0x24B0D8`) does nothing, because the code was translated to the processor of each platform: use a hook.
 
+In the American and Japanese editions ([REGIONS.md](REGIONS.md)) that address holds something else. There, a patch without an old value is refused, and one with it is reported
+when the value is not found. The names in the table of functions work in every edition; an address written in a script does not. Files (textures, levels, sounds) are the same in all of them.
+
 ## Scripts
 
 Scripts are in Lua 5.4. One runs once when the game starts and says what it wants to be called for. Each mod has its own globals.

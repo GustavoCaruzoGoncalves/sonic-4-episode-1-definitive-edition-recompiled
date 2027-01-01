@@ -1,0 +1,111 @@
+# Editions of other regions
+
+The game was sold in several regions, and each one is a different program. This page says which ones
+work, what differs, how the project handles it and how to add another.
+
+## State
+
+| Edition | Title ID | What you need | State |
+|---|---|---|---|
+| Europe | `NPEB00153` | `.pkg` and `.rap` | The reference. Everything in this project was made and measured on it. |
+| United States | `NPUB30127` | the trial `.pkg` (free licence); for the full game, also the *Unlock Key* `.pkg` and its `.rap` | See [what was tested](#what-was-tested). |
+| Japan | `NPJB00035` | the `.pkg`, which is a trial | Only as a trial: no unlock key was available to test with. |
+| Asia | `NPHB00187` | – | **Not supported yet.** The launcher recognises it and says so. No complete copy was available. |
+
+The US and Japanese games were sold as a trial that a second, small package unlocks. Until that package
+is installed the game itself decides what a trial may play. The project never pretends that there is a licence:
+without the unlock key, the game is told that there is none.
+
+## What differs
+
+Compared from the packages themselves:
+
+- `data.cpk`, trophies, pictures and sounds are byte for byte the same in Europe, the US and Japan.
+- `PARAM.SFO`: other IDs, other parental levels, and a title in one more language (Italian) in the US and Japan.
+- `EBOOT.BIN`: another program. The US one shows the ESRB notice and the Japanese one its own legal notice.
+  About 49 stretches of code differ and the rest moved, so nearly every address after them is another one, and the
+  order of the variables in memory changes too.
+- The SPU program is the same, at another place of the file.
+- Licence: type 2 (needs a `.rap`) in Europe, type 3 (free) for the trials.
+
+## How it works
+
+The runtime is compiled from one exact program, and hooks, abilities, mods and the menu inside the game name
+functions by address. So **each edition has a runtime of its own**, and never starts with that of another.
+
+- The sources keep one address, the European one. `runtime/regions/<title ID>.json` pairs it with the address in the other
+  edition. It holds numbers only, nothing of the game.
+- `tools/regions/region_sources.py` makes a copy of `runtime/common` (and of `runtime/switch`) with the addresses changed, in the
+  build folder. **An address without a pair stops the build**, because a wrong one would write over something else in silence.
+- The European build does not use any of this: it compiles the sources as they are.
+- `toc` in the map is what register `r2` holds. It has its own entry because it points past the table it is for, at
+  unrelated data that moved by another distance.
+- The launcher knows the editions in `launcher/src/catalog.rs`, and `prep/src/catalog.rs` has the hash of each program.
+
+| | Runtime of another edition |
+|---|---|
+| Linux | `Runtime/ps3-native-<title ID>` |
+| Windows | `Runtime/ps3-native-module-<title ID>.exe` |
+| Android | `libmain_<title ID>.so` in the APK |
+| Nintendo Switch | `sonic4-game-<title ID>.nro` |
+
+On the computer several editions can be installed side by side; the launcher shows a choice when there are two. A phone or a
+Switch holds one at a time.
+
+### Limits
+
+- **Online**: the account has one progress and the rankings are those of the European edition. Other editions keep their saves on
+  the device and send nothing.
+- **Mods**: hooks and events by name work. A mod that changes the program's data by address (`[patches]`) must give the
+  old value; without it, it is refused in other editions. See [MOD_SDK.md](MOD_SDK.md).
+- **RecompLauncher** (the hosted one): its setup installs the European edition only.
+
+## Building
+
+You need the decrypted program of that edition (`sonic4-prep eboot`, see [KEYS.md](KEYS.md)).
+
+```bash
+scripts/build-linux.sh --region NPUB30127 --elf US.elf
+scripts/build-windows-runtime.sh --region NPUB30127 --elf US.elf
+python3 tools/regions/game_code.py --android --region NPUB30127 --elf US.elf --out build/android-aot-NPUB30127
+REGIONS="NPUB30127" scripts/build-android.sh
+NX_REGION=NPUB30127 NX_NATIVE=US.elf scripts/build-switch.sh
+```
+
+`REGIONS="NPUB30127 NPJB00035"` makes `package-linux.sh` and `package-windows.sh` include those runtimes; `package-switch.sh` takes
+every `sonic4-game-NP*.nro` in the card folder. The PowerShell build scripts make the European edition only.
+
+## Adding an edition
+
+1. Decrypt its program and list its functions (`ppu_loader.py` of `external/ps3recomp`, as `build-linux.sh` does; it leaves `input.functions.json` in `build/linux-aot-<title ID>/ppu`).
+2. Make the map:
+
+   ```bash
+   python3 tools/regions/make_region_map.py --eu EU.elf --eu-functions EU.functions.json \
+       --elf NEW.elf --functions NEW.functions.json --region ASIA --title-id NPHB00187 \
+       --out runtime/regions/NPHB00187.json
+   ```
+
+   Give both lists of functions: without them, functions that moved on their own are not found and the map comes out smaller.
+3. Add it to `prep/src/catalog.rs` (taking it out of `NOT_YET`) and `launcher/src/catalog.rs`.
+4. Build. Each address that stops the build has to be looked at in both programs and written in `by_hand`, with the reason.
+5. Run the checks below on it.
+
+## What was tested
+
+On 2026-12-31, on one computer. "Not run" means exactly that.
+
+| | Europe | United States | Japan |
+|---|---|---|---|
+| Import of the real packages by the launcher's own code | yes | yes: trial, then unlock key | yes: trial |
+| Linux: from the start to the first act | yes | yes, as trial and as full game | yes, as trial |
+| Linux: `play_tests.py` of the abilities, 71 checks | pass | pass | pass |
+| Linux: a mod with hooks, events, a callback and a call to a function of the game | pass | pass | pass |
+| Windows, under Wine 9 | starts, first screens | starts, first screens | starts, title screen |
+| Android | in the APK, not run | in the APK, not run | in the APK, not run |
+| Nintendo Switch | not built again for this | builds, not run | builds, not run |
+
+Also: the code generated for the European edition is the same as before this work, for the console's main processor byte for byte.
+
+Not tested: the windows of the launcher on a screen, long play, sound by ear, saves over several sessions and Beta Levels in the other
+editions, the Japanese full game, and anything of the Asian edition.

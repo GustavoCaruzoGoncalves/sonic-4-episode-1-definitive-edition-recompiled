@@ -83,40 +83,41 @@ target_sources(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ps3nat
 target_include_directories(ps3recomp_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/ps3native")
 
 # Aspect-ratio adaptation shared with Windows and Android.
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/ultrawide/Ultrawide.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../regions/Region.cmake")
+include("${SONIC4_COMMON_DIR}/ultrawide/Ultrawide.cmake")
 target_sources(ps3recomp_runtime PRIVATE ${SONIC4_ULTRAWIDE_CORE})
 target_include_directories(ps3recomp_runtime PUBLIC "${SONIC4_ULTRAWIDE_DIR}")
 sonic4_ultrawide_tests()
 # Performance overlay, likewise shared.
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/perf_overlay/PerfOverlay.cmake")
+include("${SONIC4_COMMON_DIR}/perf_overlay/PerfOverlay.cmake")
 sonic4_perf_overlay(ps3recomp_runtime)
 # Graphics options, likewise shared.
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/graphics_settings/GraphicsSettings.cmake")
+include("${SONIC4_COMMON_DIR}/graphics_settings/GraphicsSettings.cmake")
 sonic4_graphics_settings(ps3recomp_runtime)
 sonic4_graphics_settings_tests()
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/settings_menu/SettingsMenu.cmake")
+include("${SONIC4_COMMON_DIR}/settings_menu/SettingsMenu.cmake")
 sonic4_settings_menu(ps3recomp_runtime)
 sonic4_settings_menu_tests()
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/auto_graphics/AutoGraphics.cmake")
+include("${SONIC4_COMMON_DIR}/auto_graphics/AutoGraphics.cmake")
 sonic4_auto_graphics(ps3recomp_runtime)
 sonic4_auto_graphics_tests()
 # Motion controls, likewise shared.
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/motion/Motion.cmake")
+include("${SONIC4_COMMON_DIR}/motion/Motion.cmake")
 sonic4_motion(ps3recomp_runtime)
 sonic4_motion_tests()
 # Controller icons, likewise shared.
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/glyphs/Glyphs.cmake")
+include("${SONIC4_COMMON_DIR}/glyphs/Glyphs.cmake")
 sonic4_glyphs(ps3recomp_runtime)
 # Drop Dash, Peel Out and the Super Sonic music option (PC only).
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/abilities/Abilities.cmake")
+include("${SONIC4_COMMON_DIR}/abilities/Abilities.cmake")
 sonic4_abilities(ps3recomp_runtime)
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/beta_levels/BetaLevels.cmake")
+include("${SONIC4_COMMON_DIR}/beta_levels/BetaLevels.cmake")
 sonic4_beta_levels(ps3recomp_runtime)
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/mods/Mods.cmake")
+include("${SONIC4_COMMON_DIR}/mods/Mods.cmake")
 sonic4_mods(ps3recomp_runtime)
 sonic4_abilities_tests()
 # Results and rankings on the project's server, likewise shared.
-include("${CMAKE_CURRENT_SOURCE_DIR}/../../common/online/Online.cmake")
+include("${SONIC4_COMMON_DIR}/online/Online.cmake")
 sonic4_online(ps3recomp_runtime)
 sonic4_online_tests()
 sonic4_perf_overlay_tests()
@@ -137,6 +138,9 @@ set(LAUNCHER_GEN "${CMAKE_CURRENT_BINARY_DIR}/launcher_gen")
 file(MAKE_DIRECTORY "${LAUNCHER_GEN}")
 
 set(LAUNCHER_NIDS "${LAUNCHER_GEN}/ppu_hle_nids.cpp")
+# The table is made from the declarations in these headers: without them here, a call added to one
+# would stay out of an existing build, and the game would get CELL_OK for it.
+file(GLOB_RECURSE LAUNCHER_NID_HEADERS CONFIGURE_DEPENDS "${PS3RECOMP_DIR}/libs/*.h")
 add_custom_command(
     OUTPUT "${LAUNCHER_NIDS}"
     COMMAND "${Python3_EXECUTABLE}"
@@ -144,6 +148,7 @@ add_custom_command(
             --out "${LAUNCHER_NIDS}" --all
     DEPENDS "${PS3RECOMP_DIR}/tools/gen_hle_nids.py"
             "${PS3RECOMP_DIR}/tools/nid_database.py"
+            ${LAUNCHER_NID_HEADERS}
     COMMENT "Generating HLE NID table for launcher"
 )
 

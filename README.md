@@ -47,7 +47,7 @@ An unofficial, fan-made recompilation.</p>
 > [!IMPORTANT]
 > **Bring your own game.** This project contains no game files, no game assets and no PlayStation 3 keys. You need your own legal copy
 > of the EU edition (`NPEB00153`): the PSN `.pkg` and its `.rap` licence. The import asks for those two files only, together in
-> a ZIP or separately ([why](docs/KEYS.md)).
+> a ZIP or separately ([why](docs/KEYS.md)). The US and Japanese editions are being added: see [docs/REGIONS.md](docs/REGIONS.md).
 
 ## The zones
 
@@ -184,7 +184,7 @@ Full guides: [docs/INSTALL.md](docs/INSTALL.md), [docs/UPDATE.md](docs/UPDATE.md
 
 ## Known issues
 
-- Only the EU edition (`NPEB00153`) is supported.
+- The EU edition (`NPEB00153`) is the one that is fully supported. The US and Japanese ones are new and less tested, and the Asian one does not work yet: [docs/REGIONS.md](docs/REGIONS.md).
 - Mali graphics chips were not tested.
 - The translations to languages the original game did not have were not reviewed by native speakers.
 

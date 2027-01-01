@@ -43,7 +43,7 @@ impl RuntimeController {
         logger: &AppLogger,
     ) -> Result<u32, String> {
         let files = &paths.data_root;
-        if toolchain.promoted_runtime_exe.is_none() {
+        if toolchain.runtime_for(&record.title_id).is_none() {
             let path = switch::game_program().display().to_string();
             return Err(i18n::tf("launch.runtime_missing", &[("path", &path)]));
         }
