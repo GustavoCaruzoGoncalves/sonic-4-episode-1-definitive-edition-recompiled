@@ -27,6 +27,17 @@
 #include <time.h>
 #include "ps3emu/log_first.h"
 
+/* Kept preparations of draws (runtime/common/native_renderer) name targets, textures and
+ * pipelines: none is used after one of these is made or released. */
+static u32 nr_epoch;
+#define NR_CHANGES(backend) (nr_epoch++, (backend))
+#ifdef SONIC4_NATIVE_DRAW
+#include "nr_list.h"
+extern unsigned cellGcm_flip_request_count(void);
+static u32 nr_last; static u64 nr_material;
+static void nr_queue_run(u32, u32, u32, const u8*, u32);
+#endif
+
 /* Guest memory and the RSX offset resolvers, declared the way every backend
  * that reads guest data declares them (rsx_vertex_fetch.h). */
 extern u8* vm_base;
@@ -956,7 +967,7 @@ static u32 eng_surface_get(u32 location, u32 offset, u32 want_w, u32 want_h,
     u32 seed_row = 0;
     const void* seed = eng_surface_seed(location, offset, want_w, want_h,
                                         want_fmt, &seed_row);
-    const u32 handle = g.be->color_target_create(g.be->user, want_fmt,
+    const u32 handle = NR_CHANGES(g.be)->color_target_create(g.be->user, want_fmt,
                                                  want_w, want_h, seed, seed_row);
     if (!handle)
         return (!evicted && slot < g.n_surfaces && g.surfaces[slot].handle) ? slot : ENG_INVALID;
@@ -971,7 +982,7 @@ static u32 eng_surface_get(u32 location, u32 offset, u32 want_w, u32 want_h,
     }
     if (s->feedback) { g.be->texture_release(g.be->user, s->feedback); s->feedback = 0; }
     s->feedback_pass = 0;
-    if (s->handle) g.be->color_target_release(g.be->user, s->handle);
+    if (s->handle) NR_CHANGES(g.be)->color_target_release(g.be->user, s->handle);
     s->location = location; s->offset = offset;
     s->w = want_w; s->h = want_h; s->fmt = want_fmt; s->aa_grid = aa_grid;
     s->handle = handle;
@@ -1271,7 +1282,7 @@ static u32 eng_zdepth_get(u32 location, u32 offset, u32 rt_w, u32 rt_h)
         }
     }
 
-    const u32 handle = g.be->depth_target_create(g.be->user, want_w, want_h);
+    const u32 handle = NR_CHANGES(g.be)->depth_target_create(g.be->user, want_w, want_h);
     if (!handle)
         return (!evicted && slot < g.n_zdepths && g.zdepths[slot].handle) ? slot : ENG_INVALID;
 
@@ -1284,7 +1295,7 @@ static u32 eng_zdepth_get(u32 location, u32 offset, u32 rt_w, u32 rt_h)
                        slot < g.n_zdepths && z->handle != 0);
     }
     /* The old size's snapshot goes with it: it can never be valid again. */
-    if (z->handle) g.be->depth_target_release(g.be->user, z->handle);
+    if (z->handle) NR_CHANGES(g.be)->depth_target_release(g.be->user, z->handle);
     if (z->conv) g.be->texture_release(g.be->user, z->conv);
     if (z->snapshot) g.be->texture_release(g.be->user, z->snapshot);
     if (z->dbz_copy && g.be->texture_release) g.be->texture_release(g.be->user, z->dbz_copy);
@@ -1660,6 +1671,7 @@ static int eng_texture_shared(const eng_texture* e)
 static void eng_texture_let_go(u32 handle)
 {
     if (!handle) return;
+    nr_epoch++;
     for (u32 i = 0; i < g.n_textures; i++) if (g.textures[i].handle == handle) return;
     g.be->texture_release(g.be->user, handle);
 }
@@ -1827,6 +1839,7 @@ static u32 eng_texture_slot(u32 location, u32 offset, u32 fmt, u32 w, u32 h,
  * start inside [offset, offset + bytes): their bytes changed within this one. */
 static void eng_textures_touch(u32 location, u32 offset, u32 bytes)
 {
+    nr_epoch++;
     for (u32 i = 0; i < g.n_textures; i++) {
         eng_texture* e = &g.textures[i];
         if (e->location == location && e->offset >= offset && e->offset - offset < bytes) {
@@ -4258,6 +4271,10 @@ static void eng_vc_stats_tick(void)
     g.vc_stats_frame = g.frames;
 }
 
+#ifdef SONIC4_NATIVE_DRAW       /* runtime/common/native_renderer: nr_direct.inc has sink_end, which calls this one for what it does not take */
+#include "nr_direct.inc"
+#define sink_end sink_end_rsx
+#endif
 static void sink_end(void* user, const rsx_dispatch* r)
 {
 #ifdef RSX_DRAW_ENGINE_TEXTURE_DECODE_TEST
@@ -4494,6 +4511,9 @@ static void sink_end(void* user, const rsx_dispatch* r)
       if (s_dbz.unit) { alpha[4] = s_dbz.mn; alpha[5] = s_dbz.mx; alpha[6] = alpha[7] = 0.0f; } }
 
     pd_note(targets, n_targets, zslot, &rs, pipeline, tex_mask);
+#ifdef SONIC4_NATIVE_DRAW
+    if (nr_keep) nr_fill(nr_keep, &layout, &rs, &sf, pipeline, pipeline_is_fixed, tex_mask, vtex_mask, textures, samplers, targets, n_targets, zslot, xf, topology);
+#endif
 
     /* The depth attachment is cleared the first time it is bound, so a title
      * that never clears its shadow zeta still tests against something. */
@@ -4657,6 +4677,7 @@ static void sink_end(void* user, const rsx_dispatch* r)
         eng_zdepth_wrote(zslot, &sf);
     }
 }
+#undef sink_end
 
 static void sink_clear(void* user, const rsx_dispatch* r, u32 mask)
 {
@@ -5004,15 +5025,15 @@ void rsx_draw_engine_shutdown(void)
         eng_texture_let_go(handle);
     }
     for (u32 i = 0; i < g.n_pipelines; i++)
-        if (g.pipelines[i].handle) g.be->pipeline_release(g.be->user, g.pipelines[i].handle);
+        if (g.pipelines[i].handle) NR_CHANGES(g.be)->pipeline_release(g.be->user, g.pipelines[i].handle);
     for (u32 i = 0; i < g.n_surfaces; i++) {
         if (g.surfaces[i].feedback) g.be->texture_release(g.be->user, g.surfaces[i].feedback);
-        if (g.surfaces[i].handle) g.be->color_target_release(g.be->user, g.surfaces[i].handle);
+        if (g.surfaces[i].handle) NR_CHANGES(g.be)->color_target_release(g.be->user, g.surfaces[i].handle);
     }
     for (u32 i = 0; i < g.n_zdepths; i++) {
         if (g.zdepths[i].conv) g.be->texture_release(g.be->user, g.zdepths[i].conv);
         if (g.zdepths[i].dbz_copy) g.be->texture_release(g.be->user, g.zdepths[i].dbz_copy);
-        if (g.zdepths[i].handle) g.be->depth_target_release(g.be->user, g.zdepths[i].handle);
+        if (g.zdepths[i].handle) NR_CHANGES(g.be)->depth_target_release(g.be->user, g.zdepths[i].handle);
     }
     rsx_vc_destroy(g.vc);
     g.vc = NULL;
@@ -5169,8 +5190,14 @@ static void eng_run_other(u32 method, u32 arg)
     rsx_dispatch_method(&g.rsx, method, arg);
 }
 
+#ifdef SONIC4_NATIVE_DRAW
+#include "nr_play.inc"
+#endif
 void rsx_draw_engine_method_run(u32 subch, u32 method, u32 type, const u8* be_words, u32 count)
 {
+#ifdef SONIC4_NATIVE_DRAW
+    if (nr_on) nr_queue_run(subch, method, type, be_words, count);
+#endif
     if (!g.ready) return;
     if (!eng_prof_on() && type == 0 && rsx_draw_engine_runs() &&
         rsx_dispatch_run(&g.rsx, method, be_words, count, &s_const_blocks, eng_run_other))

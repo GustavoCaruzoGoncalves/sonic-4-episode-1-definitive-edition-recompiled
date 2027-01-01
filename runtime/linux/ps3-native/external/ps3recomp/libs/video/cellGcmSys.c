@@ -23,6 +23,10 @@
 #include "../../include/ps3emu/guest_call.h" /* g_ps3_guest_caller for direct handler dispatch */
 #include "../../include/ps3emu/guest_host_thread.h" /* the GCM interrupt thread's host stack */
 #include "../../include/ps3emu/ps3_ftrace.h"  /* PS3_FTRACE timeline */
+#ifdef SONIC4_NATIVE_DRAW        /* runtime/common/native_renderer */
+void nr_start(void);
+int nr_play(uint32_t method, uint32_t value);
+#endif
 
 /* Guest EA of the GCM context (begin/end/current/callback) the title writes its
  * command stream into; recorded by cellGcmSetupContext, drained by the RSX. */
@@ -612,6 +616,9 @@ static const int s_valid_pitch_count = sizeof(s_valid_pitches) / sizeof(s_valid_
 /* NID: 0xB2E761D4 */
 s32 cellGcmInit(u32 cmdSize, u32 ioSize, u32 ioAddress)
 {
+#ifdef SONIC4_NATIVE_DRAW
+    nr_start();
+#endif
     printf("[cellGcmSys] Init(cmdSize=0x%X, ioSize=0x%X, ioAddr=0x%08X)\n",
            cmdSize, ioSize, ioAddress);
 
@@ -2902,6 +2909,12 @@ static void gcm_rsx_process_fifo_unlocked(void)
             u32 count  = (w >> 18) & 0x7FF;
             u32 method = w & 0x1FFCu;
             u32 subch  = (w >> 13) & 7;
+#ifdef SONIC4_NATIVE_DRAW
+            if (!subch && count == 1 && (method == 0x12Cu || method == 0x130u)) {   /* NR_M_PLAY, NR_M_COVER */
+                const u32 nea = gcm_io2ea(s_fifo_getoff + 4);
+                if (nea && nr_play(method, vm_read32(nea))) { s_fifo_getoff += 8; continue; }
+            }
+#endif
             /* TCONST_FIFO=1: how the title actually streams vertex constants.
              * NV4097_SET_TRANSFORM_CONSTANT is a 32-register window; if a block
              * arrives NON-INCREMENTING then every dword carries the same method
@@ -5185,3 +5198,8 @@ int cellGcm_syscall_zcull(u32 index, u64 packed_region, u64 packed_offset, u64 p
     if (rc != CELL_OK) return rc;
     return cellGcmBindZcull((u8)index);
 }
+
+#ifdef SONIC4_NATIVE_DRAW
+u32 nr_io_to_ea(u32 io) { return gcm_io2ea(io); }
+u32 nr_put(void) { return vm_read32(GCM_CONTROL_GUEST_ADDR); }
+#endif
