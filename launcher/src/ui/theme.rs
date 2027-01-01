@@ -146,6 +146,13 @@ pub fn logo(ui: &mut Ui, size: f32) -> egui::Response {
     response
 }
 
+/// The emblem of the next episode: the official logo and artwork of Episode II in the ring of ours.
+pub fn episode2(ui: &Ui, rect: Rect) {
+    if let Some(texture) = picture(ui, "episode2", include_bytes!("../../assets/branding/episode2.png")) {
+        ui.painter().image(texture.id(), rect, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+    }
+}
+
 /// Fills `rect` with a two-colour gradient, downwards or to the right.
 pub fn gradient(painter: &egui::Painter, rect: Rect, from: Color32, to: Color32, rightwards: bool) {
     let mut mesh = egui::Mesh::default();

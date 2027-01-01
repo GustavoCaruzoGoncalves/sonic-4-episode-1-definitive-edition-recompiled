@@ -25,6 +25,7 @@
   "home.preparing": "MODを準備中… {part}%",
   "home.play": "SONIC 4 をプレイ",
   "home.import": "ゲームをインポートして準備",
+  "home.episode2": "近日公開…",
   "home.stop": "ゲームを停止",
   "home.audio_fail": "AUDIO_KEY=FAIL — 閉じて開き直してください",
   "home.last_session": "前回のセッション (終了 {code})",

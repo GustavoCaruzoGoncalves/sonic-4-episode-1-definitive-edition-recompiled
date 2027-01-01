@@ -25,6 +25,7 @@
   "home.preparing": "Mods voorbereiden… {part}%",
   "home.play": "SONIC 4 SPELEN",
   "home.import": "Spel importeren en voorbereiden",
+  "home.episode2": "binnenkort...",
   "home.stop": "Spel stoppen",
   "home.audio_fail": "AUDIO_KEY=FAIL — Sluit en open opnieuw",
   "home.last_session": "LAATSTE SESSIE (afsluiting {code})",

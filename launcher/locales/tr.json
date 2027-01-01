@@ -25,6 +25,7 @@
   "home.preparing": "Modlar hazırlanıyor… %{part}",
   "home.play": "SONIC 4 OYNA",
   "home.import": "Oyunu içe aktar ve hazırla",
+  "home.episode2": "çok yakında...",
   "home.stop": "Oyunu durdur",
   "home.audio_fail": "AUDIO_KEY=FAIL — Kapatıp yeniden açın",
   "home.last_session": "SON OTURUM (çıkış {code})",

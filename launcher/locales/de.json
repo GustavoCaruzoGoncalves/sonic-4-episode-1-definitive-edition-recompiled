@@ -25,6 +25,7 @@
   "home.preparing": "Mods werden vorbereitet … {part} %",
   "home.play": "SONIC 4 SPIELEN",
   "home.import": "Spiel importieren und vorbereiten",
+  "home.episode2": "demnächst...",
   "home.stop": "Spiel beenden",
   "home.audio_fail": "AUDIO_KEY=FAIL — Schließen und neu öffnen",
   "home.last_session": "LETZTE SITZUNG (Exit {code})",

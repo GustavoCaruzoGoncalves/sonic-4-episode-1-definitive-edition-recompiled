@@ -25,6 +25,7 @@
   "home.preparing": "모드 준비 중… {part}%",
   "home.play": "SONIC 4 플레이",
   "home.import": "게임 가져오기 및 준비",
+  "home.episode2": "출시 예정...",
   "home.stop": "게임 중지",
   "home.audio_fail": "AUDIO_KEY=FAIL — 닫고 다시 여세요",
   "home.last_session": "마지막 세션 (종료 {code})",

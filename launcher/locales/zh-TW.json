@@ -25,6 +25,7 @@
   "home.preparing": "正在準備模組… {part}%",
   "home.play": "開始 SONIC 4",
   "home.import": "匯入並準備遊戲",
+  "home.episode2": "敬請期待……",
   "home.stop": "停止遊戲",
   "home.audio_fail": "AUDIO_KEY=FAIL — 請關閉後重新開啟",
   "home.last_session": "上次工作階段 (結束 {code})",

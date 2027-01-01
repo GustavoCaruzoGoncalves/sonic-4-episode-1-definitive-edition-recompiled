@@ -25,6 +25,7 @@
   "home.preparing": "Подготовка модов… {part}%",
   "home.play": "ИГРАТЬ В SONIC 4",
   "home.import": "Импорт и подготовка игры",
+  "home.episode2": "скоро...",
   "home.stop": "Остановить игру",
   "home.audio_fail": "AUDIO_KEY=FAIL — Закройте и откройте снова",
   "home.last_session": "ПОСЛЕДНЯЯ СЕССИЯ (код {code})",

@@ -173,11 +173,36 @@ fn update_line(app: &mut LauncherApp, ui: &mut Ui) {
     });
 }
 
+/// The logo, and beside it the episode that comes next. Never wider than `width`.
+fn logos(ui: &mut Ui, size: f32, width: f32) {
+    const NEXT: f32 = 0.62;
+    const GAP: f32 = 14.0;
+    let size = size.min((width - GAP) / (1.0 + NEXT));
+    let next = size * NEXT;
+    ui.allocate_ui_with_layout(Vec2::new(size + GAP + next, size), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        theme::logo(ui, size);
+        let text = t("home.episode2");
+        let mut font = FontId::new((next * 0.125).max(13.0), theme::display());
+        let line = |font: &FontId| ui.painter().layout_no_wrap(text.clone(), font.clone(), theme::RING_GOLD);
+        font.size *= (next / line(&font).size().x).min(1.0);
+        let line = line(&font);
+        let height = next + 6.0 + line.size().y;
+        let (rect, response) = ui.allocate_exact_size(Vec2::new(next, height), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, format!("Sonic 4: Episode II, {text}")));
+        theme::episode2(ui, Rect::from_min_size(rect.min, Vec2::splat(next)));
+        let at = egui::pos2(rect.center().x - line.size().x * 0.5, rect.bottom() - line.size().y);
+        ui.painter().galley_with_override_text_color(at + Vec2::splat(1.5), line.clone(), Color32::from_black_alpha(170));
+        ui.painter().galley(at, line, theme::RING_GOLD);
+    });
+}
+
 pub fn render_home(app: &mut LauncherApp, ui: &mut Ui) {
     if layout::is_compact(ui) {
         ui.spacing_mut().item_spacing.y = 12.0;
         ui.vertical_centered(|ui| {
-            theme::logo(ui, (ui.ctx().content_rect().height() * 0.27).clamp(130.0, 230.0));
+            let room = ui.available_width();
+            logos(ui, (ui.ctx().content_rect().height() * 0.27).clamp(130.0, 230.0), room);
             let width = ui.available_width().min(460.0);
             play_block(app, ui, width);
         });
@@ -198,7 +223,7 @@ pub fn render_home(app: &mut LauncherApp, ui: &mut Ui) {
             let logo = (height * 0.5).clamp(120.0, 320.0);
             let content = logo + 190.0;
             ui.add_space(((height - content) * 0.45).max(0.0));
-            theme::logo(ui, logo);
+            logos(ui, logo, main);
             play_block(app, ui, main.min(320.0));
         });
         ui.add_space(18.0);
