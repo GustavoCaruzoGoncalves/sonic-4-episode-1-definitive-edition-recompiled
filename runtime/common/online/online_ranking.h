@@ -23,9 +23,16 @@ int  online_result_of(const online_act_end* end, s4on_result* out);
 /* Stage, kind and form behind one of the game's 116 board numbers. 0: no such board. */
 int  online_board(uint32_t board, uint32_t super_flag, s4on_result* out);
 
+/* The game's Rankings screen sends the records of the save, whatever made them. Results that must
+ * stay out of the rankings are therefore written down, one per line, in a file beside the save. */
+void online_keep_out(const char* file, const s4on_result* r);
+int  online_kept_out(const char* file, const s4on_result* r);
+
 /* Installs the service when the launcher named a library and a server. */
 void online_ranking_install(void);
 void online_ranking_act_end(const online_act_end* end);
+/* An act that is not comparable: neither its result nor the record it leaves in the save is sent. */
+void online_ranking_act_unranked(const online_act_end* end);
 /* The stage on the screen as the rankings count it, or -1 (guest_hooks.cpp). Any thread. */
 int  online_stage_now(void);
 extern volatile int online_at_title;

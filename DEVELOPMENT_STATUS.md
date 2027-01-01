@@ -24,7 +24,7 @@ run as described here; nothing else is implied.
 | Quick menu during the game | yes | yes | yes | yes |
 | Motion controls of the Special Stage | controllers with sensors | controllers with sensors | phone or controller | Joy-Con, Pro Controller |
 | Leaderboards menu inside the game | yes | yes | yes | yes |
-| Drop Dash, Peel Out, Super Sonic music option | yes | yes | yes | yes |
+| Drop Dash, Peel Out, Super Sonic music and physics options | yes | yes | yes | yes |
 | *Recomp Options* inside the game | yes | yes | yes | yes |
 | Update from the launcher | yes | yes | yes | yes |
 

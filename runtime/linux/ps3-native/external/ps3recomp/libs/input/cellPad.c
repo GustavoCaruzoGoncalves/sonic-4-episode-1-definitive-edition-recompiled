@@ -1338,7 +1338,7 @@ skip_inject: ;
 #ifdef SONIC4_ABILITIES_LAB
     if (port_no == 0) {
         extern void sonic4_lab_pad(u16*);
-        u16 b = 0;
+        u16 b = (u16)((data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] & 0xFF) | data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] << 8);
         sonic4_lab_pad(&b);
         data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] = b & 0xFF;
         data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] = b >> 8;

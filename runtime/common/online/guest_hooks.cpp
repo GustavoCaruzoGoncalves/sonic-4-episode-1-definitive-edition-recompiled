@@ -13,6 +13,9 @@
 #ifdef SONIC4_ABILITIES
 #include "abilities.h"
 #endif
+#ifdef SONIC4_CLASSIC_PHYSICS
+#include "classic_physics.h"
+#endif
 
 #include <cstdlib>
 
@@ -79,11 +82,16 @@ SONIC4_UW_HOOK(000B3EB8)
 #endif
     online_adopt_achievements();
     original(ctx);
+    bool unranked = false;
 #ifdef SONIC4_BETA_LEVELS
-    if (sonic4_beta_act(end.stage_id)) return;      /* another map: not the act of the rankings */
+    unranked = unranked || sonic4_beta_act(end.stage_id);           /* another map: not the act of the rankings */
 #endif
     /* Mods with scripts, patches or other levels: not comparable. The launcher says so. */
-    static const bool changed = getenv("SONIC4_MODS_PLAY") != nullptr;
-    if (changed) return;
+    static const bool mods = getenv("SONIC4_MODS_PLAY") != nullptr;
+    unranked = unranked || mods;
+#ifdef SONIC4_CLASSIC_PHYSICS
+    unranked = unranked || sonic4_classic_physics_used();           /* other rules of movement: not comparable */
+#endif
+    if (unranked) { online_ranking_act_unranked(&end); return; }
     online_ranking_act_end(&end);
 }

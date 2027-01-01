@@ -64,6 +64,7 @@ const MANAGED: &[&str] = &[
     "SONIC4_PEEL_OUT",
     "SONIC4_RUN_STYLE",
     "SONIC4_SUPER_MUSIC",
+    "SONIC4_PHYSICS",
     "SONIC4_TROPHY_NOTIFY",
     "SONIC4_TROPHY_NOTIFY_MS",
     "SONIC4_TROPHY_SOUND",
@@ -407,10 +408,10 @@ mod tests {
     /// Off is a missing variable: the line of an earlier start may not stay.
     #[test]
     fn a_move_turned_off_leaves_the_file() {
-        let old = "SONIC4_DROP_DASH=jump\nSONIC4_PEEL_OUT=1\nSONIC4_RUN_STYLE=always\nSONIC4_SUPER_MUSIC=stage\n";
+        let old = "SONIC4_DROP_DASH=jump\nSONIC4_PEEL_OUT=1\nSONIC4_RUN_STYLE=always\nSONIC4_SUPER_MUSIC=stage\nSONIC4_PHYSICS=mania\n";
         let on = lines(old, |_, _| {});
         assert!(on.contains(&"SONIC4_DROP_DASH=square".to_string()) && on.contains(&"SONIC4_PEEL_OUT=1".to_string()) && on.contains(&"SONIC4_RUN_STYLE=top".to_string()), "{on:?}");
-        assert!(!on.iter().any(|l| l.contains("SUPER_MUSIC") || l.contains("jump") || l.contains("always")), "{on:?}");
+        assert!(!on.iter().any(|l| l.contains("SUPER_MUSIC") || l.contains("jump") || l.contains("always") || l.contains("PHYSICS")), "{on:?}");
         let mut input = InputConfig::default();
         input.gameplay = crate::gameplay::GameplayConfig::original();
         let off = lines_with(old, &input, |_, _| {});

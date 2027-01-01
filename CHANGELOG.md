@@ -18,6 +18,8 @@
 - **Run with Arms Back**, on every platform: at top speed Sonic throws his arms behind him, also after a Peel Out. In *Gameplay* and in the menu
   inside the game you can have it on every run, or never, for the original animation. Only the look changes; Super Sonic keeps his own
   animation. See [docs/NEW_SONIC_ABILITIES/RUN_ANIMATION.md](docs/NEW_SONIC_ABILITIES/RUN_ANIMATION.md).
+- **Classic physics**, off by default, in two choices. *Sonic Mania*: Sonic runs, rolls, jumps and falls exactly by its rules, slower on level ground than
+  in this game. *Adapted*: the same momentum at the speed of this game. With both he slides or falls off a wall when he is slow. Results with them are not sent to the online rankings. See [docs/CLASSIC_PHYSICS.md](docs/CLASSIC_PHYSICS.md).
 - **RecompLauncher**: a Mods tab, more settings (anti-aliasing, gameplay options), clear messages when the game cannot start, and reports of the
   game's trophies for Recomp Achievements. See [docs/RECOMPLAUNCHER.md](docs/RECOMPLAUNCHER.md).
 

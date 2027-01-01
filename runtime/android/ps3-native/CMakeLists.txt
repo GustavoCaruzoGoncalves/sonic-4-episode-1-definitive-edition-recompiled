@@ -87,12 +87,16 @@ sonic4_online(ps3recomp_runtime)
 # Drop Dash, Peel Out and the Super Sonic music, likewise shared.
 include("${SONIC4_COMMON_DIR}/abilities/Abilities.cmake")
 sonic4_abilities(ps3recomp_runtime)
+# Sonic Mania physics, likewise shared; the abilities call it.
+include("${SONIC4_COMMON_DIR}/classic_physics/ClassicPhysics.cmake")
+sonic4_classic_physics(ps3recomp_runtime)
 include("${SONIC4_COMMON_DIR}/beta_levels/BetaLevels.cmake")
 sonic4_beta_levels(ps3recomp_runtime)
 include("${SONIC4_COMMON_DIR}/mods/Mods.cmake")
 sonic4_mods(ps3recomp_runtime)
 if(NOT ANDROID)
     sonic4_abilities_tests()
+    sonic4_classic_physics_tests()
 endif()
 # Graphics options, likewise shared.
 include("${SONIC4_COMMON_DIR}/graphics_settings/GraphicsSettings.cmake")

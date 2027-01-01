@@ -352,6 +352,35 @@
       }
     },
     {
+      "id": "physics",
+      "label": "Physics",
+      "help": "How Sonic gains speed, rolls, jumps and falls. Results with changed physics are not sent to the online rankings.",
+      "group": "Gameplay",
+      "choices": [
+        {
+          "label": "Original Game",
+          "set": {
+            "global_input.gameplay/physics": "\"Original\""
+          }
+        },
+        {
+          "label": "Sonic Mania",
+          "set": {
+            "global_input.gameplay/physics": "\"Mania\""
+          }
+        },
+        {
+          "label": "Adapted",
+          "set": {
+            "global_input.gameplay/physics": "\"Adapted\""
+          }
+        }
+      ],
+      "defaults": {
+        "global_input.gameplay/physics": "\"Original\""
+      }
+    },
+    {
       "id": "supermusic",
       "label": "Super Sonic music",
       "help": "What plays while Sonic is Super Sonic.",

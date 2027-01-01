@@ -1,8 +1,8 @@
-//! What the player adds to the original game: Drop Dash, Peel Out, the run with the
-//! arms behind and the Super Sonic music.
+//! What the player changes in the original game: Drop Dash, Peel Out, the run with the
+//! arms behind, the Super Sonic music and the physics.
 //!
-//! The variables are read by `runtime/common/abilities/abilities.c`.
-//! See docs/NEW_SONIC_ABILITIES/CONTROL_MAPPING.md.
+//! The variables are read by `runtime/common/abilities/abilities.c` and `runtime/common/classic_physics/classic_physics.c`.
+//! See docs/NEW_SONIC_ABILITIES/CONTROL_MAPPING.md and docs/CLASSIC_PHYSICS.md.
 
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +43,30 @@ impl RunStyle {
     ];
 }
 
+/// How Sonic gains and loses speed, jumps and falls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Physics {
+    #[default]
+    Original,
+    /// The rules and the numbers of Sonic Mania.
+    Mania,
+    /// Its rules with numbers for the acts of this game.
+    Adapted,
+}
+
+impl Physics {
+    pub const ALL: [Self; 3] = [Self::Original, Self::Mania, Self::Adapted];
+
+    /// Names of games are the same in every language.
+    pub fn name(self) -> String {
+        match self {
+            Self::Original => "Sonic 4".into(),
+            Self::Mania => "Sonic Mania".into(),
+            Self::Adapted => crate::i18n::t("gameplay.physics_adapted"),
+        }
+    }
+}
+
 /// Ready-made choices. `Custom` is anything else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -58,6 +82,7 @@ pub struct GameplayConfig {
     pub peel_out: bool,
     pub run_style: RunStyle,
     pub super_sonic_music: SuperMusic,
+    pub physics: Physics,
     /// Two acts of the prototype instead of the final ones (`crate::beta_levels`). Not a part of the modes.
     pub beta_levels: bool,
 }
@@ -70,13 +95,14 @@ struct Saved {
     peel_out: bool,
     run_style: Option<RunStyle>,
     super_sonic_music: SuperMusic,
+    physics: Physics,
     beta_levels: bool,
 }
 
 impl Default for Saved {
     fn default() -> Self {
         let c = GameplayConfig::default();
-        Self { drop_dash: c.drop_dash, peel_out: c.peel_out, run_style: None, super_sonic_music: c.super_sonic_music, beta_levels: c.beta_levels }
+        Self { drop_dash: c.drop_dash, peel_out: c.peel_out, run_style: None, super_sonic_music: c.super_sonic_music, physics: c.physics, beta_levels: c.beta_levels }
     }
 }
 
@@ -89,6 +115,7 @@ impl From<Saved> for GameplayConfig {
             peel_out: s.peel_out,
             run_style: s.run_style.unwrap_or(before),
             super_sonic_music: s.super_sonic_music,
+            physics: s.physics,
             beta_levels: s.beta_levels,
         }
     }
@@ -101,6 +128,7 @@ impl Default for GameplayConfig {
             peel_out: true,
             run_style: RunStyle::BackAtTopSpeed,
             super_sonic_music: SuperMusic::SpecialTheme,
+            physics: Physics::Original,
             beta_levels: false,
         }
     }
@@ -117,6 +145,7 @@ impl GameplayConfig {
             peel_out: false,
             run_style: RunStyle::Original,
             super_sonic_music: SuperMusic::SpecialTheme,
+            physics: Physics::Original,
             beta_levels: false,
         }
     }
@@ -161,6 +190,11 @@ impl GameplayConfig {
         if self.super_sonic_music == SuperMusic::KeepStageMusic {
             list.push(("SONIC4_SUPER_MUSIC", "stage"));
         }
+        match self.physics {
+            Physics::Original => {}
+            Physics::Mania => list.push(("SONIC4_PHYSICS", "mania")),
+            Physics::Adapted => list.push(("SONIC4_PHYSICS", "adapted")),
+        }
         list
     }
 }
@@ -181,6 +215,9 @@ mod tests {
         assert_eq!(c.variables()[2], ("SONIC4_RUN_STYLE", "always"));
         c.drop_dash = DropDash::OnCross;
         assert_eq!(c.variables()[0], ("SONIC4_DROP_DASH", "jump"));
+        assert_eq!(c.physics, Physics::Original, "off until the player asks for it");
+        c.physics = Physics::Mania;
+        assert!(c.variables().contains(&("SONIC4_PHYSICS", "mania")));
     }
 
     #[test]
@@ -193,6 +230,8 @@ mod tests {
         assert_eq!(c.drop_dash, DropDash::OnCross);
         c.apply(Mode::Original);
         assert_eq!((c.mode(), c.variables().len()), (Mode::Original, 0));
+        c.physics = Physics::Mania;
+        assert_eq!(c.mode(), Mode::Custom);
         c.apply(Mode::NewFeatures);
         assert_eq!(c, GameplayConfig::default());
         assert!(!c.beta_levels, "off until the player asks for it");
@@ -209,6 +248,12 @@ mod tests {
         for (name, value) in [("SONIC4_DROP_DASH", "square"), ("SONIC4_DROP_DASH", "jump"), ("SONIC4_PEEL_OUT", "1"), ("SONIC4_RUN_STYLE", "top"), ("SONIC4_RUN_STYLE", "always"), ("SONIC4_SUPER_MUSIC", "stage")] {
             assert!(runtime.contains(&format!("\"{name}\"")) && runtime.contains(&format!("\"{value}\"")), "{name}={value}");
         }
+        let runtime = include_str!("../../runtime/common/classic_physics/classic_physics.c");
+        for physics in [Physics::Mania, Physics::Adapted] {
+            for (name, value) in (GameplayConfig { physics, ..GameplayConfig::original() }).variables() {
+                assert!(runtime.contains(&format!("getenv(\"{name}\")")) && runtime.contains(&format!("strcmp(v, \"{value}\")")), "{name}={value}");
+            }
+        }
     }
 
     #[test]
@@ -219,6 +264,7 @@ mod tests {
             peel_out: false,
             run_style: RunStyle::BackAlways,
             super_sonic_music: SuperMusic::KeepStageMusic,
+            physics: Physics::Mania,
             beta_levels: true,
         };
         let dir = std::env::temp_dir().join(format!("sonic4-gameplay-{}", std::process::id()));
