@@ -12,6 +12,7 @@
 
 use crate::updater::checksum::{hashes_equal, lookup_sums, parse_sha256sums, sha256_file};
 use crate::updater::install::ApplyResult;
+use sonic4_prep::util::{copy_blocks, in_blocks};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -71,7 +72,7 @@ fn unpack(package: &Path, updates: &Path, root: &str) -> Result<Vec<String>, Str
     }
     fs::create_dir_all(&staging).map_err(failed)?;
     let file = File::open(package).map_err(|e| crate::i18n::tf("archive.open_fail", &[("err", &e.to_string())]))?;
-    let mut archive = ZipArchive::new(file).map_err(|_| crate::i18n::t("archive.invalid"))?;
+    let mut archive = ZipArchive::new(in_blocks(file)).map_err(|_| crate::i18n::t("archive.invalid"))?;
     if archive.len() > MAX_FILES {
         return Err(crate::i18n::t("archive.too_many"));
     }
@@ -99,7 +100,7 @@ fn unpack(package: &Path, updates: &Path, root: &str) -> Result<Vec<String>, Str
         }
         let mut out = File::create(&to).map_err(failed)?;
         // The size in the ZIP's directory is a claim: count what really comes out.
-        total += io::copy(&mut (&mut entry).take(MAX_BYTES - total + 1), &mut out).map_err(failed)?;
+        total += copy_blocks(&mut (&mut entry).take(MAX_BYTES - total + 1), &mut out).map_err(failed)?;
         if total > MAX_BYTES {
             return Err(crate::i18n::t("archive.too_big"));
         }

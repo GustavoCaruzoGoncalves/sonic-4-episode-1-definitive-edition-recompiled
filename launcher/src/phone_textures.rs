@@ -6,6 +6,7 @@
 
 use crate::logging::{AppLogger, LogCategory};
 use sonic4_l10n::mobile;
+use sonic4_prep::util::{copy_blocks, in_blocks};
 use std::fs;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -131,7 +132,7 @@ fn extract(mut source: impl Read + Seek + Send, staging: &Path) -> Result<(), Im
         zip::result::ZipError::Io(e) => ImportError::Other(e.to_string()),
         e => ImportError::WrongFile(e.to_string()),
     };
-    let mut zip = zip::ZipArchive::new(source).map_err(wrong)?;
+    let mut zip = zip::ZipArchive::new(in_blocks(source)).map_err(wrong)?;
     let inside = |n: &str| n.starts_with("Payload/") && n.ends_with(&format!(".app/{PACKAGE}")) || n.to_ascii_lowercase().ends_with(".obb");
     let name = zip.file_names().find(|n| inside(n)).map(str::to_string);
     let android = |n: &str| n == "AndroidManifest.xml" || n.to_ascii_lowercase().ends_with(".apk");
@@ -142,7 +143,7 @@ fn extract(mut source: impl Read + Seek + Send, staging: &Path) -> Result<(), Im
     let scratch = staging.join("package.tmp");
     let at = |e: std::io::Error| format!("{}: {e}", scratch.display());
     let mut to = fs::File::create(&scratch).map_err(at)?;
-    let size = std::io::copy(&mut zip.by_name(&name).map_err(wrong)?.take(MOST_BYTES + 1), &mut to).map_err(at)?;
+    let size = copy_blocks(&mut zip.by_name(&name).map_err(wrong)?.take(MOST_BYTES + 1), &mut to).map_err(at)?;
     if size > MOST_BYTES {
         return Err(ImportError::WrongFile(format!("{PACKAGE} is too large")));
     }

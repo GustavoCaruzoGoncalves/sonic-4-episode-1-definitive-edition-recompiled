@@ -7,6 +7,7 @@
 use crate::logging::{AppLogger, LogCategory};
 use crate::phone_textures::{Archive, ImportError, Importer};
 use sonic4_l10n::{classic, mobile};
+use sonic4_prep::util::{copy_blocks, in_blocks};
 use std::fs;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -82,7 +83,7 @@ fn extract(mut source: impl Read + Seek + Send, staging: &Path) -> Result<(), Im
         zip::result::ZipError::Io(e) => ImportError::Other(e.to_string()),
         e => ImportError::WrongFile(e.to_string()),
     };
-    let mut zip = zip::ZipArchive::new(source).map_err(wrong)?;
+    let mut zip = zip::ZipArchive::new(in_blocks(source)).map_err(wrong)?;
     let names: Vec<String> = zip.file_names().map(str::to_string).collect();
     let find = |end: &str| names.iter().find(|n| n.replace('\\', "/").to_ascii_uppercase().ends_with(end));
     let mut why = ImportError::WrongFile("no model of Sonic".into());
@@ -102,7 +103,7 @@ fn extract(mut source: impl Read + Seek + Send, staging: &Path) -> Result<(), Im
         let scratch = staging.join("package.tmp");
         let at = |e: std::io::Error| format!("{}: {e}", scratch.display());
         let mut to = fs::File::create(&scratch).map_err(at)?;
-        let size = std::io::copy(&mut zip.by_name(name).map_err(wrong)?.take(MOST_ARCHIVE + 1), &mut to).map_err(at)?;
+        let size = copy_blocks(&mut zip.by_name(name).map_err(wrong)?.take(MOST_ARCHIVE + 1), &mut to).map_err(at)?;
         drop(to);
         let done = match size > MOST_ARCHIVE {
             true => Err(ImportError::WrongFile(format!("{name} is too large"))),

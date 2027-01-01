@@ -158,7 +158,7 @@ where
     R: Read + Seek,
     F: FnMut(u64, u64),
 {
-    let mut ar = ZipArchive::new(reader).map_err(|e| zerr(e.to_string()))?;
+    let mut ar = ZipArchive::new(crate::util::in_blocks(reader)).map_err(|e| zerr(e.to_string()))?;
     let mut rap_bytes = None;
     if let Some(rap) = &insp.rap {
         let mut e = ar.by_index(rap.index).map_err(|e| zerr(e.to_string()))?;
@@ -168,13 +168,13 @@ where
     }
     let mut e = ar.by_index(insp.pkg.index).map_err(|e| zerr(e.to_string()))?;
     let mut out = File::create(pkg_out).map_err(|e| PrepError::io("create temporary PKG", e))?;
-    let mut buf = vec![0u8; 1024 * 1024];
+    let mut buf = Vec::new();
     let mut written = 0u64;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(PrepError::new(ErrorKind::Cancelled, "import cancelled"));
         }
-        let n = e.read(&mut buf).map_err(|e| PrepError::io("decompress PKG", e))?;
+        let n = crate::util::next_block(&mut e, &mut buf).map_err(|e| PrepError::io("decompress PKG", e))?;
         if n == 0 {
             break;
         }
@@ -182,7 +182,7 @@ where
         if written > insp.pkg.size.saturating_add(1024) {
             return Err(zerr("the PKG stream is larger than its declared size"));
         }
-        out.write_all(&buf[..n]).map_err(|e| PrepError::io("write temporary PKG", e))?;
+        out.write_all(&buf).map_err(|e| PrepError::io("write temporary PKG", e))?;
         progress(written, insp.pkg.size);
     }
     out.flush().map_err(|e| PrepError::io("write temporary PKG", e))?;

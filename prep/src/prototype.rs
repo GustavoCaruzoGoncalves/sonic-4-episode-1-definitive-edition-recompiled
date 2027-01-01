@@ -142,7 +142,7 @@ pub fn open_archive<R: Read + Seek + Send + 'static>(mut source: R, scratch: &Pa
     if &magic == b"\x7fPKG" {
         return from_package(source);
     }
-    let mut zip = ZipArchive::new(source).map_err(|_| other("neither a package nor a ZIP"))?;
+    let mut zip = ZipArchive::new(crate::util::in_blocks(source)).map_err(|_| other("neither a package nor a ZIP"))?;
     let name = zip
         .file_names()
         .find(|n| n.to_ascii_lowercase().ends_with(".pkg") && !n.starts_with("__MACOSX"))
@@ -159,7 +159,7 @@ pub fn open_archive<R: Read + Seek + Send + 'static>(mut source: R, scratch: &Pa
         return Err(other("the package is too large"));
     }
     let mut out = File::create(scratch).map_err(io)?;
-    io::copy(&mut file, &mut out).map_err(io)?;
+    crate::util::copy_blocks(&mut file, &mut out).map_err(io)?;
     drop(out);
     from_package(File::open(scratch).map_err(io)?)
 }

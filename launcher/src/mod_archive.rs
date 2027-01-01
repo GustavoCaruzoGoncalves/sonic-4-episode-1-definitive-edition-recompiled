@@ -31,7 +31,7 @@ fn safe(name: &str) -> Option<String> {
 
 /// Stops an archive that says it is small and is not.
 struct Counted<'a> {
-    out: fs::File,
+    out: io::BufWriter<fs::File>,
     left: &'a mut u64,
 }
 
@@ -51,7 +51,7 @@ fn create<'a>(to: &PathBuf, left: &'a mut u64) -> Result<Counted<'a>, String> {
     if let Some(p) = to.parent() {
         fs::create_dir_all(p).map_err(at)?;
     }
-    Ok(Counted { out: fs::File::create(to).map_err(at)?, left })
+    Ok(Counted { out: io::BufWriter::with_capacity(256 * 1024, fs::File::create(to).map_err(at)?), left })
 }
 
 impl<R: Read + Seek> Archive<R> {
@@ -116,13 +116,14 @@ impl<R: Read + Seek> Archive<R> {
                 for (&i, path) in to {
                     let mut f = z.by_index(i).map_err(text)?;
                     let mut out = create(path, &mut left)?;
-                    io::copy(&mut f, &mut out).map_err(|e| format!("{}: {e}", path.display()))?;
+                    io::copy(&mut f, &mut out).and_then(|_| out.flush()).map_err(|e| format!("{}: {e}", path.display()))?;
                 }
             }
             Self::Rar(r) => {
                 for (&i, path) in to {
                     let mut out = create(path, &mut left)?;
                     r.extract(i, &mut out).map_err(|e| format!("{}: {e}", path.display()))?;
+                    out.flush().map_err(|e| format!("{}: {e}", path.display()))?;
                 }
             }
             Self::Seven(s) => {
@@ -132,7 +133,7 @@ impl<R: Read + Seek> Archive<R> {
                 let read = s.for_each_entries(|entry, data| {
                     if let (Some(path), false) = (by_name.get(&entry.name), entry.is_directory) {
                         let done = create(path, &mut left)
-                            .and_then(|mut out| io::copy(data, &mut out).map_err(|e| format!("{}: {e}", path.display())));
+                            .and_then(|mut out| io::copy(data, &mut out).and_then(|_| out.flush()).map_err(|e| format!("{}: {e}", path.display())));
                         if let Err(e) = done {
                             failed = Some(e);
                             return Err(io::Error::other("stopped").into());

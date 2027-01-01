@@ -1,4 +1,5 @@
 use crate::catalog::{find_by_package, supported_editions, SupportedTitleSpec};
+use sonic4_prep::util::{in_blocks, next_block};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -493,7 +494,7 @@ where
     let file = crate::platform::open_source(&inspection.zip_path)
         .map_err(|e| crate::i18n::tf("zip.open_fail", &[("err", &e.to_string())]))?;
     let mut archive =
-        ZipArchive::new(file).map_err(|e| crate::i18n::tf("zip.invalid", &[("err", &e.to_string())]))?;
+        ZipArchive::new(in_blocks(file)).map_err(|e| crate::i18n::tf("zip.invalid", &[("err", &e.to_string())]))?;
 
     let total = inspection.total_required_extract_bytes.max(1);
     let mut written_total: u64 = 0;
@@ -536,7 +537,7 @@ where
         let mut out =
             File::create(out_pkg)
                 .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
-        let mut buf = vec![0u8; 256 * 1024];
+        let mut buf = Vec::new();
         let mut pkg_written: u64 = 0;
         let expected_pkg_size = package.candidate.size;
 
@@ -546,8 +547,7 @@ where
                 let _ = fs::remove_dir_all(temp_dir);
                 return Err(crate::i18n::t("pipeline.cancelled_user"));
             }
-            let n = entry
-                .read(&mut buf)
+            let n = next_block(&mut entry, &mut buf)
                 .map_err(|e| crate::i18n::tf("zip.read_fail", &[("name", ".PKG"), ("err", &e.to_string())]))?;
             if n == 0 {
                 break;
@@ -560,7 +560,7 @@ where
                 let _ = fs::remove_dir_all(temp_dir);
                 return Err(crate::i18n::t("zip.bomb_stream"));
             }
-            out.write_all(&buf[..n])
+            out.write_all(&buf)
                 .map_err(|e| crate::i18n::tf("pipeline.error", &[("err", &e.to_string())]))?;
             written_total = written_total.saturating_add(n as u64);
             on_progress(written_total, total, &package.candidate.filename);

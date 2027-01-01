@@ -253,7 +253,7 @@ fn unpack(source: impl Read + Seek, file_name: &str, staging: &Path, inner: bool
             let part = staging.join(format!(".{i}.d"));
             let f = fs::File::open(path).map_err(|e| format!("{name}: {e}"))?;
             let name = if name.split('.').next().is_some_and(is_wii_id) { file_name } else { name };
-            match unpack(std::io::BufReader::new(f), name, &part, false) {
+            match unpack(sonic4_prep::util::in_blocks(f), name, &part, false) {
                 Ok(new) => {
                     for own in new {
                         let name = free_name(own.clone(), &made);
