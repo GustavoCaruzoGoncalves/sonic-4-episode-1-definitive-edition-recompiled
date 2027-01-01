@@ -35,6 +35,8 @@
   begins. And the frames followed a clock of their own that slid past the refresh of the screen, so that every 17 seconds several pictures in a row
   were shown twice or never; now they follow the screen. On Android the shader pipelines built while the game opens were also thrown away and built
   again at the first use; now they are kept. Pictures that the game loads many times are kept once, which also saves memory.
+- **Android: black picture with the sound playing**, on phones with a Mali-G615 and others whose driver keeps more than 8 pictures ready for the
+  screen. The game took no more than 8 and went on without a window; now it takes up to 64.
 - **Android: black picture after leaving the game and coming back**, with only the touch buttons left. The game gave up when the system had not
   given it a new window yet; now it tries again until it has one.
 - **The picture could freeze for good in heavy scenes**, such as the piston room of the last stage. When the graphics chip fell behind, the

@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { STAGING = 8, IMAGES = 8, IN_FLIGHT = 8 };   /* the renderers keep 3 command buffers in flight */
+enum { STAGING = 8, IMAGES = 64, IN_FLIGHT = 8 };   /* the renderers keep 3 command buffers in flight */
 
 #define DEVICE_FNS(X) \
     X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(BindImageMemory) \
