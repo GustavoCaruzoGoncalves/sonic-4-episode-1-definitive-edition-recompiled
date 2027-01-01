@@ -4865,7 +4865,9 @@ static void sink_end(void* user, const rsx_dispatch* r)
         eng_zdepth_wrote(zslot, &sf);
     }
 }
+#ifdef SONIC4_NATIVE_DRAW
 #undef sink_end
+#endif
 
 static void sink_clear(void* user, const rsx_dispatch* r, u32 mask)
 {

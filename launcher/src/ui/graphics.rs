@@ -476,7 +476,7 @@ fn pacing_rows(g: &mut GraphicsConfig, caps: &Capabilities, clear_cache: &mut bo
     changed |= switch(ui, g, Opt::GpuSync, "graphics.gpu_sync_hint", |g| &mut g.gpu_sync_strict);
     changed |= switch(ui, g, Opt::DrawBatching, "graphics.draw_batch_hint", |g| &mut g.draw_batching);
     changed |= switch(ui, g, Opt::FullBarrier, "graphics.full_barrier_hint", |g| &mut g.draw_batch_full_barrier);
-    changed |= native_meshes_row(ui, g);
+    changed |= !IS_SWITCH && native_meshes_row(ui, g);    // built without it: runtime/switch/patch_sources.py
     changed |= switch(ui, g, Opt::DirectPresent, "graphics.direct_present_hint", |g| &mut g.direct_present);
     changed |= switch(ui, g, Opt::GuestShaders, "graphics.guest_shaders_hint", |g| &mut g.guest_shader_programs);
     changed |= switch(ui, g, Opt::FpsLog, "", |g| &mut g.fps_logging);

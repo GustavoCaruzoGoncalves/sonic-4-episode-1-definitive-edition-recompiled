@@ -1678,6 +1678,16 @@ skip_inject: ;
                 data->button[pm[k].off] = 255;
     }
 
+#ifdef SONIC4_ABILITIES_LAB
+    if (port_no == 0) {
+        extern void sonic4_lab_pad(u16*);
+        u16 b = (u16)((data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] & 0xFF) | data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] << 8);
+        sonic4_lab_pad(&b);
+        data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] = b & 0xFF;
+        data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] = b >> 8;
+    }
+#endif
+
 #ifdef SONIC4_MODS
     if (port_no == 0) {                                     /* scripts of mods press and hold back buttons */
         extern void sonic4_script_pad(u16*);

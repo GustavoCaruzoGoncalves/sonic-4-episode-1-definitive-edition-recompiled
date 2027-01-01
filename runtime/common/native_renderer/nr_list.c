@@ -3,7 +3,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-#include <pthread.h>
 // Addresses of the European edition, written in full so that tools/regions can change them.
 #define A_CONTEXT 0x00460418u     // pointer to the libgcm context
 #define A_SAMPLERS 0x0032ADA4u    // pointers that the functions take from the table of r2
@@ -33,15 +32,24 @@ static void copy(uint32_t a, uint32_t n)
     w += n;
 }
 
+uint64_t nr_cpu_ns(void)
+{
+#ifdef _WIN32
+    return 0;
+#else
+    struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec;
+#endif
+}
+
 int nr_list_active(void)
 {
-    static int native; static uint32_t frame = ~0u; static pthread_t me; static int have;
+    static int native; static uint32_t frame = ~0u; static _Thread_local char here; static char* me;
     const uint32_t f = cellGcm_flip_request_count();
-    if (!have) { have = 1; me = pthread_self(); } else if (!pthread_equal(me, pthread_self())) { nr_ls.foreign++; return 0; }
+    if (!me) me = &here; else if (me != &here) { nr_ls.foreign++; return 0; }
     if (f != frame) {                                    // a frame is one way or the other from its first hooked call
         static int A = -1, B, swap; if (A < 0) { const char* e = getenv("NR_B"); B = e ? atoi(e) : 1 << 30; e = getenv("NR_SWAP"); swap = e && *e == '1'; e = getenv("NR_A"); A = e ? atoi(e) : 0; }
-        static struct timespec was; struct timespec c; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &c);
-        if (frame != ~0u && f == frame + 1 && (int)frame >= A && (int)frame < B) { nr_ls.cpu[native] += (uint64_t)(c.tv_sec - was.tv_sec) * 1000000000ull + c.tv_nsec - was.tv_nsec; nr_ls.frames[native]++; }
+        static uint64_t was; const uint64_t c = nr_on == 7 ? 0 : nr_cpu_ns();
+        if (frame != ~0u && f == frame + 1 && (int)frame >= A && (int)frame < B) { nr_ls.cpu[native] += c - was; nr_ls.frames[native]++; }
         was = c; frame = f; native = nr_on < 9 || nr_on == 11 || ((f >> 3 ^ swap) & 1);
     }
     return native && nr_on != 10;                        // 10: control, both groups untouched

@@ -26,7 +26,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#ifdef _WIN32
+#include <process.h>
+static void setenv(const char* name, const char* value, int) { _putenv_s(name, value); }
+static void unsetenv(const char* name) { _putenv_s(name, ""); }
+#else
 #include <unistd.h>
+#endif
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif

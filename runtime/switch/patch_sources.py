@@ -304,8 +304,23 @@ SCHEDULER = [
 SWAP_REPEAT = [("static void vk_swap_images(u32 s, u32 d)\n{\n", "extern int nx_views_moved;\nstatic void vk_swap_images(u32 s, u32 d)\n{\n    __atomic_store_n(&nx_views_moved, 1, __ATOMIC_RELAXED);\n")]
 REPEAT_SWAP = [("static int eng_same_regs(void)\n{\n", "int nx_views_moved;      /* set by the backend's copy swap */\nstatic int eng_same_regs(void)\n{\n    if (__atomic_load_n(&nx_views_moved, __ATOMIC_RELAXED)) { __atomic_store_n(&nx_views_moved, 0, __ATOMIC_RELAXED); return 2; }\n")]
 
+def without_native_draw(text):
+    """The engine as it is without SONIC4_NATIVE_DRAW (runtime/common/native_renderer). The Switch has its own
+    way around the same functions of the game (skip_repeats.py), and the patches below are made for that text."""
+    out, state = [], None       # None: outside; True: lines stay; False: lines go
+    for line in text.splitlines(keepends=True):
+        if state is None:
+            if line.startswith("#ifdef SONIC4_NATIVE_DRAW"): state = False
+            else: out.append(line)
+        elif line.startswith("#else"): state = True
+        elif line.startswith("#endif"): state = None
+        elif line.startswith("#if"): raise AssertionError("a condition inside SONIC4_NATIVE_DRAW")
+        elif state: out.append(line)
+    return "".join(out).replace("NR_CHANGES(g.be)", "g.be")
+
+
 def patched(source, changes, folder):
-    text = Path(source).read_text()
+    text = without_native_draw(Path(source).read_text())
     for old, new in changes:
         if changes is FRAGMENT and "(float4)" in old and old not in text: continue      # corrected in the Android tree since 1.0.0
         if new.startswith("ALL:"):

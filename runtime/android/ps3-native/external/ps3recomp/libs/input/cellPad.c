@@ -1369,6 +1369,14 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
         }
     }
 #endif
+#ifdef SONIC4_ABILITIES_LAB
+    if (port_no == 0) {
+        extern void sonic4_lab_pad(u16*);
+        u16 b = (u16)digital;
+        sonic4_lab_pad(&b);
+        digital = b; fresh = 1;
+    }
+#endif
     PadGiven give = { digital, lx, ly, rx, ry, 1, { 0 } };
     motion_pad_words(port_no, give.motion);
     const PadGiven* had = &s_given[port_no];

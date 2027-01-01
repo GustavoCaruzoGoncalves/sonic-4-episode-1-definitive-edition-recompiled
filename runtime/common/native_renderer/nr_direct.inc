@@ -3,7 +3,6 @@
 // state skip the preparation: programs, pipeline key, textures, samplers, render state, targets. Nothing is assumed about
 // the state: its identity comes from the list's player (nr_material). In each new frame nr_renew checks what can change behind an
 // equal state: target slots, texture contents and the bytes of both programs.
-#include <time.h>
 #include "nr_list.h"
 static void sink_end_rsx(void* user, const rsx_dispatch* r);
 #define NR_BLOCKS 4096u
@@ -185,10 +184,10 @@ static u32 nr_pf[2]; static int nr_hash_ok; static u64 nr_lc[8]; static u32 nr_s
 static void nr_list_report(void)
 {
     const char* p = getenv("NR_DIRECT_OUT"); FILE* f = p ? fopen(p, "w") : NULL; if (!f) return;
-    for (int i = 0; i < 2; i++) if (nr_cpu_n[i]) fprintf(f, "%s frames %lu rsx_thread_ms %.4f game_thread_ms %.4f\n", i ? "native" : "original", nr_cpu_n[i], nr_cpu[i] / 1e6 / nr_cpu_n[i], nr_ls.frames[i] ? nr_ls.cpu[i] / 1e6 / nr_ls.frames[i] : 0.0);
-    fprintf(f, "calls %lu kept_original %lu markers %lu joined %lu list_words %lu foreign_thread %lu\n", nr_ls.calls, nr_ls.kept_original, nr_ls.markers, nr_ls.joined, nr_ls.words, nr_ls.foreign);
-    fprintf(f, "played ops %lu draws %lu unmapped %lu\nchecked calls %lu registers %lu constants %lu program %lu draw_or_pixel %lu\nmemory checked %lu wrong %lu unexpected %lu\n", nr_lc[4], nr_lc[7], nr_lc[5], nr_lc[0], nr_lc[1], nr_lc[2], nr_lc[3], nr_lc[6], nr_ls.fx, nr_ls.fx_bad, nr_ls.stray);
-    fprintf(f, "draws %lu direct %lu first_in_frame %lu vertices_not_cached %lu other %lu\nvulkan calls checked %lu wrong %lu\n", nr_n[NRD_DRAWS], nr_n[NRD_DIRECT], nr_n[NRD_FIRST], nr_n[NRD_NOVERT], nr_n[NRD_OTHER], nr_n[NRD_CHECKED], nr_n[NRD_WRONG]);
+    for (int i = 0; i < 2; i++) if (nr_cpu_n[i]) fprintf(f, "%s frames %" PRIu64 " rsx_thread_ms %.4f game_thread_ms %.4f\n", i ? "native" : "original", nr_cpu_n[i], nr_cpu[i] / 1e6 / nr_cpu_n[i], nr_ls.frames[i] ? nr_ls.cpu[i] / 1e6 / nr_ls.frames[i] : 0.0);
+    fprintf(f, "calls %" PRIu64 " kept_original %" PRIu64 " markers %" PRIu64 " joined %" PRIu64 " list_words %" PRIu64 " foreign_thread %" PRIu64 "\n", nr_ls.calls, nr_ls.kept_original, nr_ls.markers, nr_ls.joined, nr_ls.words, nr_ls.foreign);
+    fprintf(f, "played ops %" PRIu64 " draws %" PRIu64 " unmapped %" PRIu64 "\nchecked calls %" PRIu64 " registers %" PRIu64 " constants %" PRIu64 " program %" PRIu64 " draw_or_pixel %" PRIu64 "\nmemory checked %" PRIu64 " wrong %" PRIu64 " unexpected %" PRIu64 "\n", nr_lc[4], nr_lc[7], nr_lc[5], nr_lc[0], nr_lc[1], nr_lc[2], nr_lc[3], nr_lc[6], nr_ls.fx, nr_ls.fx_bad, nr_ls.stray);
+    fprintf(f, "draws %" PRIu64 " direct %" PRIu64 " first_in_frame %" PRIu64 " vertices_not_cached %" PRIu64 " other %" PRIu64 "\nvulkan calls checked %" PRIu64 " wrong %" PRIu64 "\n", nr_n[NRD_DRAWS], nr_n[NRD_DIRECT], nr_n[NRD_FIRST], nr_n[NRD_NOVERT], nr_n[NRD_OTHER], nr_n[NRD_CHECKED], nr_n[NRD_WRONG]);
     if (nr_on == 8) { extern void nr_list_stray(FILE*); nr_list_stray(f); }
     fclose(f);
 }
@@ -197,8 +196,8 @@ static void nr_list_sink(void* user, const rsx_dispatch* r)
     static u32 A, B, frame = ~0u, said; static int st; if (!st) { st = 1; const char* e = getenv("NR_A"); A = e ? atoi(e) : 0; e = getenv("NR_B"); B = e ? atoi(e) : ~0u; }
     const u32 now = cellGcm_flip_request_count(); const int in = now >= A && now < B;
     if (g.frames != frame) {
-        static struct timespec was; struct timespec c; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &c); const int had = nr_on == 10 ? (int)(frame >> 3 & 1) : nr_pf[frame & 1] == frame + 1;
-        if (in && frame != ~0u && g.frames == frame + 1) { nr_cpu[had] += (u64)(c.tv_sec - was.tv_sec) * 1000000000ull + c.tv_nsec - was.tv_nsec; nr_cpu_n[had]++; }
+        static u64 was; const u64 c = nr_on == 7 ? 0 : nr_cpu_ns(); const int had = nr_on == 10 ? (int)(frame >> 3 & 1) : nr_pf[frame & 1] == frame + 1;
+        if (in && frame != ~0u && g.frames == frame + 1) { nr_cpu[had] += c - was; nr_cpu_n[had]++; }
         if (!had && nr_pf[g.frames & 1] != g.frames + 1) nr_hash_ok = 0;         // frames without the list: nobody followed the state
         was = c; frame = g.frames;
     }

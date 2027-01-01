@@ -2,6 +2,7 @@
 // queue only carries a two-word marker saying how far the list may be played, so the order with everything else is kept.
 #pragma once
 #include <stdint.h>
+#include <inttypes.h>
 #include <string.h>
 #ifdef __cplusplus
 extern "C" {
@@ -30,6 +31,7 @@ extern nr_list_stats nr_ls;
 // 7 native, 8 check (everything still written), 9 groups of eight frames native and groups with nothing hooked, 10 control: nothing hooked,
 // 11 native, and every Vulkan call compared with what the RSX path does for the same state
 int nr_list_active(void);
+uint64_t nr_cpu_ns(void);          // of this thread, for the tests; 0 on Windows
 enum { NL_MATRIX, NL_VECTORS, NL_VP, NL_FP, NL_FPADDR, NL_PIXEL, NL_TEXTURE, NL_SAMPLER, NL_ARRAYS, NL_STATE, NL_OBJECT, NL_DRAW, NL_VECTORS1 };
 // 1: done, the original must not run. 0: the original has to run.
 int nr_list_take(int what, uint32_t r3, uint32_t r4, uint32_t r5, uint32_t r6, uint32_t r7);
