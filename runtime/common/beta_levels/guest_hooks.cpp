@@ -9,6 +9,8 @@
  *    two passes see the first act of the same zone.
  *  - the scenery behind Lost Labyrinth is skipped on the stretches of each retail
  *    act where walls hide it. They mean nothing on another map: always draw it.
+ *  - each act loads only the objects its retail map places. The prototype's Casino
+ *    Street act has no cards, but it has stoppers and slots, as the third act does.
  */
 #include "ppu_recomp.h"
 #include "beta_levels.h"
@@ -47,7 +49,20 @@ void as_first_act(ppu_context* ctx, guest_fn original)
  * adds the prototype's maps to the archive as G_BETA2/MAP and G_BETA3/MAP, beside
  * the retail G_ZONE2/MAP and G_ZONE3/MAP that the other acts keep using. */
 constexpr uint32_t ACT_FILES = 0x00300470;          /* {list, count} per act */
+constexpr uint32_t ACT_OBJECTS = 0x00300658;        /* {list, count} per act: the archives of its objects */
+constexpr uint32_t FREE_MODELS = 0x00305CFC, MAKE_MODELS = 0x00305D74;  /* a function per act */
 constexpr uint32_t GUEST_NAMES = 0x5A010000, GUEST_NAMES_SIZE = 0x1000;
+
+/* The object lists of the third act in place of the retail second act's. With the
+ * latter, placing event 141, 142 or 172 reads a model that was never made. */
+static void use_prototype_objects()
+{
+    constexpr uint32_t act = SONIC4_BETA_CASINO, like = act + 1;
+    vm_write32(ACT_OBJECTS + 8 * act, vm_read32(ACT_OBJECTS + 8 * like));
+    vm_write32(ACT_OBJECTS + 8 * act + 4, vm_read32(ACT_OBJECTS + 8 * like + 4));
+    vm_write32(FREE_MODELS + 4 * act, vm_read32(FREE_MODELS + 4 * like));
+    vm_write32(MAKE_MODELS + 4 * act, vm_read32(MAKE_MODELS + 4 * like));
+}
 
 static void use_prototype_maps()
 {
@@ -59,6 +74,7 @@ static void use_prototype_maps()
         sonic4_beta_unavailable();
         return;
     }
+    use_prototype_objects();
     uint32_t to = GUEST_NAMES, changed = 0;
     constexpr uint32_t acts[] = { SONIC4_BETA_CASINO, SONIC4_BETA_LABYRINTH };
     for (const uint32_t act : acts) {

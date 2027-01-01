@@ -2,6 +2,12 @@
  * word: every command must be executed, and the title must not wait for the 2 s
  * of a stalled walker. put == begin then looks like an empty ring.
  *
+ * And a flip near the end of the ring, which sends the title back to its start
+ * while the walker is still in the middle: what the title writes next must not
+ * reach the commands that were not read yet.
+ *
+ * And a walker busy for more than 2 s with one command: the title waits for it.
+ *
  * gcc -std=gnu17 -I include -I libs/video libs/video/tests/test_gcm_ring_full.c
  *   -ffunction-sections -fdata-sections -Wl,--gc-sections -pthread
  *   -o /tmp/test_gcm_ring_full
@@ -33,7 +39,8 @@ void rsx_raise_user_cmd(uint32_t arg) { (void)arg; }
 void ppu_dump_bctrl_ring(uint32_t n, const char* why) { (void)n; (void)why; }
 void ppu_dump_guest_stack(ppu_context* c, const char* why) { (void)c; (void)why; }
 void rsx_state_init(rsx_state* state) { (void)state; }
-int  rsx_process_method(rsx_state* state, u32 method, u32 data) { (void)state; (void)method; (void)data; return 0; }
+/* A draw that takes 2.5 s: the driver builds a pipeline, or the GPU is late. */
+int  rsx_process_method(rsx_state* state, u32 method, u32 data) { (void)state; (void)method; if (data == 0x51043A11u) usleep(2500000); return 0; }
 /* No microcode or constant runs here: the walker hands every word to
  * rsx_process_method instead. */
 int  rsx_process_vp_run(rsx_state* state, u32 method, const u8* src, u32 count)
@@ -93,6 +100,17 @@ static double now_ms(void)
     return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
 }
 
+static void* late_walker(void* unused) { usleep(50000); return walker(unused); }
+/* A label write as the title does it: room first, from the callback if there is none. */
+static void title_label(u32 ctx, u32 offset, u32 value)
+{
+    if (vm_read32(ctx + 8) + 16 > vm_read32(ctx + 4)) cellGcm_fifo_recycle(ctx);
+    const u32 at = vm_read32(ctx + 8);
+    vm_write32(at, 0x00040064u); vm_write32(at + 4, offset);
+    vm_write32(at + 8, 0x0004006Cu); vm_write32(at + 12, value);
+    vm_write32(ctx + 8, at + 16);
+}
+
 int main(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -125,6 +143,49 @@ int main(void)
         const u32 label = vm_read32(GCM_LABEL_GUEST_BASE + 0x100u);
         const int ok = label == (u32)turn && ms < 500 && vm_read32(ctx + 8) == begin && s_fifo_getoff == gcm_ea2io(begin);
         printf("[%s] turn %d: label %u, %.0f ms\n", ok ? "PASS" : "FAIL", turn, label, ms);
+        fails += !ok;
+    }
+    {
+        vm_write32(GCM_CONTROL_GUEST_ADDR + 0, gcm_ea2io(begin) + 64);
+        s_fifo_getoff = gcm_ea2io(begin) + 64;
+        for (u32 at = begin; at < end; at += 4) vm_write32(at, 0);
+        vm_write32(begin + 128, 0x00040304u); vm_write32(begin + 132, 0x51043A11u);
+        vm_write32(end - 16, 0x00040064u); vm_write32(end - 12, 0x100u);
+        vm_write32(end - 8,  0x0004006Cu); vm_write32(end - 4, 4u);
+        vm_write32(ctx + 8, end);
+        s_stop = 0;
+        pthread_create(&thread, NULL, walker, NULL);
+        const double t0 = now_ms();
+        cellGcm_fifo_recycle(ctx);
+        const double ms = now_ms() - t0;
+        const u32 label = vm_read32(GCM_LABEL_GUEST_BASE + 0x100u);   /* before the title goes on */
+        s_stop = 1;
+        pthread_join(thread, NULL);
+        const int ok = label == 4u && ms > 2400 && ms < 4000;
+        printf("[%s] a slow command: label %u, %.0f ms\n", ok ? "PASS" : "FAIL", label, ms);
+        fails += !ok;
+    }
+    {
+        s_display_buffer_set[0] = 1;
+        for (u32 at = begin; at < end; at += 4) vm_write32(at, 0);
+        const u32 tail = end - 0x1000u - 0x100u, first = begin + 0x30000u;
+        vm_write32(ctx + 8, tail);
+        title_label(ctx, 0x200u, 77);                     /* the last command before the flip */
+        s_fifo_getoff = gcm_ea2io(first);
+        vm_write32(GCM_CONTROL_GUEST_ADDR + 0, gcm_ea2io(vm_read32(ctx + 8)));
+        s_stop = 0;
+        pthread_create(&thread, NULL, late_walker, NULL);
+        const double t0 = now_ms();
+        const int queued = gcm_flip_into_fifo(ctx, 0), turned = vm_read32(ctx + 8) == begin;
+        for (u32 n = 1; n <= 0x40000u / 16; n++) title_label(ctx, 0x100u, n);   /* a frame that reaches the walker */
+        vm_write32(GCM_CONTROL_GUEST_ADDR + 0, gcm_ea2io(vm_read32(ctx + 8)));
+        while (s_fifo_getoff != gcm_ea2io(vm_read32(ctx + 8)) && now_ms() - t0 < 4000) usleep(1000);
+        const double ms = now_ms() - t0;
+        s_stop = 1;
+        pthread_join(thread, NULL);
+        const u32 before = vm_read32(GCM_LABEL_GUEST_BASE + 0x200u), after = vm_read32(GCM_LABEL_GUEST_BASE + 0x100u);
+        const int ok = queued && turned && before == 77 && after == 0x4000u && ms < 1000 && vm_read32(ctx + 4) == end;
+        printf("[%s] flip near the end: label %u then %u, %.0f ms\n", ok ? "PASS" : "FAIL", before, after, ms);
         fails += !ok;
     }
     free(vm_base);

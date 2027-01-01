@@ -6216,6 +6216,7 @@ typedef struct vk_eng_pipe {
     u16                 vs_block_mask;   /* 16 bits x 32 vec4 (512 B) blocks read by VS */
     u8                  uses_depth;      /* 1 if depth compare(!ALWAYS), depth write, stencil or depth bounds */
     VkPipeline          variant[2 * VK_ENG_TOPOLOGIES];   /* then the same without blending */
+    u16                 kept;            /* bit per variant: it belongs to s_pl.kept */
     u8                  plain_blend;     /* blends as src * a + dst * (1 - a): no change where a is 1 */
     /* A pipeline whose draws replace every pixel they touch keeps its short
      * vertex program, to work out which pixels those are. */
@@ -6468,6 +6469,7 @@ static int vk_sm_warm_one(void* user, const char* hlsl, int stage, const u32* wo
 static void vk_pl_run(void);
 static void vk_pl_note(const vk_eng_pipe* P, u32 variant);
 static void vk_pl_flush(void);
+static void vk_pl_drop(void);
 static const char* vk_pipe_cache_path(void);
 static void* vk_sm_warm(void* arg)
 {
@@ -6495,6 +6497,7 @@ static void vk_sm_shutdown(void)
     if (s_sm_running) pthread_join(s_sm_thread, NULL);
     s_sm_running = 0;
     vk_pl_flush();
+    vk_pl_drop();
     for (u32 i = 0; i < s_sm_n; i++) { pvkDestroyShaderModule(s_vk.device, s_sm[i].mod, NULL); free(s_sm[i].hlsl); }
     s_sm_n = 0;
 }
@@ -6766,6 +6769,7 @@ static struct {
     double          seconds;
 } s_as = { .mu = PTHREAD_MUTEX_INITIALIZER, .job = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER };
 static VkPipeline vk_eng_variant_build(const vk_eng_pipe* P, u32 variant);
+static void vk_pl_variant(vk_eng_pipe* P, u32 variant);
 
 static int vk_as_on(void) { return s_as.workers != 0; }
 
@@ -6803,8 +6807,7 @@ static void* vk_as_run(void* arg)
         /* Lists and strips are nearly every draw; another shape is built when it is first drawn. */
         const u32 likely[4] = { 3u, 4u, 3u + VK_ENG_TOPOLOGIES, 4u + VK_ENG_TOPOLOGIES };
         for (u32 i = 0; P->fs && i < (P->plain_blend ? 4u : 2u); i++) {
-            P->variant[likely[i]] = vk_eng_variant_build(P, likely[i]);
-            if (P->variant[likely[i]]) vk_pl_note(P, likely[i]);
+            vk_pl_variant(P, likely[i]);
         }
         const int ok = P->fs != VK_NULL_HANDLE;
         free(P->vs_text); free(P->ps_text);
@@ -6972,7 +6975,7 @@ static void vk_eng_pipeline_release(void* user, u32 pipeline)
     vk_eng_pipe* P = &s_epipe[pipeline - 1];
     vk_as_wait(P);
     for (u32 t = 0; t < 2u * VK_ENG_TOPOLOGIES; t++)
-        if (P->variant[t]) pvkDestroyPipeline(s_vk.device, P->variant[t], NULL);
+        if (P->variant[t] && !(P->kept >> t & 1u)) pvkDestroyPipeline(s_vk.device, P->variant[t], NULL);
     memset(P, 0, sizeof *P);
     if (s_e2.pipeline == pipeline) s_e2.pipeline = 0;
 }
@@ -7133,8 +7136,7 @@ static VkPipeline vk_eng_variant_build(const vk_eng_pipe* P, u32 variant)
 static VkPipeline vk_eng_variant(vk_eng_pipe* P, u32 variant)
 {
     if (!P->variant[variant]) {
-        VK_AUTO_COMPILE(VK_HITCH(HT_PIPE, P->variant[variant] = vk_eng_variant_build(P, variant)));
-        if (P->variant[variant]) vk_pl_note(P, variant);
+        VK_AUTO_COMPILE(VK_HITCH(HT_PIPE, vk_pl_variant(P, variant)));
     }
     return P->variant[variant];
 }
@@ -7148,6 +7150,10 @@ static VkPipeline vk_eng_variant(vk_eng_pipe* P, u32 variant)
  * saves the cache a few seconds after it grew: on a phone the app is usually
  * killed, never shut down. PS3RECOMP_VK_WARM_SHADERS=0 = no preparation.
  *
+ * What it built is also kept for the first draw that wants it. Even from the
+ * cache PowerVR takes 2 ms for each, and something new on the screen wants two
+ * or three in one frame. PS3RECOMP_VK_KEEP_PIPELINES=0 = build them again then.
+ *
  * File: records of { magic, kind, bytes, sum } and the payload. A shader is
  * its stage and text, named by vk_sm_hash; a pipeline is a vk_pl_rec. */
 #define VK_PL_MAGIC  0x32505256u        /* new number when vk_pl_rec changes */
@@ -7159,6 +7165,8 @@ static struct {
     u64* seen; u32 n, cap;              /* sums of the payloads already listed */
     u32 grew;                           /* pipelines built since the last save */
     vk_pl_rec* todo; u32 n_todo, todo_cap;  /* noted by a draw, not in the file yet */
+    struct vk_pl_kept { u64 sum; VkPipeline pipe; u32 samples; }* kept;  /* drawn with or not */
+    u32 n_kept, kept_cap;
 } s_pl = { .mu = PTHREAD_MUTEX_INITIALIZER };
 
 static u64 vk_pl_sum(const void* p, size_t n)
@@ -7193,8 +7201,8 @@ static void vk_pl_plain(vk_pl_rec* q)
     q->rs.alpha_test_enable = q->rs.alpha_func = q->rs.alpha_ref_raw = q->rs.alpha_ref_format = 0;
 }
 
-/* Called while drawing, so no file and no shader text here: opening one took 58 ms on an SD card. */
-static void vk_pl_note(const vk_eng_pipe* P, u32 variant)
+/* The record of a pipeline; 0 when one of its shaders has no name. */
+static int vk_pl_of(const vk_eng_pipe* P, u32 variant, vk_pl_rec* out)
 {
     vk_pl_rec q;
     memset(&q, 0, sizeof q);
@@ -7208,16 +7216,78 @@ static void vk_pl_note(const vk_eng_pipe* P, u32 variant)
         else if (s_sm[i].mod == P->fs) { q.fs = s_sm[i].hash; found |= 2u; }
     }
     pthread_mutex_unlock(&s_sm_mu);
+    *out = q;
+    return found == 3u;
+}
+
+/* The kept pipelines belong to this list until the end: pipelines of the game that differ
+ * only in what vk_pl_plain drops are one here, so the first to ask must not take it away. */
+static VkPipeline vk_pl_find(u64 sum, u32 samples)      /* s_pl.mu held */
+{
+    for (u32 i = 0; i < s_pl.n_kept; i++)
+        if (s_pl.kept[i].sum == sum && s_pl.kept[i].samples == samples) return s_pl.kept[i].pipe;
+    return VK_NULL_HANDLE;
+}
+static int vk_pl_keep(u64 sum, VkPipeline pipe, u32 samples)
+{
+    static int on = -1;
+#ifdef __SWITCH__
+    const int keep = 0;                 /* its driver builds one from the cache in no time */
+    (void)on;
+#else
+    const int keep = vk_switch_on("PS3RECOMP_VK_KEEP_PIPELINES", &on);
+#endif
+    pthread_mutex_lock(&s_pl.mu);
+    if (keep && s_pl.n_kept == s_pl.kept_cap) {
+        const u32 cap = s_pl.kept_cap ? s_pl.kept_cap * 2u : 1024u;
+        struct vk_pl_kept* const v = (struct vk_pl_kept*)realloc(s_pl.kept, cap * sizeof *v);
+        if (v) { s_pl.kept = v; s_pl.kept_cap = cap; }
+    }
+    const int kept = keep && s_pl.n_kept < s_pl.kept_cap && !vk_pl_find(sum, samples);
+    if (kept) s_pl.kept[s_pl.n_kept++] = (struct vk_pl_kept){ sum, pipe, samples };
+    pthread_mutex_unlock(&s_pl.mu);
+    return kept;
+}
+/* One variant for a draw: a kept one, or built now. */
+static void vk_pl_variant(vk_eng_pipe* P, u32 variant)
+{
+    vk_pl_rec q;
+    const int named = vk_pl_of(P, variant, &q);
+    const u64 sum = vk_pl_sum(&q, sizeof q);
+    const u32 samples = vk_ms_samples(P->rt_fmt);
+    pthread_mutex_lock(&s_pl.mu);
+    VkPipeline pipe = named ? vk_pl_find(sum, samples) : VK_NULL_HANDLE;
+    pthread_mutex_unlock(&s_pl.mu);
+    if (pipe) P->kept |= (u16)(1u << variant);
+    else {
+        pipe = vk_eng_variant_build(P, variant);
+        if (pipe && named && vk_pl_keep(sum, pipe, samples)) P->kept |= (u16)(1u << variant);
+        if (pipe) vk_pl_note(P, variant);
+    }
+    P->variant[variant] = pipe;
+}
+static void vk_pl_drop(void)
+{
+    for (u32 i = 0; i < s_pl.n_kept; i++) pvkDestroyPipeline(s_vk.device, s_pl.kept[i].pipe, NULL);
+    free(s_pl.kept);
+    s_pl.kept = NULL; s_pl.n_kept = s_pl.kept_cap = 0;
+}
+
+/* Called while drawing, so no file and no shader text here: opening one took 58 ms on an SD card. */
+static void vk_pl_note(const vk_eng_pipe* P, u32 variant)
+{
+    vk_pl_rec q;
+    const int named = vk_pl_of(P, variant, &q);
     const u64 sum = vk_pl_sum(&q, sizeof q);
     pthread_mutex_lock(&s_pl.mu);
     if (!vk_pl_listed(sum)) {
         __atomic_fetch_add(&s_pl.grew, 1, __ATOMIC_RELAXED);
-        if (found == 3u && s_pl.n_todo == s_pl.todo_cap) {
+        if (named && s_pl.n_todo == s_pl.todo_cap) {
             const u32 cap = s_pl.todo_cap ? s_pl.todo_cap * 2u : 32u;
             vk_pl_rec* const v = (vk_pl_rec*)realloc(s_pl.todo, cap * sizeof *v);
             if (v) { s_pl.todo = v; s_pl.todo_cap = cap; }
         }
-        if (found == 3u && s_pl.n_todo < s_pl.todo_cap) s_pl.todo[s_pl.n_todo++] = q;
+        if (named && s_pl.n_todo < s_pl.todo_cap) s_pl.todo[s_pl.n_todo++] = q;
     }
     pthread_mutex_unlock(&s_pl.mu);
 }
@@ -7331,8 +7401,12 @@ static u32 vk_pl_build(const char* path, u32* spv)
             P.rt_fmt = (VkFormat)q.rt_fmt; P.cube_mask = q.cube_mask;
             if (!listed && P.vs && P.fs && q.rs_bytes == sizeof q.rs && q.variant < 2u * VK_ENG_TOPOLOGIES &&
                 q.rt_count && q.rt_count <= RSX_BE_MAX_COLOR_TARGETS && vk_eng_rt_index(P.rt_fmt) >= 0) {
+                const u32 samples = vk_ms_samples(P.rt_fmt);
                 const VkPipeline pipe = vk_eng_variant_build(&P, q.variant);
-                if (pipe) { pvkDestroyPipeline(s_vk.device, pipe, NULL); built++; done = 1; }
+                if (pipe) {
+                    if (!vk_pl_keep(h.sum, pipe, samples)) pvkDestroyPipeline(s_vk.device, pipe, NULL);
+                    built++; done = 1;
+                }
             }
         }
         free(data);

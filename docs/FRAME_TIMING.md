@@ -47,6 +47,22 @@ um avança sempre 1/60 s.
 4. **Linux**: ao perder uma borda de vídeo, o relógio pula períodos inteiros em
    vez de deslocar a fase.
 
+5. **Android e Switch, limite de 60** (`display_clock.c`): os quadros saem 1 ms depois de cada atualização real
+   da tela, medida pelo `AChoreographer` ou pelo evento de vsync do `vi`. Antes saíam num relógio próprio de
+   59,94 Hz, que cruza com o da tela (60,00 Hz) a cada 17 s. Durante o cruzamento, qualquer atraso de décimos de
+   milissegundo repetia uma imagem e escondia outra, e o contador continuava em 60. O relógio da simulação
+   acompanha os swaps, então o jogo anda na taxa da tela: 60,00 em vez de 59,94 (+0,1%). Numa tela que não seja
+   múltipla de 60 Hz, dentro de 1%, vale o relógio de antes.
+6. **Texturas prontas antes do primeiro desenho** (`texture_ahead.h`): um hook em `0016FC90` avisa cada textura
+   carregada, 3 a 19 s antes de aparecer, e a thread de desenho cria algumas por quadro. Uma fase carrega 300 a
+   1.800 texturas e desenha poucas; só as conhecidas são feitas antes: as de `texture_ahead_list.inc` e as que o
+   aparelho já desenhou (`<cache de pipelines>.textures`). Imagens iguais dividem uma textura só, e as que o jogo
+   substituiu na memória são liberadas.
+7. **Pipelines guardadas** (Android, `vk_pl_keep`): as da lista pronta já eram criadas na abertura, mas só para
+   encher o cache do driver, e depois destruídas. No PowerVR recriar cada uma custa 2 ms mesmo com o cache, e algo
+   novo na tela pede 2 ou 3 no mesmo quadro. Agora ficam guardadas até o fim e são compartilhadas: várias
+   pipelines do jogo só diferem no teste de alfa, que aqui está no shader. Custa uns 50 MB no Moto G9.
+
 O código da lógica, da física, das animações e do áudio não foi alterado.
 
 ## Configuração
@@ -73,6 +89,9 @@ Variáveis de diagnóstico, que o launcher não define:
 |---|---|
 | `PS3RECOMP_SIM_CLOCK=original` | Volta à espera original do jogo, só para comparação |
 | `PS3RECOMP_FRAME_TIMING=1` | Registra passos/s e swaps/s a cada 5 s |
+| `PS3RECOMP_DISPLAY_LOCK=0` | Limite de 60 no relógio próprio, sem seguir a tela |
+| `PS3RECOMP_VK_KEEP_PIPELINES=0` | Android: cria a pipeline de novo no primeiro desenho |
+| `PS3RECOMP_TEXTURE_AHEAD=0` | Cria cada textura no primeiro desenho; `log` registra uma por uma |
 
 ## Integração no build
 
@@ -128,6 +147,21 @@ Limites novos, com o valor escolhido no launcher ou pelo ambiente:
 | Windows (Wine), telas iniciais | Ilimitado | 180 | 59,94 |
 | Moto G42, título | 45, pelo launcher | 43 a 45 | 59,94 |
 | Moto G42, título | Ilimitado, pelo launcher | 57 a 59 (tela de 60 Hz) | 59,9 |
+
+Android e Switch, com as mudanças 5 e 6 (31/12/2026):
+
+| Teste | Antes | Depois |
+|---|---|---|
+| Switch, Lost Labyrinth 1, 40 s: atualizações da tela sem quadro novo | 12, em rajadas a cada 16,5 s | 0 |
+| Switch, Casino Street 1 e 2, 95 s dentro das fases: atualizações da tela sem quadro novo | — | 1 em 5.700 |
+| Switch, Splash Hill 1, 10 minutos: quadros acima de 19 ms | — | 1 em 38.151 |
+| Switch, Casino Street 1: quadro em que a fase abre | 55 ms (61 texturas) | 29 ms, ainda na tela de carregamento |
+| Moto G9, Splash Hill 1: pior quadro com texturas novas | 184 ms (48 texturas) | nenhum acima de 20 ms |
+| Moto G9, Splash Hill 1: quadros acima de 20 ms com pipelines novas, na fase | 5 (até 52 ms) | 0, em duas partidas |
+| Moto G9, Splash Hill 1: atualizações da tela sem quadro novo | 4 em 902 | 2 a 8 em 1.740 a 1.944 |
+
+No Moto G9 o que resta não é de coisa nova na tela: a placa de vídeo leva 13 a 15 dos 16,7 ms, e um degrau da
+resolução automática custa cerca de 60 ms. O launcher guarda a altura em que a partida terminou e a próxima começa nela.
 
 ## Limitações
 

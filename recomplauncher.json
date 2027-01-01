@@ -467,6 +467,7 @@
       }
     },
     "linux": {
+      "glibc": "2.39",
       "graphics": {
         "vulkan": "1.0",
         "opengl": "3.3"

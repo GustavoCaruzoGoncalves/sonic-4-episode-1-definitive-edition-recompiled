@@ -178,7 +178,7 @@ if a.train:
     pgo = "-fprofile-generate -mllvm -disable-vp=1"
     train = [a.train / f"InstrProfiling{n}.c.o" for n in ("", "Buffer", "Writer", "Merge", "Value", "PlatformLinux", "Internal")]
 bin_ = a.dkp / "devkitA64/bin/aarch64-none-elf-"
-wraps = "pthread_attr_setstacksize pthread_create exit _exit _Exit abort rename rsx_draw_engine_tile_transition".split() + [f"SDL_{n}" for n in "InitSubSystem WasInit QuitSubSystem OpenAudioDevice PauseAudioDevice CloseAudioDevice QueueAudio GetQueuedAudioSize".split()] + [f"pthread_cond_{n}" for n in "signal broadcast wait timedwait".split()] + ["nanosleep", "clock_nanosleep"] + ["sonic4_uw_00149468", "sonic4_uw_000C2E6C", "cellGcm_flip_request_count"]
+wraps = "viOpenDisplay pthread_attr_setstacksize pthread_create exit _exit _Exit abort rename rsx_draw_engine_tile_transition".split() + [f"SDL_{n}" for n in "InitSubSystem WasInit QuitSubSystem OpenAudioDevice PauseAudioDevice CloseAudioDevice QueueAudio GetQueuedAudioSize".split()] + [f"pthread_cond_{n}" for n in "signal broadcast wait timedwait".split()] + ["nanosleep", "clock_nanosleep"] + ["sonic4_uw_00149468", "sonic4_uw_000C2E6C", "cellGcm_flip_request_count"]
 lines = [f"""ninja_required_version = 1.8
 arch = -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft
 rule cc

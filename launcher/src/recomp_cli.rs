@@ -6,9 +6,9 @@
 use crate::catalog::{default_title, GameInstallStatus};
 use crate::config::LauncherConfig;
 use crate::game_format::zip_import;
-use crate::logging::AppLogger;
+use crate::logging::{AppLogger, LogCategory};
 use crate::paths::{AppPaths, DiscoveredToolchain};
-use crate::pipeline::{self, PipelineInput, PipelineRequest};
+use crate::pipeline::{self, PipelineInput, PipelineRequest, PipelineStage};
 use crate::runtime::RuntimeController;
 use std::fs;
 use std::io::{self, Write};
@@ -212,6 +212,7 @@ fn run_pipeline_with_progress(
         return 4;
     }
 
+    let zip = matches!(req.input, PipelineInput::ZipArchive(_));
     let handle = pipeline::start_preparation_async(req, logger.clone());
     let mut last = String::new();
     loop {
@@ -223,6 +224,10 @@ fn run_pipeline_with_progress(
             }
             if !snap.running {
                 if let Some(err) = snap.error {
+                    if let Some(input) = snap.failed_at.and_then(|at| wrong_input(at, zip)) {
+                        println!("wrong-input {input} {}", err.replace(['\n', '\r'], " "));
+                        return 3;
+                    }
                     eprintln!("{err}");
                     return 5;
                 }
@@ -254,6 +259,15 @@ fn run_pipeline_with_progress(
     }
 }
 
+/// The input to ask for again when the preparation ends at `stage`. A ZIP holds both files.
+fn wrong_input(stage: PipelineStage, zip: bool) -> Option<&'static str> {
+    match stage {
+        PipelineStage::InputValidation | PipelineStage::GameIdentification => Some("game"),
+        PipelineStage::LicenseValidation => Some(if zip { "game" } else { "rap" }),
+        _ => None,
+    }
+}
+
 fn run_play(args: &[String]) -> i32 {
     crate::recomp_channel::start();
     init_cli_language();
@@ -268,7 +282,7 @@ fn run_play(args: &[String]) -> i32 {
     let paths = AppPaths::new(data);
     let _ = paths.ensure_base_dirs();
     let logger = AppLogger::new(paths.launcher_logs_dir());
-    let (config, _) = LauncherConfig::load_or_default(&paths.config_file());
+    let (mut config, _) = LauncherConfig::load_or_default(&paths.config_file());
     let title = default_title().title_id;
     let Some(record) = config.installed_games.get(title).cloned().or_else(|| {
         recover_record(&paths)
@@ -281,6 +295,10 @@ fn run_play(args: &[String]) -> i32 {
         return EXIT_NOT_READY;
     }
 
+    // A record recovered from the manifest is not in the configuration yet.
+    config.selected_title_id = title.to_string();
+    config.installed_games.insert(title.to_string(), record.clone());
+
     // The messages above stay in English for the host. The game's trophy text
     // follows the saved preference, then the system language, as in the GUI.
     match config.language.as_deref() {
@@ -290,11 +308,22 @@ fn run_play(args: &[String]) -> i32 {
     let runtime = RuntimeController::new();
     let hardware = crate::hardware::HardwareReport::detect();
     let device = crate::device::Device::detect(&hardware, &config.global_graphics.vulkan_device_override);
-    let measured = crate::auto_graphics::Store::load(&paths, device);
+    let mut measured = crate::auto_graphics::Store::load(&paths, device);
     crate::game_menu::prepare(&paths, &config, &hardware, &runtime, &measured, &logger);
     crate::mods::accept_new(&paths.data_root);
+    let toolchain = DiscoveredToolchain::discover();
+    let mut online = crate::online::Online::new(&paths);
+    online.find_game(&config, &paths);
+    online.game_starting();
+    if let Err(e) = online.describe_to_game(&config, &paths) {
+        logger.warn(LogCategory::Launcher, format!("online: no accounts in the game: {e}"));
+    }
+    let mut variables = crate::auto_graphics::play_variables(&config.global_graphics, &measured.device, &paths);
+    variables.extend(online.game_variables(toolchain.promoted_runtime_exe.as_deref()));
+    runtime.set_extra(variables);
     let mut achievements = config.achievements.clone();
-    achievements.notifications &= !crate::recomp_channel::game_starts(&record, &config, None);
+    let user_data = online.game.as_ref().map(|g| g.user_data.clone());
+    achievements.notifications &= !crate::recomp_channel::game_starts(&record, &config, user_data);
     if let Err(err) = runtime.launch_game(
         &record,
         &config.global_graphics,
@@ -303,15 +332,17 @@ fn run_play(args: &[String]) -> i32 {
         &config.linux_overlay,
         &achievements,
         &paths,
-        &DiscoveredToolchain::discover(),
+        &toolchain,
         &logger,
     ) {
         eprintln!("{err}");
         return EXIT_NOT_STARTED;
     }
+    measured.play_started(&paths);
 
     loop {
         if !runtime.is_running() {
+            measured.tick(&mut config.global_graphics, &paths, false);
             let code = runtime
                 .current_session()
                 .and_then(|s| s.exit_code)
@@ -534,6 +565,14 @@ mod tests {
         assert_eq!(flag_value(&args, "--game").as_deref(), Some("/tmp/game.pkg"));
         assert_eq!(flag_value(&args, "--rap").as_deref(), Some("/tmp/game.rap"));
         assert!(flag_value(&args, "--data").is_none());
+    }
+
+    #[test]
+    fn a_wrong_file_is_asked_for_again() {
+        assert_eq!(wrong_input(PipelineStage::InputValidation, false), Some("game"));
+        assert_eq!(wrong_input(PipelineStage::LicenseValidation, false), Some("rap"));
+        assert_eq!(wrong_input(PipelineStage::LicenseValidation, true), Some("game"));
+        assert_eq!(wrong_input(PipelineStage::ExtractingOrStaging, false), None);
     }
 
     #[test]

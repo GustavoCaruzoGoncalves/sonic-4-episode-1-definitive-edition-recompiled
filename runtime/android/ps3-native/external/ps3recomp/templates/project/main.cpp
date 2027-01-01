@@ -32,6 +32,7 @@
  * table. It comes first: everything below is written against that struct. */
 #include "ps3emu/ps3_ftrace.h"
 #include "../frame_timing/frame_clock.h"
+#include "../frame_timing/display_clock.h"
 #include "../graphics_settings/graphics_settings.h"
 #include <chrono>
 #include "ppu_recomp.h"
@@ -296,6 +297,7 @@ static DWORD WINAPI frame_clock_thread(LPVOID)
     bool may_be_ready = !present_ns && present_fps == 60u && ready_pace;
     const uint64_t period_ns = frame_clock_present_ns(60u);
     uint64_t slot = 0;                       /* when the next frame may be shown */
+    display_clock_start();                   /* then the slots are the refreshes of the screen */
     auto until_present = [&](uint64_t us) -> uint64_t {
         if (unlimited && cellGcm_has_flip_pending()) return 0;
         if (may_be_ready && cellGcm_present_when_ready && cellGcm_has_flip_pending()) {
@@ -405,6 +407,7 @@ static DWORD WINAPI frame_clock_thread(LPVOID)
                 /* In place of a higher limit: frames come from late ones there, and the next must
                  * not follow at once, or late and early ones take turns for good. */
                 if (frame_clock_held() && slot < t + period_ns * 15 / 16) slot = t + period_ns * 15 / 16;
+                if (const uint64_t at = display_clock_slot(t, period_ns)) slot = at;
                 if (cellGcm_take_flip_pending()) present_guest_frame();
                 cellGcmTickFlip();
                 cellGcm_rsx_process_fifo();

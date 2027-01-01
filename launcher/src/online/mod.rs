@@ -352,6 +352,11 @@ impl Online {
         self.toast.take()
     }
 
+    /// Where the game of whoever plays is, for a start without the interface.
+    pub fn find_game(&mut self, config: &LauncherConfig, paths: &AppPaths) {
+        self.game = GameFiles::find(config, paths, &self.profiles, &self.profile.id);
+    }
+
     /// Call right before starting the game, so a sync in progress stops short of writing.
     pub fn game_starting(&self) {
         self.playing.store(true, Ordering::SeqCst);
@@ -557,7 +562,7 @@ impl Online {
                 self.follow_profile();
             }
         }
-        self.game = GameFiles::find(config, paths, &self.profiles, &self.profile.id);
+        self.find_game(config, paths);
         #[cfg(switch)]
         match self.claim {
             Claim::Settled => {}
