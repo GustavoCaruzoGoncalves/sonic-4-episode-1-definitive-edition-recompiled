@@ -175,7 +175,7 @@ fn update_line(app: &mut LauncherApp, ui: &mut Ui) {
 
 /// The logo, and beside it the episode that comes next. Never wider than `width`.
 fn logos(ui: &mut Ui, size: f32, width: f32) {
-    const NEXT: f32 = 0.62;
+    const NEXT: f32 = 0.70;
     const GAP: f32 = 14.0;
     let size = size.min((width - GAP) / (1.0 + NEXT));
     let next = size * NEXT;
