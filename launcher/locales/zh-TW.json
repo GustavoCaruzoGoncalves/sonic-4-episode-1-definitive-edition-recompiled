@@ -1092,7 +1092,7 @@
   "about.desc_switch": "適用於 Nintendo Switch 的原生 Rust 前端（自製軟體）— Sonic the Hedgehog 4: Episode I",
   "about.item_launcher_switch": "原生 Rust 啟動器（egui + OpenGL ES），與桌面版程式碼相同。",
   "about.item_runtime_switch": "使用 ps3recomp 靜態重新編譯的執行環境，搭配 Vulkan 算繪器（NVK 驅動程式）。",
-  "games.android_storage_switch": "遊戲、存檔和獎盃位於 SD 卡的 switch/sonic4-probe/game，因此資料夾無法移動。刪除該資料夾會清除所有內容。",
+  "games.android_storage_switch": "遊戲、存檔和獎盃位於 SD 卡的 switch/Sonic4Recompiled/game，因此資料夾無法移動。刪除該資料夾會清除所有內容。",
   "audio.connect_hint_switch": "將控制器連接到主機，即可即時測試類比搖桿和按鈕。",
   "runtime.log_started_android_switch": "遊戲已啟動；設定已寫入 play.env。",
   "graphics.backend_switch": "Vulkan 是 Switch 上唯一的圖形 API。",

@@ -1092,7 +1092,7 @@
   "about.desc_switch": "Nintendo Switch için yerel Rust arayüzü (homebrew) — Sonic the Hedgehog 4: Episode I",
   "about.item_launcher_switch": "Yerel Rust launcher (egui + OpenGL ES), masaüstü sürümüyle aynı kod.",
   "about.item_runtime_switch": "ps3recomp ile statik olarak yeniden derlenmiş çalışma ortamı ve Vulkan işleyici (NVK sürücüsü).",
-  "games.android_storage_switch": "Oyun, kayıtlar ve kupalar SD kartta switch/sonic4-probe/game içindedir, bu yüzden klasör taşınamaz. Klasörü silmek hepsini siler.",
+  "games.android_storage_switch": "Oyun, kayıtlar ve kupalar SD kartta switch/Sonic4Recompiled/game içindedir, bu yüzden klasör taşınamaz. Klasörü silmek hepsini siler.",
   "audio.connect_hint_switch": "Çubukları ve düğmeleri canlı denemek için konsola bir kumanda bağla.",
   "runtime.log_started_android_switch": "Oyun açıldı; ayarlar play.env dosyasına yazıldı.",
   "graphics.backend_switch": "Switch'te tek grafik API'si Vulkan'dır.",

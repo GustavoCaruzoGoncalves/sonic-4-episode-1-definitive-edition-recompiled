@@ -1092,7 +1092,7 @@
   "about.desc_switch": "Nintendo Switch 向けネイティブ Rust フロントエンド（自作ソフト）— Sonic the Hedgehog 4: Episode I",
   "about.item_launcher_switch": "ネイティブ Rust ランチャー（egui + OpenGL ES）。デスクトップ版と同じコードです。",
   "about.item_runtime_switch": "ps3recomp による静的再コンパイル済みランタイムと Vulkan レンダラー（NVK ドライバー）。",
-  "games.android_storage_switch": "ゲーム、セーブ、トロフィーは SD カードの switch/sonic4-probe/game にあるため、フォルダーは移動できません。このフォルダーを削除するとすべて消えます。",
+  "games.android_storage_switch": "ゲーム、セーブ、トロフィーは SD カードの switch/Sonic4Recompiled/game にあるため、フォルダーは移動できません。このフォルダーを削除するとすべて消えます。",
   "audio.connect_hint_switch": "本体にコントローラーを接続すると、スティックとボタンをリアルタイムで確認できます。",
   "runtime.log_started_android_switch": "ゲームを起動しました。設定は play.env に保存されました。",
   "graphics.backend_switch": "SwitchではVulkanが唯一のグラフィックスAPIです。",

@@ -1092,7 +1092,7 @@
   "about.desc_switch": "Native Rust-interface voor Nintendo Switch (homebrew) — Sonic the Hedgehog 4: Episode I",
   "about.item_launcher_switch": "Native Rust-launcher (egui + OpenGL ES), dezelfde code als de desktopversie.",
   "about.item_runtime_switch": "Statisch gehercompileerde runtime met ps3recomp en een Vulkan-renderer (NVK-driver).",
-  "games.android_storage_switch": "Het spel, de saves en de trofeeën staan op de SD-kaart in switch/sonic4-probe/game, dus de map kan niet worden verplaatst. Wie de map verwijdert, wist alles.",
+  "games.android_storage_switch": "Het spel, de saves en de trofeeën staan op de SD-kaart in switch/Sonic4Recompiled/game, dus de map kan niet worden verplaatst. Wie de map verwijdert, wist alles.",
   "audio.connect_hint_switch": "Verbind een controller met de console om sticks en knoppen live te testen.",
   "runtime.log_started_android_switch": "Spel geopend; instellingen geschreven naar play.env.",
   "graphics.backend_switch": "Vulkan is de enige grafische API op Switch.",

@@ -1092,7 +1092,7 @@
   "about.desc_switch": "Nintendo Switch용 네이티브 Rust 프런트엔드(홈브루) — Sonic the Hedgehog 4: Episode I",
   "about.item_launcher_switch": "네이티브 Rust 런처(egui + OpenGL ES). 데스크톱 버전과 같은 코드입니다.",
   "about.item_runtime_switch": "ps3recomp로 정적 재컴파일된 런타임과 Vulkan 렌더러(NVK 드라이버).",
-  "games.android_storage_switch": "게임, 세이브, 트로피는 SD 카드의 switch/sonic4-probe/game에 있어 폴더를 옮길 수 없습니다. 이 폴더를 삭제하면 모두 지워집니다.",
+  "games.android_storage_switch": "게임, 세이브, 트로피는 SD 카드의 switch/Sonic4Recompiled/game에 있어 폴더를 옮길 수 없습니다. 이 폴더를 삭제하면 모두 지워집니다.",
   "audio.connect_hint_switch": "본체에 컨트롤러를 연결하면 스틱과 버튼을 실시간으로 시험할 수 있습니다.",
   "runtime.log_started_android_switch": "게임을 열었습니다. 설정은 play.env에 저장되었습니다.",
   "graphics.backend_switch": "Switch에서는 Vulkan만 그래픽 API로 사용합니다.",
