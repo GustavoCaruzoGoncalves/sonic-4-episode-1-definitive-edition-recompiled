@@ -3,6 +3,8 @@
 # Needs Rust with the target aarch64-unknown-linux-gnu, and devkitA64 with libnx and the
 # portlibs switch-mesa and switch-libdrm_nouveau (DEVKITPRO, or a copy in
 # build/switch-launcher/devkitpro). docs/nintendo-switch/LAUNCHER.md explains the parts.
+# NX_TEST_USER=<name of a user of the console> makes a build for automatic tests: it opens with
+# that user and never asks. Without it, the launcher asks, and only such a build can be packaged.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out="${NX_LAUNCHER_OUT:-$repo/build/switch-launcher}"
@@ -15,6 +17,8 @@ bin="$DEVKITPRO/devkitA64/bin/aarch64-none-elf-"
 [[ -x "${bin}gcc" ]] || { echo "no devkitA64 in $DEVKITPRO" >&2; exit 1; }
 export DEVKITPRO
 mkdir -p "$out/obj"
+test_user=""; [[ -z "${NX_TEST_USER:-}" ]] || test_user="-DNXL_TEST_USER=\"$NX_TEST_USER\""
+[[ "${NX_TEST_USER:-}" != *[[:space:]\"]* ]] || { echo "NX_TEST_USER: a name without spaces or quotes" >&2; exit 1; }
 arch="-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft"
 inc="-I$src -I$repo/runtime/common/controls -I$game/controls -I$game/src -I$game/dev -I$game/include -isystem $DEVKITPRO/libnx/include -isystem $DEVKITPRO/portlibs/switch/include"
 common="$arch -O2 -g1 -fPIE -ftls-model=local-exec -ffunction-sections -fdata-sections -D__SWITCH__ -D_GNU_SOURCE -DNX_APP_ROOT=\"$root\""
@@ -43,7 +47,7 @@ compile() {  # source, extra flags
     "${bin}gcc" $common $inc ${2:-} -c "$1" -o "$o"
     objects+=("$o")
 }
-for f in glc_abi nxl_glue nxl_host; do compile "$src/$f.c" "-std=gnu17 -Wall -Wextra -DNXL_BUILT=$(date +%s)"; done
+for f in glc_abi nxl_glue nxl_host; do compile "$src/$f.c" "-std=gnu17 -Wall -Wextra -DNXL_BUILT=$(date +%s) $test_user"; done
 for f in src/nx_posix.c src/nx_crash.c dev/nx_devlink.c dev/nx_devinfo.c dev/nx_virtual_pads.c; do compile "$game/$f" "-std=gnu17 -w -include $game/include/nx_compat.h"; done
 compile "$game/src/nx_exception.s"
 # The game's exit code also saves its measurements. The launcher has none: an empty function for

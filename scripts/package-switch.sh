@@ -17,6 +17,7 @@ for f in sonic4-launcher.nro sonic4-game.nro; do
 done
 python3 "$repo/scripts/neutral_paths.py" --check "$card"/*.nro
 grep -aq "$version" "$card/sonic4-launcher.nro" || { echo "ERROR: the launcher is not version $version" >&2; exit 1; }
+! grep -aq "NXL_TEST_USER=" "$card/sonic4-launcher.nro" || { echo "ERROR: the launcher is a build for automatic tests (NX_TEST_USER): it never asks which user plays" >&2; exit 1; }
 [[ ! -e "$card/dev.token" && ! -e "$card/game/dev.token" ]] || { echo "ERROR: a development key is in $card" >&2; exit 1; }
 
 stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT

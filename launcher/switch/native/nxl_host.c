@@ -226,6 +226,23 @@ static int users_open(void)
 {
     return R_SUCCEEDED(accountInitialize(AccountServiceType_Application)) || R_SUCCEEDED(accountInitialize(AccountServiceType_System));
 }
+#ifdef NXL_TEST_USER
+/* A build for automatic tests never asks, because nobody is there to press A. The package
+ * script looks for this text and refuses such a build. */
+static const char s_test_user[] = "NXL_TEST_USER=" NXL_TEST_USER;
+static int test_user(const AccountUid* all, s32 count, AccountUid* uid)
+{
+    for (s32 i = 0; i < count; i++) {
+        AccountProfile profile;
+        AccountProfileBase base;
+        if (R_FAILED(accountGetProfile(&profile, all[i]))) continue;
+        const Result rc = accountProfileGet(&profile, NULL, &base);
+        accountProfileClose(&profile);
+        if (R_SUCCEEDED(rc) && !strncmp(base.nickname, strchr(s_test_user, '=') + 1, sizeof base.nickname)) { *uid = all[i]; return 1; }
+    }
+    return 0;
+}
+#endif
 int nxl_user_choose(char* id, size_t size, int* several)
 {
     id[0] = 0; *several = 0;
@@ -235,6 +252,9 @@ int nxl_user_choose(char* id, size_t size, int* several)
     if (R_FAILED(accountListAllUsers(all, ACC_USER_LIST_SIZE, &count))) count = 0;
     *several = count > 1;
     const char* how = "only one";
+#ifdef NXL_TEST_USER
+    how = test_user(all, count, &uid) ? "the test user" : "the test user is not on this console";
+#else
     if (count == 1) uid = all[0];
     else if (R_SUCCEEDED(accountGetPreselectedUser(&uid)) && accountUidIsValid(&uid)) how = "chosen at the start";
     else {
@@ -244,6 +264,7 @@ int nxl_user_choose(char* id, size_t size, int* several)
         how = "asked";
         if (R_FAILED(rc)) { memset(&uid, 0, sizeof uid); fprintf(stderr, "[launcher] user selector rc=0x%X\n", rc); }
     }
+#endif
     accountExit();
     const int there = accountUidIsValid(&uid);
     if (there) snprintf(id, size, "%016lx%016lx", uid.uid[0], uid.uid[1]);
