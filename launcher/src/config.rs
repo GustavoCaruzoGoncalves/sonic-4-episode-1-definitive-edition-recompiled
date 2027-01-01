@@ -429,6 +429,7 @@ pub struct GraphicsConfig {
     pub gpu_sync_strict: bool,          // RSX_VK_SYNC=1|0
     pub draw_batching: bool,            // VK_DRAW_BATCH=1|0
     pub draw_batch_full_barrier: bool,  // VK_DRAW_BATCH_FULL_BARRIER=1|0
+    pub native_meshes: bool,            // SONIC4_NATIVE_DRAW=1|0
     pub direct_present: bool,           // PS3RECOMP_VK_DIRECT_PRESENT=1|0
     pub guest_shader_programs: bool,    // PS3RECOMP_VK_GUEST_PROGRAMS=1|0
     pub pipeline_cache_enabled: bool,   // PS3RECOMP_VK_PIPELINE_CACHE
@@ -491,6 +492,7 @@ impl Default for GraphicsConfig {
             gpu_sync_strict: false,
             draw_batching: true,
             draw_batch_full_barrier: false,
+            native_meshes: true,
             direct_present: true,
             guest_shader_programs: true,
             pipeline_cache_enabled: true,

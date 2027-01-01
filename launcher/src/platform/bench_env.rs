@@ -39,6 +39,7 @@ const MANAGED: &[&str] = &[
     "RSX_VK_OFFSCREEN_RES",
     "VK_DRAW_BATCH",
     "VK_DRAW_BATCH_FULL_BARRIER",
+    "SONIC4_NATIVE_DRAW",
     "PS3_FRAME_WAIT",
     "PS3_VIDEO_RES",
     "PS3RECOMP_VK_MSAA",
@@ -316,7 +317,7 @@ mod tests {
         use crate::config::*;
         use crate::graphics_options::Opt::{self, *};
         type Case = (Opt, fn(&mut GraphicsConfig), &'static str, &'static str);
-        let cases: [Case; 28] = [
+        let cases: [Case; 29] = [
             (Gpu, |g| g.vulkan_device_override = "Other GPU".into(), "PS3RECOMP_VK_DEVICE", "Other GPU"),
             (Ps3Resolution, |g| g.ps3_video_res = Ps3VideoResolution::P720, "PS3_VIDEO_RES", "720p"),
             (TargetResolution, |g| (g.width, g.height) = (1280, 720), "RSX_VK_TARGET_RES", "720"),
@@ -331,6 +332,7 @@ mod tests {
             (GpuSync, |g| g.gpu_sync_strict = true, "RSX_VK_SYNC", "1"),
             (DrawBatching, |g| g.draw_batching = false, "VK_DRAW_BATCH", "0"),
             (FullBarrier, |g| g.draw_batch_full_barrier = !g.draw_batch_full_barrier, "VK_DRAW_BATCH_FULL_BARRIER", "*"),
+            (NativeMeshes, |g| g.native_meshes = false, "SONIC4_NATIVE_DRAW", "0"),
             (DirectPresent, |g| g.direct_present = false, "PS3RECOMP_VK_DIRECT_PRESENT", "0"),
             (GuestShaders, |g| g.guest_shader_programs = false, "PS3RECOMP_VK_GUEST_PROGRAMS", "0"),
             (FpsLog, |g| g.fps_logging = !g.fps_logging, "PS3RECOMP_VK_FPS", "*"),

@@ -639,6 +639,7 @@ fn advanced(b: &mut Builder) {
     b.category("advanced", t("settings.advanced"));
     let now = b.config.global_graphics.frame_wait_ms;
     b.gfx_switch(Opt::DrawBatching, "recomp.h_faster", |g| &mut g.draw_batching);
+    b.gfx_switch(Opt::NativeMeshes, "recomp.h_faster", |g| &mut g.native_meshes);
     b.gfx_switch(Opt::DirectPresent, "recomp.h_faster", |g| &mut g.direct_present);
     b.gfx_switch(Opt::GuestShaders, "recomp.h_faster", |g| &mut g.guest_shader_programs);
     let mut waits: Vec<u32> = vec![0, 1, 2, 4, 8, 12, 16, 20, 25, 33];

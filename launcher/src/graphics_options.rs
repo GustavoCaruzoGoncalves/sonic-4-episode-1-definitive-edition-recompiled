@@ -46,6 +46,7 @@ pub enum Opt {
     GpuSync,
     DrawBatching,
     FullBarrier,
+    NativeMeshes,
     DirectPresent,
     GuestShaders,
     FpsLog,
@@ -63,12 +64,12 @@ pub enum Opt {
     ZCull,
 }
 
-pub const ALL: [Opt; 32] = {
+pub const ALL: [Opt; 33] = {
     use Opt::*;
     [
         Renderer, Gpu, Ps3Resolution, TargetResolution, CustomResolution, SceneResolution, DisplayMode, AspectRatio,
         Ultrawide, OutputFilter, Anisotropy, PresentMode, FpsLimit, FrameWait, GpuSync, DrawBatching, FullBarrier,
-        DirectPresent, GuestShaders, FpsLog, PipelineCache, AntiAliasing, ShaderMode, ShaderWorkers, ShaderQuality, Wcb,
+        NativeMeshes, DirectPresent, GuestShaders, FpsLog, PipelineCache, AntiAliasing, ShaderMode, ShaderWorkers, ShaderQuality, Wcb,
         Wdb, Rcb, Rdb, Strict, RsxMt, ZCull,
     ]
 };
@@ -95,6 +96,7 @@ impl Opt {
             GpuSync => "gpu_sync",
             DrawBatching => "draw_batch",
             FullBarrier => "full_barrier",
+            NativeMeshes => "native_meshes",
             DirectPresent => "direct_present",
             GuestShaders => "guest_shaders",
             FpsLog => "fps_log",
@@ -333,6 +335,7 @@ pub fn variables(g: &GraphicsConfig) -> Vec<(&'static str, String)> {
         ("RSX_VK_SYNC", flag(g.gpu_sync_strict)),
         ("VK_DRAW_BATCH", flag(g.draw_batching)),
         ("VK_DRAW_BATCH_FULL_BARRIER", flag(g.draw_batch_full_barrier)),
+        ("SONIC4_NATIVE_DRAW", flag(g.native_meshes)),
         ("PS3_VIDEO_RES", video_out(g).into()),
         ("PS3RECOMP_VK_MSAA", g.anti_aliasing.env_value().into()),
         ("PS3RECOMP_VK_SHADER_MODE", g.shader_mode.env_value().into()),
@@ -440,6 +443,7 @@ mod tests {
             "common/frame_timing/frame_clock.c",
             "common/ultrawide/display_layout.c",
             "common/ultrawide/ultrawide.c",
+            "common/native_renderer/nr_list.c",
             "linux/ps3-native/external/ps3recomp/libs/video/rsx_vulkan_backend.c",
             "linux/ps3-native/external/ps3recomp/libs/video/rsx_draw_engine.c",
             "linux/ps3-native/external/ps3recomp/libs/video/rsx_present_thread.h",

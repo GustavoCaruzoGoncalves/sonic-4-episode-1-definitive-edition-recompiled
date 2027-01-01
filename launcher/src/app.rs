@@ -571,6 +571,7 @@ impl LauncherApp {
         }
         if self.confirm_remove_title.is_some() {
             self.confirm_remove_title = None;
+        } else if crate::ui::graphics::close_question(ctx) {
         } else if self.active_tab == NavTab::Online && self.online.screens.viewing.is_some() {
             self.online.screens.viewing = None;
         } else if let Some(parent) = self.active_tab.parent().filter(|_| self.config.first_launch_completed) {

@@ -175,6 +175,55 @@ fn switch(ui: &mut Ui, g: &mut GraphicsConfig, opt: Opt, hint: &str, value: fn(&
     })
 }
 
+const NATIVE_MESHES_QUESTION: &str = "native_meshes_question";
+
+/// The button that goes back closes the question before it leaves the page.
+pub fn close_question(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(NATIVE_MESHES_QUESTION))).is_some()
+}
+
+/// Turning this one off costs speed, so it asks first.
+fn native_meshes_row(ui: &mut Ui, g: &mut GraphicsConfig) -> bool {
+    let question = egui::Id::unique(NATIVE_MESHES_QUESTION);
+    let mut changed = switch(ui, g, Opt::NativeMeshes, "graphics.native_meshes_hint", |g| &mut g.native_meshes);
+    if changed && !g.native_meshes {
+        g.native_meshes = true;
+        changed = false;
+        ui.ctx().data_mut(|d| d.insert_temp(question, true));
+    }
+    if ui.ctx().data(|d| d.get_temp::<bool>(question)).is_none() {
+        return changed;
+    }
+    let window = egui::Window::new(i18n::t("graphics.native_meshes_off"))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(ui.ctx(), |ui| {
+            ui.set_max_width((ui.ctx().content_rect().width() - 80.0).min(460.0));
+            #[cfg(switch)]
+            crate::ui::pad_nav::claim_first(ui.ctx());
+            ui.label(RichText::new(i18n::t("graphics.native_meshes_warning")).color(theme::WARN_AMBER));
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if layout::button(ui, i18n::t("graphics.native_meshes_keep")).clicked() {
+                    close_question(ui.ctx());
+                }
+                let yes = i18n::t("graphics.native_meshes_yes");
+                if ui.add(theme::danger_button(&yes, egui::Vec2::new(130.0, 34.0))).clicked() {
+                    g.native_meshes = false;
+                    changed = true;
+                    close_question(ui.ctx());
+                }
+            });
+        });
+    #[cfg(switch)]
+    if let Some(window) = &window {
+        ui.ctx().memory_mut(|m| m.set_modal_layer(window.response.layer_id));
+    }
+    let _ = window;
+    changed
+}
+
 /// A choice the device lacks says so in the list.
 fn offered(label: String, ok: bool, why: &str) -> String {
     if ok { label } else { i18n::tf(why, &[("label", &label)]) }
@@ -427,6 +476,7 @@ fn pacing_rows(g: &mut GraphicsConfig, caps: &Capabilities, clear_cache: &mut bo
     changed |= switch(ui, g, Opt::GpuSync, "graphics.gpu_sync_hint", |g| &mut g.gpu_sync_strict);
     changed |= switch(ui, g, Opt::DrawBatching, "graphics.draw_batch_hint", |g| &mut g.draw_batching);
     changed |= switch(ui, g, Opt::FullBarrier, "graphics.full_barrier_hint", |g| &mut g.draw_batch_full_barrier);
+    changed |= native_meshes_row(ui, g);
     changed |= switch(ui, g, Opt::DirectPresent, "graphics.direct_present_hint", |g| &mut g.direct_present);
     changed |= switch(ui, g, Opt::GuestShaders, "graphics.guest_shaders_hint", |g| &mut g.guest_shader_programs);
     changed |= switch(ui, g, Opt::FpsLog, "", |g| &mut g.fps_logging);
