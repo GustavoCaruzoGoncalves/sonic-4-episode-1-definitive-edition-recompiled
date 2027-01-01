@@ -51,6 +51,8 @@ Projekt nie jest powiązany z firmami SEGA, Sonic Team ani Sony Interactive Ente
 - 12 oryginalnych trofeów z powiadomieniami na ekranie.
 - Opcjonalne konto online: znajomi i to, w co grają, synchronizacja postępów i menu rankingów z gry. Kilka kont na urządzeniu; na Switchu jedno na użytkownika.
 - Drop Dash, Peel Out i wybór muzyki Super Sonica, wszystko opcjonalnie.
+- Mody do wersji PC, instalowane z launchera, oraz [narzędzia do tworzenia własnych](../MAKE_A_MOD.md).
+- Klasyczna fizyka (zasady z Sonic Mania lub wersja dostosowana), tekstury z wersji na telefon i klasyczny Sonic z iPhone'a, wszystko opcjonalnie. Tekstury i klasyczny Sonic pochodzą z twojej własnej kopii.
 - Oryginalne sterowanie ruchem w etapie specjalnym: telefonem, konsolą Switch lub kontrolerem z czujnikami.
 
 <table>
@@ -89,7 +91,7 @@ Potrzebna jest konsola, która już uruchamia homebrew. Rozpakuj ZIP, skopiuj fo
 
 ## Ograniczenia
 
-- Działa tylko wersja europejska (`NPEB00153`).
+- Wersja europejska (`NPEB00153`) jest najlepiej przetestowana. Amerykańska (`NPUB30127`) i japońska (`NPJB00035`, tylko jako wersja próbna) są nowe; azjatycka jeszcze nie działa. [Szczegóły](../REGIONS.md).
 - Układów graficznych Mali nie sprawdzono.
 - Tłumaczeń, których nie miała oryginalna gra, nie sprawdzili rodzimi użytkownicy języka.
 

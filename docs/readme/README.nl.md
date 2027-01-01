@@ -51,6 +51,8 @@ Niet verbonden met SEGA, Sonic Team of Sony Interactive Entertainment.
 - De 12 originele trofeeën, met meldingen op het scherm.
 - Optioneel online account: vrienden en wat ze spelen, gesynchroniseerde voortgang en het ranglijstmenu van het spel. Meerdere accounts per apparaat; op de Switch één per gebruiker.
 - Drop Dash, Peel Out en de keuze van de muziek van Super Sonic, allemaal optioneel.
+- Mods voor de pc-versie, geïnstalleerd vanuit de launcher, en [hulpmiddelen om ze zelf te maken](../MAKE_A_MOD.md).
+- Klassieke physics (de regels van Sonic Mania of een aangepaste versie), texturen van de telefoonversie en de klassieke iPhone-Sonic, allemaal optioneel. De texturen en de klassieke Sonic komen uit je eigen kopie.
 - De originele bewegingsbesturing van het speciale level: met de telefoon, de Switch of een controller met sensoren.
 
 <table>
@@ -89,7 +91,7 @@ Je hebt een console nodig die al homebrew draait. Pak de ZIP uit, kopieer de map
 
 ## Beperkingen
 
-- Alleen de EU-versie (`NPEB00153`) werkt.
+- De EU-versie (`NPEB00153`) is het best getest. De Amerikaanse (`NPUB30127`) en de Japanse (`NPJB00035`, alleen als proefversie) zijn nieuw; de Aziatische werkt nog niet. [Details](../REGIONS.md).
 - Mali-grafische chips zijn niet getest.
 - Vertalingen die het originele spel niet had, zijn niet nagekeken door moedertaalsprekers.
 

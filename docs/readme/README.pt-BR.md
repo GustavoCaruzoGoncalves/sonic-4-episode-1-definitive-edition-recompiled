@@ -51,6 +51,8 @@ Sem vínculo com a SEGA, o Sonic Team ou a Sony Interactive Entertainment.
 - As 12 conquistas originais, com avisos na tela.
 - Conta online opcional: amigos e o que eles estão jogando, progresso sincronizado e o menu Classificações do próprio jogo. Várias contas por aparelho; no Switch, uma por usuário.
 - Drop Dash, Peel Out e a escolha da música do Super Sonic, todos opcionais.
+- Mods feitos para a versão de PC, instalados pelo launcher, e [ferramentas para criar os seus](../MAKE_A_MOD.pt-BR.md).
+- Física clássica (as regras do Sonic Mania ou uma versão adaptada), texturas da versão de celular e o Sonic clássico do iPhone, tudo opcional. As texturas e o Sonic clássico vêm da sua própria cópia.
 - Os controles por movimento originais da Fase Especial: com o celular, o Switch ou um controle com sensores.
 
 <table>
@@ -89,7 +91,7 @@ Precisa de um console que já rode homebrew. Extraia o ZIP, copie a pasta `switc
 
 ## Limitações
 
-- Só a edição europeia (`NPEB00153`) funciona.
+- A edição europeia (`NPEB00153`) é a mais testada. A dos EUA (`NPUB30127`) e a do Japão (`NPJB00035`, só como versão de teste) são novas; a da Ásia ainda não funciona. [Detalhes](../REGIONS.md).
 - Chips gráficos Mali não foram testados.
 - As traduções que o jogo original não tinha não foram revisadas por falantes nativos.
 

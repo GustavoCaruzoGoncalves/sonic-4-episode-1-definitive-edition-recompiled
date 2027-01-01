@@ -47,7 +47,7 @@ An unofficial, fan-made recompilation.</p>
 > [!IMPORTANT]
 > **Bring your own game.** This project contains no game files, no game assets and no PlayStation 3 keys. You need your own legal copy
 > of the EU edition (`NPEB00153`): the PSN `.pkg` and its `.rap` licence. The import asks for those two files only, together in
-> a ZIP or separately ([why](docs/KEYS.md)). The US and Japanese editions are being added: see [docs/REGIONS.md](docs/REGIONS.md).
+> a ZIP or separately ([why](docs/KEYS.md)). The US edition (`NPUB30127`) and the trial of the Japanese one (`NPJB00035`) work too: see [docs/REGIONS.md](docs/REGIONS.md).
 
 ## The zones
 
@@ -94,7 +94,11 @@ Optional, and off with one choice in the launcher or in the game: *Original Game
 - The 12 original achievements, with notifications.
 - An optional online account: friends and what they are playing, progress sync, reviews, comments and the game's own Leaderboards menu. Several accounts on one device; on the Switch, one for each user of the console.
 - *Recomp Options* in the game's own Help & Options: the launcher's settings [inside the game](docs/RECOMP_OPTIONS.md).
-- The optional Drop Dash and Peel Out, and the choice to keep the stage music as Super Sonic.
+- The optional Drop Dash and Peel Out, a run with the arms behind, and the choice to keep the stage music as Super Sonic.
+- Mods made for the PC version, as they are ([how](docs/MODS.md)), and [tools to make your own](docs/MAKE_A_MOD.md), with options and scripts.
+- Optional [classic physics](docs/CLASSIC_PHYSICS.md): the rules of Sonic Mania, or the same momentum adapted to this game.
+- The [textures of the phone version](docs/PHONE_TEXTURES.md) and the [classic Sonic of the first iPhone version](docs/CLASSIC_SONIC.md), from your own copies.
+- Two acts of the prototype, the [Beta Levels](docs/BETA_LEVELS.md), from your own copy of it.
 
 The platforms have the same features, apart from a few tied to the hardware; see the table in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
@@ -113,7 +117,7 @@ One program imports your copy, sets the game up, keeps it up to date and starts 
 
 ## Requirements
 
-- Your copy of Sonic the Hedgehog 4: Episode I EU (`NPEB00153`) and its `.rap`.
+- Your copy of Sonic the Hedgehog 4: Episode I EU (`NPEB00153`) and its `.rap`, or the US or Japanese edition ([what you need](docs/REGIONS.md#state)).
 - **Windows**: Windows 10/11 x64, a GPU with Vulkan or OpenGL 3.3, and the [VC++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 - **Linux**: x86-64, SDL2, Vulkan loader, OpenGL, SPIRV-Cross. See `packaging/linux/check-deps.sh`. On Fedora use the `.rpm`, which brings SPIRV-Cross.
 - **Android**: Android 10+, ARM64, Vulkan. A mid-range phone or better for 60 FPS.
@@ -135,27 +139,27 @@ RecompLauncher installs the game, asks for your `.pkg` and `.rap`, and keeps it 
 
 ### Windows
 
-1. Download `Sonic4-Recompiled-Windows-x64-Setup-v1.1.2.exe` and run it. It installs for your user only.
-   To play without installing, extract `Sonic4-Recompiled-Windows-x64-Portable-v1.1.2.zip` to a folder instead.
+1. Download `Sonic4-Recompiled-Windows-x64-Setup-v1.2.0.exe` and run it. It installs for your user only.
+   To play without installing, extract `Sonic4-Recompiled-Windows-x64-Portable-v1.2.0.zip` to a folder instead.
 2. Open **Sonic 4 Recompiled** from the Start menu, or `Sonic4RecompLauncher.exe` in the folder.
 3. If Windows says that a DLL is missing, install the [VC++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 ### Linux
 
-- **Any distribution**: download `Sonic4-Recompiled-Linux-x86_64-v1.1.2.AppImage`, then
-  `chmod +x Sonic4-Recompiled-Linux-x86_64-v1.1.2.AppImage` and open it.
-- **Debian, Ubuntu, Linux Mint**: `sudo apt install ./Sonic4-Recompiled-Linux-x86_64-v1.1.2.deb`
-- **Fedora**: `sudo dnf install ./Sonic4-Recompiled-Linux-x86_64-v1.1.2.rpm`
-- **Portable**: extract `Sonic4-Recompiled-Linux-x86_64-Portable-v1.1.2.tar.gz` and open the launcher in it.
+- **Any distribution**: download `Sonic4-Recompiled-Linux-x86_64-v1.2.0.AppImage`, then
+  `chmod +x Sonic4-Recompiled-Linux-x86_64-v1.2.0.AppImage` and open it.
+- **Debian, Ubuntu, Linux Mint**: `sudo apt install ./Sonic4-Recompiled-Linux-x86_64-v1.2.0.deb`
+- **Fedora**: `sudo dnf install ./Sonic4-Recompiled-Linux-x86_64-v1.2.0.rpm`
+- **Portable**: extract `Sonic4-Recompiled-Linux-x86_64-Portable-v1.2.0.tar.gz` and open the launcher in it.
 
 ### Android
 
-1. Download `Sonic4-Recompiled-Android-ARM64-v1.1.2.apk` on the device and open it.
+1. Download `Sonic4-Recompiled-Android-ARM64-v1.2.0.apk` on the device and open it.
 2. Allow the browser or file manager to install apps when Android asks.
 
 ### Nintendo Switch (homebrew)
 
-1. Extract `Sonic4-Recompiled-Nintendo-Switch-v1.1.2.zip`.
+1. Extract `Sonic4-Recompiled-Nintendo-Switch-v1.2.0.zip`.
 2. Copy its `switch` folder to the root of the SD card.
 3. Open the Homebrew Menu with full memory: hold R while opening any game, not from the Album.
 4. Open **Sonic 4 Launcher**. `sonic4-game.nro`, beside it, is the game that the launcher opens.

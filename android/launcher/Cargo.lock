@@ -3518,7 +3518,7 @@ dependencies = [
 
 [[package]]
 name = "sonic4-android-launcher"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "sonic4-launcher",
  "sonic4-online-bridge",
@@ -3538,7 +3538,7 @@ dependencies = [
 
 [[package]]
 name = "sonic4-launcher"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "ash",
  "cc",
@@ -3611,7 +3611,7 @@ dependencies = [
 
 [[package]]
 name = "sonic4-prep"
-version = "1.1.2"
+version = "1.2.0"
 dependencies = [
  "aes",
  "cbc",

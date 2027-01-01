@@ -1,4 +1,4 @@
-SONIC 4 RECOMPILED 1.1.2 — WINDOWS x86-64
+SONIC 4 RECOMPILED 1.2.0 — WINDOWS x86-64
 =====================================================
 
 Fan project, not affiliated with SEGA, Sony or Sonic Team.

@@ -51,6 +51,8 @@ SEGA, Sonic Team veya Sony Interactive Entertainment ile bağlantılı değildir
 - Ekranda bildirimlerle 12 özgün kupa.
 - İsteğe bağlı çevrimiçi hesap: arkadaşlar ve ne oynadıkları, ilerleme eşitleme ve oyunun kendi sıralama menüsü. Cihaz başına birden çok hesap; Switch'te kullanıcı başına bir hesap.
 - Drop Dash, Peel Out ve Super Sonic müziği seçimi; hepsi isteğe bağlı.
+- PC sürümü için yapılmış, launcher'dan kurulan modlar ve [kendi modunu yapma araçları](../MAKE_A_MOD.md).
+- Klasik fizik (Sonic Mania kuralları veya uyarlanmış bir sürüm), telefon sürümünün dokuları ve iPhone'un klasik Sonic'i; hepsi isteğe bağlı. Dokular ve klasik Sonic kendi kopyanızdan alınır.
 - Özel Bölümün özgün hareket kontrolleri: telefonla, Switch ile veya sensörlü bir oyun kumandasıyla.
 
 <table>
@@ -89,7 +91,7 @@ Zaten homebrew çalıştıran bir konsol gerekir. ZIP'i açın, `switch` klasör
 
 ## Sınırlamalar
 
-- Yalnızca Avrupa sürümü (`NPEB00153`) çalışır.
+- En çok test edilen sürüm Avrupa sürümüdür (`NPEB00153`). ABD (`NPUB30127`) ve Japonya (`NPJB00035`, yalnızca deneme sürümü olarak) yenidir; Asya sürümü henüz çalışmıyor. [Ayrıntılar](../REGIONS.md).
 - Mali grafik yongaları denenmedi.
 - Özgün oyunda bulunmayan çeviriler ana dili konuşanlarca denetlenmedi.
 

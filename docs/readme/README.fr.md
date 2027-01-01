@@ -51,6 +51,8 @@ Sans lien avec SEGA, la Sonic Team ou Sony Interactive Entertainment.
 - Les 12 trophées d'origine, avec notifications à l'écran.
 - Compte en ligne facultatif : amis et ce à quoi ils jouent, progression synchronisée et le menu des classements du jeu. Plusieurs comptes par appareil ; sur Switch, un par utilisateur.
 - Drop Dash, Peel Out et choix de la musique de Super Sonic, tous facultatifs.
+- Mods faits pour la version PC, installés depuis le launcher, et [des outils pour créer les vôtres](../MAKE_A_MOD.md).
+- Physique classique (les règles de Sonic Mania ou une version adaptée), textures de la version mobile et le Sonic classique de l'iPhone, tous facultatifs. Les textures et le Sonic classique viennent de votre propre copie.
 - Les commandes par mouvement d'origine du stage spécial : avec le téléphone, la Switch ou une manette à capteurs.
 
 <table>
@@ -89,7 +91,7 @@ Il faut une console qui exécute déjà des homebrews. Extrayez le ZIP, copiez l
 
 ## Limitations
 
-- Seule l'édition européenne (`NPEB00153`) fonctionne.
+- L'édition européenne (`NPEB00153`) est la plus testée. Celles des États-Unis (`NPUB30127`) et du Japon (`NPJB00035`, seulement en version d'essai) sont nouvelles ; celle d'Asie ne fonctionne pas encore. [Détails](../REGIONS.md).
 - Les puces graphiques Mali n'ont pas été testées.
 - Les traductions absentes du jeu d'origine n'ont pas été relues par des locuteurs natifs.
 
