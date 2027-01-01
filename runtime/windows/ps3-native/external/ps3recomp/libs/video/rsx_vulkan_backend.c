@@ -284,8 +284,10 @@ typedef struct vk_state {
     VkSwapchainKHR   swapchain;
     VkExtent2D       sc_extent;
     u32              sc_count;
-    VkImage          sc_images[8];
-    VkSemaphore      sc_done[8];      /* per image: the present waits on it */
+    /* The driver may give more images than asked for: a Mali-G615 gives 9 in mailbox mode. */
+#define VK_SC_IMAGES 64u
+    VkImage          sc_images[VK_SC_IMAGES];
+    VkSemaphore      sc_done[VK_SC_IMAGES];      /* per image: the present waits on it */
     VkSemaphore      sem_acquire;
     double           hold_seconds;
 
@@ -1950,7 +1952,7 @@ static void vk_window_drop(const char* why)
     if (s_vk.device && pvkDeviceWaitIdle) {
         vk_device_idle();
         perf_overlay_vk_swapchain(NULL, 0, VK_FORMAT_UNDEFINED, s_vk.sc_extent);
-        for (u32 i = 0; i < 8; i++)
+        for (u32 i = 0; i < VK_SC_IMAGES; i++)
             if (s_vk.sc_done[i]) {
                 pvkDestroySemaphore(s_vk.device, s_vk.sc_done[i], NULL);
                 s_vk.sc_done[i] = VK_NULL_HANDLE;
@@ -2274,6 +2276,11 @@ static int vk_create_swapchain(void)
     /* The performance overlay is drawn on the image; everything else is copied into it. */
     const VkImageUsageFlags overlay_usage = caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     perf_overlay_vk_swapchain(NULL, 0, fmt.format, ext);
+    {   /* tests: as many images as another driver gives */
+        const char* const e = getenv("PS3RECOMP_VK_SWAPCHAIN_IMAGES");
+        const u32 v = e ? (u32)atoi(e) : 0u;
+        if (v > count && (!caps.maxImageCount || v <= caps.maxImageCount)) count = v;
+    }
     VkSwapchainKHR old = s_vk.swapchain;
     VkSwapchainCreateInfoKHR sci = {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
@@ -2295,10 +2302,10 @@ static int vk_create_swapchain(void)
 
     u32 n = 0;
     VK_CHECK(pvkGetSwapchainImagesKHR(s_vk.device, sc, &n, NULL), "vkGetSwapchainImagesKHR");
-    if (n == 0 || n > 8) { VK_LOG("unsupported swapchain image count %u\n", n); return -1; }
+    if (n == 0 || n > VK_SC_IMAGES) { VK_LOG("unsupported swapchain image count %u\n", n); return -1; }
     VK_CHECK(pvkGetSwapchainImagesKHR(s_vk.device, sc, &n, s_vk.sc_images), "vkGetSwapchainImagesKHR");
 
-    for (u32 i = 0; i < 8; i++)
+    for (u32 i = 0; i < VK_SC_IMAGES; i++)
         if (s_vk.sc_done[i]) {
             pvkDestroySemaphore(s_vk.device, s_vk.sc_done[i], NULL);
             s_vk.sc_done[i] = VK_NULL_HANDLE;
