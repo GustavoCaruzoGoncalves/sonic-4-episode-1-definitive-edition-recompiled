@@ -253,6 +253,7 @@ int nxl_user_choose(char* id, size_t size, int* several)
     *several = count > 1;
     const char* how = "only one";
 #ifdef NXL_TEST_USER
+    fprintf(stderr, "[launcher] %s\n", s_test_user);          /* also keeps the text in the program */
     how = test_user(all, count, &uid) ? "the test user" : "the test user is not on this console";
 #else
     if (count == 1) uid = all[0];

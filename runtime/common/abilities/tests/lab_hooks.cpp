@@ -11,7 +11,7 @@
  *
  * Commands: hold <mask> <steps>, pos <x> <y>, speed <px/step>, fall <px/step>,
  * rings <n>, hurt, face <l|r>, objects <radius>, emeralds (all seven), on, off (both abilities, as
- * the settings menu does it), arms <0|1|2> (original, at top speed, always), checkpoint [n] (as if he passed that one; without a number, prints the last one), bot <seed> (plays on its own until the goal), shoes <steps>, physics <0 the game's, 1 Mania, 2 adapted>, tilted <px/step> <degrees> (his speed, once, when the ground is next that steep), quit.
+ * the settings menu does it), arms <0|1|2> (original, at top speed, always), checkpoint [n] (as if he passed that one; without a number, prints the last one), bot <seed> (plays on its own until the goal), shoes <steps>, physics <0 the game's, 1 Mania, 2 adapted>, tilted <px/step> <degrees> (his speed, once, when the ground is next that steep), motion <0|1> (the game's own option for the special stages), quit.
  * In the menus the input goes in where a pad's would. In the act it goes in where
  * the player reads it, step by step, so that two runs of a script are the same
  * however busy the computer is; everything else the game does by itself.
@@ -138,6 +138,7 @@ void run(ppu_context* ctx, uint32_t p, const command& c)
     else if (is("speed")) vm_write32(p + (vm_read32(p + 0x38) & 1 ? 0xE0 : 0xB0), (uint32_t)(int32_t)(c.a * 4096));
     else if (is("fall")) vm_write32(p + 0xB4, (uint32_t)(int32_t)(c.a * 4096));
     else if (is("emeralds")) vm_write32(0x003C5688, (vm_read32(0x003C5688) & ~0x80u) | 0x20u);
+    else if (is("motion")) vm_write32(0x003C5688, (vm_read32(0x003C5688) & ~0x200u) | (c.a ? 0x200u : 0u));
     else if (is("rings")) vm_write16(p + 0x176A, (uint16_t)c.a);
     else if (is("face")) vm_write32(p + 0x3C, (vm_read32(p + 0x3C) & ~1u) | (c.a ? 1u : 0u));
     else if (is("objects")) objects(ctx, p, c.a);
