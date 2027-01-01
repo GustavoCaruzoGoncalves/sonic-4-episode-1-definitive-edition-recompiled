@@ -262,7 +262,12 @@ extern "C" void sonic4_lab_pad(uint16_t* buttons)
         *buttons = flip % 24 < 5 && flip > 300 ? (turn % 6 == 5 ? 0x0008 : 0x4000) : 0;
         return;
     }
-    if (!g_play) *buttons = (uint16_t)scripted();
+    if (g_play) return;
+    *buttons = (uint16_t)scripted();
+    static int step; static uint32_t since;  /* the act waits for an answer, as the special stages do before they begin */
+    const uint32_t flip = cellGcm_flip_request_count();
+    if (step != g_step) { step = g_step; since = flip; }
+    else if (flip - since > 120 && flip % 24 < 5) *buttons |= 0x4000;
 }
 
 /* The act about to be loaded. */
