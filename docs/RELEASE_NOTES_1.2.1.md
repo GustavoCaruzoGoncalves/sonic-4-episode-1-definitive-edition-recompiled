@@ -50,7 +50,7 @@ These are the checks made on this version, so they name few acts. Of the Beta Le
 | The mine cart: still, to the right, to the left | yes, **under Wine only** | yes, four editions | yes, on the Moto G9 Play | yes, on a V1, at 60 FPS |
 | The sea of the map, without stripes | yes | yes | yes, on the Moto G9 Play | yes, on a V1 |
 
-- On the Switch this was a test build of the same code in a test folder; the package itself was not run there.
+- On Android and on the Switch these were test builds of the same code; the APK and the Switch package themselves were not run.
 - On Linux the cart was also checked with the motion sensor (simulated), jumping, tipping over, losing a life and starting again. The act as the final game has
   it did not change in any step.
 - The Windows installer, `.deb` and `.rpm` were built and not run. Updating over 1.2.0 was not tried in this round.

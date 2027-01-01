@@ -36,15 +36,15 @@ run as described here; nothing else is implied.
 
 What changed since 1.2.0 was checked again; the other options keep the tables of 1.2.0 below.
 
-| | Windows (Wine 9) | Linux | Android (Moto G9 Play) | Switch V1 |
+| | Windows (Wine 9) | Linux | Android (Moto G9 Play), test build | Switch V1, test build |
 |---|---|---|---|---|
-| Title screen and menus | yes | yes, AppImage, which also imported the game | yes | yes, test build |
+| Title screen and menus | yes | yes, AppImage, which also imported the game | yes | yes |
 | Splash Hill 1 | yes, the start | yes, US edition | not in this round | not in this round |
 | Cart of Lost Labyrinth (Beta Levels): still, right, left | yes | yes, four editions | yes | yes, 60 FPS |
 | Sea of the map without stripes | yes | yes | yes | yes |
 
 - The cart with the motion sensor was tested only with simulated values, on Linux. No Beta Level was played to the end.
-- The installers, the `.deb` and the `.rpm` were not run, and no update over 1.2.0 was tried.
+- The Windows installer, the `.deb`, the `.rpm`, the APK and the Switch package were not run; Android and the Switch used test builds of the same code, and no update over 1.2.0 was tried.
 
 ## Validation of 1.2.0
 
