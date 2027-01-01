@@ -3357,8 +3357,12 @@ static void gcm_rsx_process_fifo_unlocked(void)
                   s_park_pass = 1;
                   break;
               }
-              if (tgt < s_fifo_getoff) s_fifo_back_jumps++;
-              s_fifo_getoff = tgt;
+              /* The title takes a counted JUMP as leave to write again, and then asks where `get` is: the new place has to
+               * be there first. Counted first, a walker put to sleep in between let the title write over a whole lap it
+               * had not read: the queue was lost for 2 s, or the walker read commands from the middle. */
+              const int back = tgt < s_fifo_getoff;
+              __atomic_store_n(&s_fifo_getoff, tgt, __ATOMIC_RELEASE);
+              if (back) __atomic_store_n(&s_fifo_back_jumps, s_fifo_back_jumps + 1u, __ATOMIC_RELEASE);
               /* get is the RSX's fetch pointer: a title polling it sees the
                * GPU leave a segment as soon as the JUMP out of it is taken.
                * The end of the pass, where get is otherwise published, can

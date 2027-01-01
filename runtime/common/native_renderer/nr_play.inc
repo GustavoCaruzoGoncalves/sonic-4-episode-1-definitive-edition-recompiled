@@ -73,6 +73,8 @@ static void nr_drawn_ok(u32 prim)                        // the draw the RSX way
 int nr_play(u32 method, u32 value)                       // from the queue's reader; 1 when the word was a marker
 {
     if (method != NR_M_PLAY && method != NR_M_COVER) return 0;
+    // The queue's reader can lose its way and read old words again. An old marker is behind what was played: no list is that long.
+    if (method == NR_M_PLAY && ((value - nr_play_w) & 0xFFFFFF) > NR_WORDS) { static int logs; if (logs++ < 4) fprintf(stderr, "[native draw] old marker passed over\n"); nr_cover = 0; return 1; }
     if (nr_on < 7 || !g.ready) { if (method == NR_M_PLAY) __atomic_store_n(&nr_play_w, nr_play_w + ((value - nr_play_w) & 0xFFFFFF), __ATOMIC_RELEASE); return 1; }
     if (method == NR_M_COVER) { static int first = 1; if (first) { first = 0; memcpy(nr_N.regs, g.rsx.regs, sizeof g.rsx.regs); memcpy(nr_N.seen, g.rsx.seen, sizeof g.rsx.seen); memcpy(nr_N.constants, g.rsx.constants, sizeof g.rsx.constants); memcpy(nr_N.vp, g.rsx.vp, sizeof g.rsx.vp); } nr_cover = 1; return 1; }
     nr_cover = 0; nr_pf[g.frames & 1] = g.frames + 1;

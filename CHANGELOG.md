@@ -10,6 +10,11 @@
   warning. The Nintendo Switch version has a way of its own for the same work and does not change.
 - **Android**: finding out which models are outside the picture takes less time, as it already did on the Switch.
 
+### Fixed
+
+- **A rare stop of 2 seconds with a broken picture after it**, on every platform, when the system was busy: the thread that reads the drawing commands said it had gone
+  back to the start of the queue before it wrote down where it was, and the game could write over commands not read yet.
+
 ## 1.2.0
 
 ### New
