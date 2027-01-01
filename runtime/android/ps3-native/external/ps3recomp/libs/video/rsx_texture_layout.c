@@ -97,13 +97,16 @@ void rsx_texture_layout_pitched(u32 rsx_fmt, u32 w, u32 h, u32 pitch,
 
     if (out->compressed) {
         /* Compressed data is stored as linear rows of 4x4 blocks, and is never
-         * Morton-swizzled on RSX. */
+         * Morton-swizzled on RSX. Linear (LN, bit 0x20) compressed textures
+         * may have a block-row stride larger than ceil(w/4) * block_bytes. */
         out->bytes_per_texel = 0;
         out->swizzled = 0;
-        out->row_bytes = ((w + 3u) / 4u) * out->block_bytes;
+        out->dst_row_bytes = ((w + 3u) / 4u) * out->block_bytes;
+        out->row_bytes     = out->dst_row_bytes;
+        if (pitch > out->row_bytes && (rsx_fmt & 0x20u))
+            out->row_bytes = pitch;
         out->rows      = (h + 3u) / 4u;
         out->dst_bytes_per_texel = 0;
-        out->dst_row_bytes       = out->row_bytes;
     } else {
         /* Swizzled unless the LN bit is set. The hardware requires power-of-two
          * dimensions to swizzle, so a NPOT image is linear regardless. */
@@ -135,9 +138,10 @@ u32 rsx_texture_mip_chain(u32 rsx_fmt, u32 w, u32 h, u32 levels, u32 pitch,
     while (n < levels) {
         rsx_tex_level* lv = &out[n];
         lv->w = mw; lv->h = mh; lv->offset = off;
-        /* Only level 0 has a pitch register; the rest are packed at their own
-         * width, as the live draw engine's texture_source_span walks them. */
-        rsx_texture_layout_pitched(rsx_fmt, mw, mh, n == 0 ? pitch : 0, &lv->tl);
+        /* Linear (LN, bit 0x20) textures on RSX keep the level-0 pitch across
+         * all mipmap levels (stride = pitch bytes per row for every level). */
+        rsx_texture_layout_pitched(rsx_fmt, mw, mh,
+                                   (n == 0 || (rsx_fmt & 0x20u)) ? pitch : 0, &lv->tl);
         off += lv->tl.face_bytes;
         n++;
         if (mw == 1 && mh == 1) break;   /* no level below 1x1 */
@@ -281,7 +285,7 @@ void rsx_texture_decode(void* dst, u32 dst_pitch,
          * rather than converted -- only the row stride changes. */
         for (u32 y = 0; y < tl->rows; y++)
             memcpy(d + (size_t)y * dst_pitch,
-                   src + (size_t)y * tl->row_bytes, tl->row_bytes);
+                   src + (size_t)y * tl->row_bytes, tl->dst_row_bytes);
         return;
     }
 
