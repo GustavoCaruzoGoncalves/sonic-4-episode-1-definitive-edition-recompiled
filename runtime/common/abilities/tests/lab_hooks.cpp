@@ -7,6 +7,7 @@
  *   SONIC4_LAB_TRACE=<file>    one CSV line per simulation step
  *   SONIC4_LAB_PLAY=1          in the act the keyboard and the pads work as always
  *   SONIC4_LAB_STAGE=<number>  act to enter from the menus
+ *   SONIC4_LAB_STAY=1          the bot leaves him at the goal instead of ending the game
  *
  * Commands: hold <mask> <steps>, pos <x> <y>, speed <px/step>, fall <px/step>,
  * rings <n>, hurt, face <l|r>, objects <radius>, emeralds (all seven), on, off (both abilities, as
@@ -183,6 +184,7 @@ void bot(uint32_t p)
     const auto random = [](unsigned n) { g_bot.seed = g_bot.seed * 1103515245u + 12345u; return (g_bot.seed >> 16) % n; };
     if (vm_read32(p + 0x1678) & 0x00500000) {       /* past the goal */
         fprintf(stderr, "[lab] goal at step %d, x=%d\n", g_step, (int32_t)vm_read32(p + 0x68) >> 12);
+        if (getenv("SONIC4_LAB_STAY")) { g_bot = {}; fflush(stderr); return; }
         if (g_trace) fclose(g_trace);
         fflush(stderr); _exit(0);
     }
