@@ -36,7 +36,7 @@ Without the description (the game started without the launcher) the entry does n
 | Audio | music, effects, mute | sound output, buffer, downmixer |
 | Controls | button icons, keyboard on or off, whose motion sensors to use (Android: controller or device) | confirm button |
 | Game | Drop Dash, Peel Out, run with arms back, Super Sonic music, physics, achievement notices | language |
-| Advanced | extra frame wait, strict GPU sync, full barrier, FPS log | draw batching, direct presentation, guest shaders, strict rendering, colour and depth buffer options |
+| Advanced | extra frame wait, strict GPU sync, full barrier, FPS log | draw batching, native mesh drawing (not on the Switch), direct presentation, guest shaders, strict rendering, colour and depth buffer options |
 
 "At once" for the picture is for Vulkan. With OpenGL, and on the Switch, more of them wait for the next start, and the screen says so.
 A platform sees only what it has: no renderer or graphics card on Android and Switch, no MangoHud outside Linux.

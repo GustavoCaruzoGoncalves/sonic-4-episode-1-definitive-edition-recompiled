@@ -1356,6 +1356,14 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
         }
     }
 #endif
+#ifdef SONIC4_ABILITIES_LAB
+    if (port_no == 0) {
+        extern void sonic4_lab_pad(u16*);
+        u16 b = (u16)digital;
+        sonic4_lab_pad(&b);
+        digital = b; fresh = 1;
+    }
+#endif
     PadGiven give = { digital, lx, ly, rx, ry, 1, { 0 } };
     motion_pad_words(port_no, give.motion);
     const PadGiven* had = &s_given[port_no];
@@ -1677,16 +1685,6 @@ skip_inject: ;
             if ((data->button[pm[k].word] & pm[k].bit) && data->button[pm[k].off] < 255)
                 data->button[pm[k].off] = 255;
     }
-
-#ifdef SONIC4_ABILITIES_LAB
-    if (port_no == 0) {
-        extern void sonic4_lab_pad(u16*);
-        u16 b = (u16)((data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] & 0xFF) | data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] << 8);
-        sonic4_lab_pad(&b);
-        data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] = b & 0xFF;
-        data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] = b >> 8;
-    }
-#endif
 
 #ifdef SONIC4_MODS
     if (port_no == 0) {                                     /* scripts of mods press and hold back buttons */
