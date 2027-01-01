@@ -1,6 +1,6 @@
 # Development status
 
-State of `1.2.0`: what exists on each platform, what was tested and how, and what is missing. "Tested" means it was
+State of `1.2.1`: what exists on each platform, what was tested and how, and what is missing. "Tested" means it was
 run as described here; nothing else is implied.
 
 ## Features by platform
@@ -31,6 +31,20 @@ run as described here; nothing else is implied.
 | Phone Version Textures, Classic iPhone Sonic | yes | yes | yes | yes |
 | European, US, Japanese and Asian editions of the game | yes | yes | yes | yes |
 | Update from the launcher | yes | yes | yes | yes |
+
+## Validation of 1.2.1
+
+What changed since 1.2.0 was checked again; the other options keep the tables of 1.2.0 below.
+
+| | Windows (Wine 9) | Linux | Android (Moto G9 Play) | Switch V1 |
+|---|---|---|---|---|
+| Title screen and menus | yes | yes, AppImage, which also imported the game | yes | yes, test build |
+| Splash Hill 1 | yes, the start | yes, US edition | not in this round | not in this round |
+| Cart of Lost Labyrinth (Beta Levels): still, right, left | yes | yes, four editions | yes | yes, 60 FPS |
+| Sea of the map without stripes | yes | yes | yes | yes |
+
+- The cart with the motion sensor was tested only with simulated values, on Linux. No Beta Level was played to the end.
+- The installers, the `.deb` and the `.rpm` were not run, and no update over 1.2.0 was tried.
 
 ## Validation of 1.2.0
 
@@ -147,8 +161,7 @@ Five different things, not to be confused:
 - Windows was tested only under Wine. Wine 9 loses key presses when the game runs slowly there; that is Wine's, not the game's.
 - Windows 10 older than version 1903: the data folder must not have accents or letters of another alphabet in its path.
 - Controllers were tested with virtual devices; few physical models were tried.
-- Cheaper phones and old notebooks stay below 60 FPS. Mali graphics chips were not tested. On Android and on the Switch,
-  thin horizontal lines can appear in the water of the map.
+- Cheaper phones and old notebooks stay below 60 FPS. Mali graphics chips were not tested.
 - Leaderboards inside the game: names are cut at 16 characters, and without a connection the game returns to the title screen without
   a message.
 - Android: the faster shaders of 1.0.1 for animated models are used only on older Adreno drivers (Vulkan below 1.2).
