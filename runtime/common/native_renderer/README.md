@@ -42,7 +42,7 @@ without this code, so `runtime/switch/patch_sources.py` takes it out and the opt
 
 **Same picture.** The state made from the list was compared with the RSX's more than 250 million times and the Vulkan calls more than 27 million times, nearly all on Linux: 28 stages, the four
 editions, pauses, Super Sonic, ultrawide, MSAA, the Mania physics and eight mods. Smaller runs of the same tests passed on Windows (under Wine) and on an Android handheld.
-Two runs lost part of the queue, one of them with differences. The cause was an old fault in the queue's reader, which also happens with this turned off; it is fixed.
+Two runs lost part of the queue and showed differences. The cause was an old fault in the queue's reader, which also happens with this turned off; it is fixed.
 
 **Processor**, on an Android handheld (Tectoy On), whole runs with it off and on, two of each. The last two rows also have the faster test for models outside the picture on both sides:
 
