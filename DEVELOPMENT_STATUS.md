@@ -48,10 +48,11 @@ Run with the final packages, unless noted. The four editions of the game have th
 | Run with Arms Back | yes | yes | yes | yes |
 | A mod from a RAR file, and one with a script | yes | yes | yes | yes |
 | Phone Version Textures | yes | yes | yes | yes |
-| Classic iPhone Sonic, with his way of waiting | yes; the last correction not seen here | yes | yes | yes |
+| Classic iPhone Sonic, with his way of waiting | yes | yes | yes | yes |
 | Beta Levels: Casino Street 2, Lost Labyrinth 2 | yes, the start of both | yes, the start of both | yes, the start of both | yes, the start of both |
 
 - **Android:** tested with a build of the same libraries under another package name, signed with a test key.
+  The final APK has the signature of 1.1.2, but installing it over that version was not tried.
 - **Switch:** the same code, built for a test folder of the card. The European edition was imported from its PKG and RAP, and the others from a ZIP.
 - The last correction of the import was checked with two editions on Linux, one on Windows, one on Android and three on the Switch.
 - **Online:** with a server on the test PC and a made-up account, results of Splash Hill 1 were accepted in the rankings and two trophies were registered.

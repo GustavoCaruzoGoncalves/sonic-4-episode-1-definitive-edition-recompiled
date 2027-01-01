@@ -66,7 +66,7 @@ These are the checks made on this version, so they name few acts. Of the Beta Le
   phone textures, the Classic iPhone Sonic, both Beta Levels, and Splash Hill 1 to the goal with trophies and rankings.
 - **The Japanese and Asian editions were tested only as trials**: there was no unlock key to test the full game with.
 - The rankings were tested with a server of our own, not with the official one.
-- The Windows installer, `.deb` and `.rpm` were built and not run.
+- The Windows installer, `.deb` and `.rpm` were built and not run. Updating over 1.1.2 was not tried in this round; the APK has the same signature as 1.1.2.
 
 # Known limitations
 
